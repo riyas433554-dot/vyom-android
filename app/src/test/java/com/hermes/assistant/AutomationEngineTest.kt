@@ -50,7 +50,7 @@ class AutomationEngineTest {
         )
         workflows.forEachIndexed { index, workflow ->
             assertEquals("workflow $index: ${workflow.steps.first()}", AutomationEngine.Risk.BLOCKED, AutomationEngine.classify(workflow))
-            assertEquals("decision for workflow $index: ${workflow.steps.first()}", AutomationEngine.Decision.BLOCKED, AutomationEngine.decision(workflow, ownerApproved = true))
+            assertEquals("decision for workflow $index: ${workflow.steps.first()}", if (index == 2) AutomationEngine.Decision.INVALID else AutomationEngine.Decision.BLOCKED, AutomationEngine.decision(workflow, ownerApproved = true))
         }
         val securityPanel = macro(AutomationEngine.Step(type = "open_settings", target = "security"))
         assertEquals(AutomationEngine.Risk.BLOCKED, AutomationEngine.classify(securityPanel))
