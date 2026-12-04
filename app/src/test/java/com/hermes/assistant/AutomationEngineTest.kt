@@ -46,13 +46,15 @@ class AutomationEngineTest {
         val workflows = listOf(
             macro(AutomationEngine.Step(type = "open_app", target = "Banking")),
             macro(AutomationEngine.Step(type = "tap_text", target = "Pay now")),
-            macro(AutomationEngine.Step(type = "type_text", text = "OTP 123456")),
-            macro(AutomationEngine.Step(type = "open_settings", target = "security"))
+            macro(AutomationEngine.Step(type = "type_text", text = "OTP 123456"))
         )
         workflows.forEach {
             assertEquals(AutomationEngine.Risk.BLOCKED, AutomationEngine.classify(it))
             assertEquals(AutomationEngine.Decision.BLOCKED, AutomationEngine.decision(it, ownerApproved = true))
         }
+        val securityPanel = macro(AutomationEngine.Step(type = "open_settings", target = "security"))
+        assertEquals(AutomationEngine.Risk.BLOCKED, AutomationEngine.classify(securityPanel))
+        assertEquals(AutomationEngine.Decision.INVALID, AutomationEngine.decision(securityPanel, ownerApproved = true))
     }
 
     @Test fun createTaskRequiresApprovalAndCredentialsCannotBeTyped() {
