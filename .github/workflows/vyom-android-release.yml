@@ -3,12 +3,11 @@ name: Vyom Android Release
 on:
   push:
     branches: [fix/message-queue-and-saved-bearer-reconnect-20261204]
+    tags:
+      - 'vyom-v*'
   pull_request:
     branches: [main]
   workflow_dispatch:
-  push:
-    tags:
-      - 'vyom-v*'
 
 permissions:
   contents: read
