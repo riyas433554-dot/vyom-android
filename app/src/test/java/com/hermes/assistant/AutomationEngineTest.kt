@@ -48,9 +48,9 @@ class AutomationEngineTest {
             macro(AutomationEngine.Step(type = "tap_text", target = "Pay now")),
             macro(AutomationEngine.Step(type = "type_text", text = "OTP 123456"))
         )
-        workflows.forEach {
-            assertEquals(AutomationEngine.Risk.BLOCKED, AutomationEngine.classify(it))
-            assertEquals(AutomationEngine.Decision.BLOCKED, AutomationEngine.decision(it, ownerApproved = true))
+        workflows.forEachIndexed { index, workflow ->
+            assertEquals("workflow $index: ${workflow.steps.first()}", AutomationEngine.Risk.BLOCKED, AutomationEngine.classify(workflow))
+            assertEquals("decision for workflow $index: ${workflow.steps.first()}", AutomationEngine.Decision.BLOCKED, AutomationEngine.decision(workflow, ownerApproved = true))
         }
         val securityPanel = macro(AutomationEngine.Step(type = "open_settings", target = "security"))
         assertEquals(AutomationEngine.Risk.BLOCKED, AutomationEngine.classify(securityPanel))
