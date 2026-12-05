@@ -68,11 +68,16 @@ internal class VyomApiClient(context: Context) {
     private val store = VyomSecureStore(context.applicationContext)
     private val baseUrl = BuildConfig.HERMES_BASE_URL
 
-    fun hasPairingCode(): Boolean = !store.get("pairing_code").isNullOrBlank()
+    fun hasAccessToken(): Boolean = !store.get("access_token").isNullOrBlank()
 
     fun reconnect(): String {
-        val code = store.get("pairing_code") ?: throw IllegalStateException("Pair Vyom once to connect")
-        return pair(code)
+        return store.get("access_token")
+            ?: throw SessionExpiredException()
+    }
+
+    fun logout() {
+        store.clear("access_token")
+        store.clear("pairing_code")
     }
 
     fun pair(pairingCode: String): String {
@@ -89,21 +94,14 @@ internal class VyomApiClient(context: Context) {
     }
 
     fun chat(message: String): String {
-        var token = store.get("access_token")
-        if (token.isNullOrBlank()) {
-            val code = store.get("pairing_code")
-                ?: throw IllegalStateException("Pair Vyom once to connect to Hermes")
-            token = pair(code)
-        }
-        try {
-            return request("/api/android/chat", JSONObject().put("message", message), token)
+        val token = store.get("access_token")
+        if (token.isNullOrBlank()) throw SessionExpiredException()
+        return try {
+            request("/api/android/chat", JSONObject().put("message", message), token)
                 .optString("reply", "No reply received")
         } catch (error: UnauthorizedSessionException) {
-            val code = store.get("pairing_code")
-                ?: throw IllegalStateException("Session expired. Pair Vyom again.")
-            token = pair(code)
-            return request("/api/android/chat", JSONObject().put("message", message), token)
-                .optString("reply", "No reply received")
+            store.clear("access_token")
+            throw SessionExpiredException()
         }
     }
 
@@ -135,3 +133,6 @@ internal class VyomApiClient(context: Context) {
 
     private class UnauthorizedSessionException : Exception()
 }
+
+
+internal class SessionExpiredException : Exception()

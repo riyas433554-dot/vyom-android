@@ -13,6 +13,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import java.util.concurrent.Executors
+import io.noties.markwon.Markwon
 
 class MainActivity : Activity() {
     private lateinit var orb: OrbSurfaceView
@@ -20,14 +21,18 @@ class MainActivity : Activity() {
     private lateinit var pairingInput: EditText
     private lateinit var chatInput: EditText
     private lateinit var transcript: TextView
+    private lateinit var transcriptScroll: ScrollView
+    private lateinit var markdown: Markwon
     private lateinit var pairButton: Button
     private lateinit var sendButton: Button
     private lateinit var api: VyomApiClient
+    private lateinit var messageQueue: MessageQueue
     private val io = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         api = VyomApiClient(applicationContext)
+        markdown = Markwon.create(this)
 
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
@@ -75,7 +80,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             setPadding(0, dp(8), 0, dp(8))
         }
-        val transcriptScroll = ScrollView(this).apply {
+        transcriptScroll = ScrollView(this).apply {
             addView(transcript)
         }
         chatInput = EditText(this).apply {
@@ -92,7 +97,7 @@ class MainActivity : Activity() {
 
         panel.addView(pairingInput, LinearLayout.LayoutParams(-1, dp(48)))
         panel.addView(pairButton, LinearLayout.LayoutParams(-1, dp(48)))
-        panel.addView(transcriptScroll, LinearLayout.LayoutParams(-1, dp(100)))
+        panel.addView(transcriptScroll, LinearLayout.LayoutParams(-1, dp(220)))
         panel.addView(chatInput, LinearLayout.LayoutParams(-1, dp(52)))
         panel.addView(sendButton, LinearLayout.LayoutParams(-1, dp(46)))
 
@@ -103,6 +108,21 @@ class MainActivity : Activity() {
         root.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         setContentView(root)
 
+        messageQueue = MessageQueue(
+            executor = io,
+            send = api::chat,
+            onUpdate = {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) renderTranscript()
+                }
+            },
+            onAuthRequired = {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) showPairingRequired()
+                }
+            }
+        )
+
         root.post {
             val size = (minOf(root.width, root.height) * 0.60f).toInt()
             orb.layoutParams = (orb.layoutParams as FrameLayout.LayoutParams).apply {
@@ -112,22 +132,27 @@ class MainActivity : Activity() {
             }
         }
 
-        if (api.hasPairingCode()) {
-            status.text = "VYOM  •  RECONNECTING"
-            io.execute {
-                try {
-                    api.reconnect()
-                    runOnUiThread {
-                        status.text = "VYOM  •  READY"
-                        sendButton.isEnabled = true
-                        pairingInput.visibility = View.GONE
-                        pairButton.visibility = View.GONE
-                    }
-                } catch (error: Exception) {
-                    runOnUiThread { status.text = "VYOM  •  PAIRING REQUIRED" }
-                }
-            }
+        if (api.hasAccessToken()) {
+            api.reconnect()
+            showReady()
+        } else {
+            showPairingRequired()
         }
+    }
+
+    private fun showReady() {
+        status.text = "VYOM  •  READY"
+        pairingInput.visibility = View.GONE
+        pairButton.visibility = View.GONE
+        sendButton.isEnabled = true
+    }
+
+    private fun showPairingRequired() {
+        status.text = "VYOM  •  PAIRING REQUIRED"
+        pairingInput.visibility = View.VISIBLE
+        pairButton.visibility = View.VISIBLE
+        pairButton.isEnabled = true
+        sendButton.isEnabled = false
     }
 
     private fun pair() {
@@ -142,14 +167,14 @@ class MainActivity : Activity() {
             try {
                 api.pair(code)
                 runOnUiThread {
-                    status.text = "VYOM  •  READY"
-                    pairingInput.visibility = View.GONE
-                    pairButton.visibility = View.GONE
-                    sendButton.isEnabled = true
-                    transcript.text = "Connected to Hermes.\n"
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    showReady()
+                    transcript.text = "Connected to Hermes."
+                    messageQueue.resume()
                 }
             } catch (error: Exception) {
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     status.text = "VYOM  •  CONNECTION FAILED"
                     transcript.text = error.message ?: "Could not connect to Hermes."
                     pairButton.isEnabled = true
@@ -161,25 +186,37 @@ class MainActivity : Activity() {
     private fun sendMessage() {
         val message = chatInput.text.toString().trim()
         if (message.isBlank()) return
+        if (!api.hasAccessToken()) {
+            showPairingRequired()
+            return
+        }
         chatInput.setText("")
-        sendButton.isEnabled = false
-        status.text = "VYOM  •  THINKING"
-        transcript.text = "You: $message\n\nHermes: thinking..."
-        io.execute {
-            try {
-                val reply = api.chat(message)
-                runOnUiThread {
-                    transcript.text = "You: $message\n\nHermes: $reply"
-                    status.text = "VYOM  •  READY"
-                    sendButton.isEnabled = true
-                }
-            } catch (error: Exception) {
-                runOnUiThread {
-                    transcript.text = "You: $message\n\nError: ${error.message ?: "Request failed"}"
-                    status.text = "VYOM  •  OFFLINE"
-                    sendButton.isEnabled = true
+        messageQueue.enqueue(message)
+    }
+
+    private fun renderTranscript() {
+        val messages = messageQueue.snapshot()
+        val transcriptContent = if (messages.isEmpty()) {
+            "Hermes chat will appear here."
+        } else {
+            messages.joinToString("\n\n") { message ->
+                buildString {
+                    append("You: ").append(message.text)
+                    append("\nStatus: ").append(message.status.name.lowercase())
+                    message.reply?.let { append("\nHermes: ").append(it) }
+                    message.error?.let { append("\nError: ").append(it) }
                 }
             }
+        }
+
+        markdown.setMarkdown(transcript, transcriptContent)
+        transcriptScroll.post { transcriptScroll.fullScroll(View.FOCUS_DOWN) }
+
+        status.text = when {
+            !api.hasAccessToken() -> "VYOM  •  PAIRING REQUIRED"
+            messages.any { it.status == MessageStatus.RUNNING } -> "VYOM  •  THINKING"
+            messages.any { it.status == MessageStatus.QUEUED } -> "VYOM  •  QUEUED"
+            else -> "VYOM  •  READY"
         }
     }
 
@@ -197,6 +234,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (::messageQueue.isInitialized) messageQueue.close()
         io.shutdown()
         super.onDestroy()
     }
