@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Bundle
 import android.graphics.Color
 import android.graphics.Typeface
+import android.text.SpannableStringBuilder
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -20,10 +21,13 @@ class MainActivity : Activity() {
     private lateinit var pairingInput: EditText
     private lateinit var chatInput: EditText
     private lateinit var transcript: TextView
+    private lateinit var transcriptScroll: ScrollView
     private lateinit var pairButton: Button
     private lateinit var sendButton: Button
     private lateinit var api: VyomApiClient
     private val io = Executors.newSingleThreadExecutor()
+    private val messageQueue = ChatMessageQueue()
+    private var activityDestroyed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,7 +79,8 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             setPadding(0, dp(8), 0, dp(8))
         }
-        val transcriptScroll = ScrollView(this).apply {
+        transcriptScroll = ScrollView(this).apply {
+            isFillViewport = true
             addView(transcript)
         }
         chatInput = EditText(this).apply {
@@ -92,7 +97,7 @@ class MainActivity : Activity() {
 
         panel.addView(pairingInput, LinearLayout.LayoutParams(-1, dp(48)))
         panel.addView(pairButton, LinearLayout.LayoutParams(-1, dp(48)))
-        panel.addView(transcriptScroll, LinearLayout.LayoutParams(-1, dp(100)))
+        panel.addView(transcriptScroll, LinearLayout.LayoutParams(-1, dp(190)))
         panel.addView(chatInput, LinearLayout.LayoutParams(-1, dp(52)))
         panel.addView(sendButton, LinearLayout.LayoutParams(-1, dp(46)))
 
@@ -117,14 +122,14 @@ class MainActivity : Activity() {
             io.execute {
                 try {
                     api.reconnect()
-                    runOnUiThread {
+                    postToUi {
                         status.text = "VYOM  •  READY"
                         sendButton.isEnabled = true
                         pairingInput.visibility = View.GONE
                         pairButton.visibility = View.GONE
                     }
                 } catch (error: Exception) {
-                    runOnUiThread { status.text = "VYOM  •  PAIRING REQUIRED" }
+                    postToUi { status.text = "VYOM  •  PAIRING REQUIRED" }
                 }
             }
         }
@@ -141,7 +146,7 @@ class MainActivity : Activity() {
         io.execute {
             try {
                 api.pair(code)
-                runOnUiThread {
+                postToUi {
                     status.text = "VYOM  •  READY"
                     pairingInput.visibility = View.GONE
                     pairButton.visibility = View.GONE
@@ -149,7 +154,7 @@ class MainActivity : Activity() {
                     transcript.text = "Connected to Hermes.\n"
                 }
             } catch (error: Exception) {
-                runOnUiThread {
+                postToUi {
                     status.text = "VYOM  •  CONNECTION FAILED"
                     transcript.text = error.message ?: "Could not connect to Hermes."
                     pairButton.isEnabled = true
@@ -160,26 +165,72 @@ class MainActivity : Activity() {
 
     private fun sendMessage() {
         val message = chatInput.text.toString().trim()
-        if (message.isBlank()) return
+        if (message.isBlank() || !sendButton.isEnabled) return
+
+        messageQueue.enqueue(message)
         chatInput.setText("")
-        sendButton.isEnabled = false
+        renderTranscript()
+        processNextMessage()
+    }
+
+    private fun processNextMessage() {
+        val next = messageQueue.startNext() ?: return
         status.text = "VYOM  •  THINKING"
-        transcript.text = "You: $message\n\nHermes: thinking..."
+        renderTranscript()
+
         io.execute {
             try {
-                val reply = api.chat(message)
-                runOnUiThread {
-                    transcript.text = "You: $message\n\nHermes: $reply"
-                    status.text = "VYOM  •  READY"
-                    sendButton.isEnabled = true
+                val reply = api.chat(next.text)
+                postToUi {
+                    messageQueue.complete(next.id, reply)
+                    renderTranscript()
+                    status.text = if (messageQueue.hasPending()) "VYOM  •  QUEUED" else "VYOM  •  READY"
+                    processNextMessage()
                 }
             } catch (error: Exception) {
-                runOnUiThread {
-                    transcript.text = "You: $message\n\nError: ${error.message ?: "Request failed"}"
-                    status.text = "VYOM  •  OFFLINE"
-                    sendButton.isEnabled = true
+                postToUi {
+                    messageQueue.fail(next.id, error.message ?: "Request failed")
+                    renderTranscript()
+                    status.text = if (messageQueue.hasPending()) "VYOM  •  QUEUED" else "VYOM  •  READY"
+                    processNextMessage()
                 }
             }
+        }
+    }
+
+    private fun renderTranscript() {
+        val messages = messageQueue.snapshot()
+        val output = SpannableStringBuilder()
+        if (messages.isEmpty()) {
+            output.append("Hermes chat will appear here.")
+        } else {
+            messages.forEach { message ->
+                output.append("You: ").append(message.text).append('\n')
+                when (message.status) {
+                    ChatMessageStatus.QUEUED -> output.append("Status: queued\n")
+                    ChatMessageStatus.RUNNING -> output.append("Status: running\n")
+                    ChatMessageStatus.DONE -> {
+                        output.append("Status: done\nHermes: ")
+                        output.append(MarkdownRenderer.render(message.reply.orEmpty()))
+                        output.append('\n')
+                    }
+                    ChatMessageStatus.ERROR -> {
+                        output.append("Status: error\nError: ")
+                        output.append(message.error ?: "Request failed")
+                        output.append('\n')
+                    }
+                }
+                output.append('\n')
+            }
+        }
+        transcript.text = output
+        transcriptScroll.post { transcriptScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun postToUi(action: () -> Unit) {
+        if (activityDestroyed) return
+        runOnUiThread {
+            if (!activityDestroyed) action()
         }
     }
 
@@ -197,7 +248,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        io.shutdown()
+        activityDestroyed = true
+        io.shutdownNow()
         super.onDestroy()
     }
 }
