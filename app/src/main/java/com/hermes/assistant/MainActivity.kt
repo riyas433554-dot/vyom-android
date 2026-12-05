@@ -13,6 +13,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import java.util.concurrent.Executors
+import io.noties.markwon.Markwon
 
 class MainActivity : Activity() {
     private lateinit var orb: OrbSurfaceView
@@ -20,6 +21,8 @@ class MainActivity : Activity() {
     private lateinit var pairingInput: EditText
     private lateinit var chatInput: EditText
     private lateinit var transcript: TextView
+    private lateinit var transcriptScroll: ScrollView
+    private lateinit var markdown: Markwon
     private lateinit var pairButton: Button
     private lateinit var sendButton: Button
     private lateinit var api: VyomApiClient
@@ -29,6 +32,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         api = VyomApiClient(applicationContext)
+        markdown = Markwon.create(this)
 
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
@@ -76,7 +80,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             setPadding(0, dp(8), 0, dp(8))
         }
-        val transcriptScroll = ScrollView(this).apply {
+        transcriptScroll = ScrollView(this).apply {
             addView(transcript)
         }
         chatInput = EditText(this).apply {
@@ -93,7 +97,7 @@ class MainActivity : Activity() {
 
         panel.addView(pairingInput, LinearLayout.LayoutParams(-1, dp(48)))
         panel.addView(pairButton, LinearLayout.LayoutParams(-1, dp(48)))
-        panel.addView(transcriptScroll, LinearLayout.LayoutParams(-1, dp(100)))
+        panel.addView(transcriptScroll, LinearLayout.LayoutParams(-1, dp(220)))
         panel.addView(chatInput, LinearLayout.LayoutParams(-1, dp(52)))
         panel.addView(sendButton, LinearLayout.LayoutParams(-1, dp(46)))
 
@@ -192,7 +196,7 @@ class MainActivity : Activity() {
 
     private fun renderTranscript() {
         val messages = messageQueue.snapshot()
-        transcript.text = if (messages.isEmpty()) {
+        val transcriptContent = if (messages.isEmpty()) {
             "Hermes chat will appear here."
         } else {
             messages.joinToString("\n\n") { message ->
@@ -204,6 +208,9 @@ class MainActivity : Activity() {
                 }
             }
         }
+
+        markdown.setMarkdown(transcript, transcriptContent)
+        transcriptScroll.post { transcriptScroll.fullScroll(View.FOCUS_DOWN) }
 
         status.text = when {
             !api.hasAccessToken() -> "VYOM  •  PAIRING REQUIRED"
