@@ -161,6 +161,7 @@ class MainActivity : Activity() {
                         queueTaskButton.isEnabled = true
                         refreshTasksButton.isEnabled = true
                         pairingInput.visibility = View.GONE
+                        refreshAutopolisTasks()
                         pairButton.visibility = View.GONE
                     }
                 } catch (error: Exception) {
@@ -189,6 +190,7 @@ class MainActivity : Activity() {
                     queueTaskButton.isEnabled = true
                     refreshTasksButton.isEnabled = true
                     transcript.text = "Connected to Hermes.\n"
+                    refreshAutopolisTasks()
                 }
             } catch (error: Exception) {
                 runOnUiThread {
