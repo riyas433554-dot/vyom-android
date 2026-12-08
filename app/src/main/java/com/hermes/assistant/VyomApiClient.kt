@@ -107,6 +107,16 @@ internal class VyomApiClient(context: Context) {
         }
     }
 
+    fun analyzeScreen(prompt: String, imageDataUrl: String): String {
+        val response = requestWithSession(
+            "/api/android/vision",
+            JSONObject().put("prompt", prompt.trim()).put("imageDataUrl", imageDataUrl),
+            "POST"
+        )
+        return response.optString("analysis").takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Nemotron Vision returned an empty analysis")
+    }
+
     fun listAutopolisTasks(): JSONObject =
         requestWithSession("/api/v1/autopolis/tasks", JSONObject(), "GET")
 
