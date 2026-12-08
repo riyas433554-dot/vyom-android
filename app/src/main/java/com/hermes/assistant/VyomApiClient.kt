@@ -71,8 +71,13 @@ internal class VyomApiClient(context: Context) {
     fun hasPairingCode(): Boolean = !store.get("pairing_code").isNullOrBlank()
 
     fun reconnect(): String {
-        val code = store.get("pairing_code") ?: throw IllegalStateException("Pair Vyom once to connect")
-        return pair(code)
+        val token = store.get("access_token")
+            ?: throw IllegalStateException("Saved Vyom session is missing. Pair again.")
+        return try {
+            request("/api/v1/health", JSONObject(), token, "GET").optString("status", "ok")
+        } catch (error: UnauthorizedSessionException) {
+            throw IllegalStateException("Saved session expired. Enter the pairing code again.")
+        }
     }
 
     fun pair(pairingCode: String): String {
