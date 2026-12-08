@@ -68,24 +68,28 @@ internal class VyomApiClient(context: Context) {
     private val store = VyomSecureStore(context.applicationContext)
     private val baseUrl = BuildConfig.HERMES_BASE_URL
 
-    fun hasPairingCode(): Boolean = !store.get("pairing_code").isNullOrBlank()
+    fun hasAccessToken(): Boolean = !store.get("access_token").isNullOrBlank()
 
-    fun reconnect(): String {
-        val token = store.get("access_token")
-            ?: throw IllegalStateException("Saved Vyom session is missing. Pair again.")
-        return try {
-            request("/api/v1/health", JSONObject(), token, "GET").optString("status", "ok")
-        } catch (error: UnauthorizedSessionException) {
-            throw IllegalStateException("Saved session expired. Enter the pairing code again.")
-        }
+    // Reconnect is local-only. The saved bearer is used by the next real API request;
+    // do not probe a health/validate endpoint that the deployed Render API may not expose.
+    fun reconnect(): String = SessionPolicy.requireAccessToken(store.get("access_token"))
+
+    // Logout is deliberately local-only; it never revokes or deletes the server session.
+    fun logout() {
+        store.clear("access_token")
+        store.clear("pairing_code")
     }
 
     fun pair(pairingCode: String): String {
-        val response = request(
-            "/api/android/session",
-            JSONObject().put("pairingCode", pairingCode).put("deviceName", "Vyom Android"),
-            null
-        )
+        val response = try {
+            request(
+                "/api/android/session",
+                JSONObject().put("pairingCode", pairingCode).put("deviceName", "Vyom Android"),
+                null
+            )
+        } catch (_: UnauthorizedSessionException) {
+            throw IllegalArgumentException("Invalid or expired pairing code")
+        }
         val token = response.optString("accessToken")
         if (token.isBlank()) throw IllegalStateException("Server did not return a session token")
         store.put("pairing_code", pairingCode)
@@ -94,21 +98,12 @@ internal class VyomApiClient(context: Context) {
     }
 
     fun chat(message: String): String {
-        var token = store.get("access_token")
-        if (token.isNullOrBlank()) {
-            val code = store.get("pairing_code")
-                ?: throw IllegalStateException("Pair Vyom once to connect to Hermes")
-            token = pair(code)
-        }
-        try {
-            return request("/api/android/chat", JSONObject().put("message", message), token)
+        val token = SessionPolicy.requireAccessToken(store.get("access_token"))
+        return try {
+            request("/api/android/chat", JSONObject().put("message", message), token)
                 .optString("reply", "No reply received")
-        } catch (error: UnauthorizedSessionException) {
-            val code = store.get("pairing_code")
-                ?: throw IllegalStateException("Session expired. Pair Vyom again.")
-            token = pair(code)
-            return request("/api/android/chat", JSONObject().put("message", message), token)
-                .optString("reply", "No reply received")
+        } catch (_: UnauthorizedSessionException) {
+            throw SessionExpiredException()
         }
     }
 
@@ -162,19 +157,11 @@ internal class VyomApiClient(context: Context) {
         )
 
     private fun requestWithSession(path: String, body: JSONObject, method: String): JSONObject {
-        var token = store.get("access_token")
-        if (token.isNullOrBlank()) {
-            val code = store.get("pairing_code")
-                ?: throw IllegalStateException("Pair Vyom once to connect to Hermes")
-            token = pair(code)
-        }
+        val token = SessionPolicy.requireAccessToken(store.get("access_token"))
         return try {
             request(path, body, token, method)
-        } catch (error: UnauthorizedSessionException) {
-            val code = store.get("pairing_code")
-                ?: throw IllegalStateException("Session expired. Pair Vyom again.")
-            token = pair(code)
-            request(path, body, token, method)
+        } catch (_: UnauthorizedSessionException) {
+            throw SessionExpiredException()
         }
     }
 
@@ -193,7 +180,7 @@ internal class VyomApiClient(context: Context) {
                 connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             }
             val status = connection.responseCode
-            if (status == HttpURLConnection.HTTP_UNAUTHORIZED) throw UnauthorizedSessionException()
+            if (SessionPolicy.isUnauthorizedStatus(status)) throw UnauthorizedSessionException()
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             val json = try { JSONObject(text) } catch (_: Exception) { JSONObject() }
