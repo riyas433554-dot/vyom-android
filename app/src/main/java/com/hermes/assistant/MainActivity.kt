@@ -728,10 +728,6 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (::orb.isInitialized) orb.onResume()
-    }
-
-    override fun onResume() {
-        super.onResume()
         if (pendingVisionResult != null) showPendingVisionResult()
         if (pendingVisionError != null) showPendingVisionError()
     }
