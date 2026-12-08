@@ -6,6 +6,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.2.20"
 }
 
+val gitCommit = System.getenv("GITHUB_SHA")?.take(7) ?: "local"
 val hermesBaseUrl = providers.gradleProperty("HERMES_BASE_URL")
     .orElse("https://hermes-oregon.onrender.com")
     .get()
@@ -25,7 +26,7 @@ android {
         versionCode = 3
         versionName = "0.3.0"
         buildConfigField("String", "HERMES_BASE_URL", "\"$hermesBaseUrl\"")
-        buildConfigField("String", "GIT_COMMIT", "\"${System.getenv("GITHUB_SHA")?.take(7) ?: "local"}\"")
+        buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
     }
 
     signingConfigs {
