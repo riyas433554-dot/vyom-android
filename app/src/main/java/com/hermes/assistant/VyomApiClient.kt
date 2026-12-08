@@ -144,7 +144,7 @@ internal class VyomApiClient(context: Context) {
             .put("title", title.trim())
             .put("content", content.trim())
             .put("category", category.trim().ifBlank { "general" })
-        return requestWithSession("/api/android/memory/$id", body, "PATCH")
+        return requestWithSession("/api/android/memory/$id", body, "POST")
     }
 
     fun deleteMemory(id: String): JSONObject =
@@ -158,7 +158,7 @@ internal class VyomApiClient(context: Context) {
         requestWithSession(
             "/api/android/personalization",
             JSONObject().put(field, value),
-            "PATCH"
+            "POST"
         )
 
     private fun requestWithSession(path: String, body: JSONObject, method: String): JSONObject {
@@ -183,13 +183,13 @@ internal class VyomApiClient(context: Context) {
             requestMethod = method
             connectTimeout = 12_000
             readTimeout = 120_000
-            doOutput = method == "POST" || method == "PATCH"
+            doOutput = method == "POST"
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
             setRequestProperty("Accept", "application/json")
             if (token != null) setRequestProperty("Authorization", "Bearer $token")
         }
         try {
-            if (method == "POST" || method == "PATCH") {
+            if (method == "POST") {
                 connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             }
             val status = connection.responseCode
