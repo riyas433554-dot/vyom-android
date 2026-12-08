@@ -126,6 +126,33 @@ internal class VyomApiClient(context: Context) {
         return requestWithSession("/api/v1/autopolis/tasks", body, "POST")
     }
 
+    fun listMemories(): JSONObject =
+        requestWithSession("/api/android/memory", JSONObject(), "GET")
+
+    fun createMemory(title: String, content: String, category: String): JSONObject {
+        val body = JSONObject()
+            .put("title", title.trim())
+            .put("content", content.trim())
+            .put("category", category.trim().ifBlank { "general" })
+            .put("source", "vyom_android")
+            .put("verification_status", "user_asserted")
+        return requestWithSession("/api/android/memory", body, "POST")
+    }
+
+    fun deleteMemory(id: String): JSONObject =
+        requestWithSession("/api/android/memory/$id", JSONObject(), "DELETE")
+
+    fun getPersonalization(): JSONObject =
+        requestWithSession("/api/android/personalization", JSONObject(), "GET")
+            .optJSONObject("personalization") ?: JSONObject()
+
+    fun savePersonalization(field: String, value: String): JSONObject =
+        requestWithSession(
+            "/api/android/personalization",
+            JSONObject().put(field, value),
+            "PATCH"
+        )
+
     private fun requestWithSession(path: String, body: JSONObject, method: String): JSONObject {
         var token = store.get("access_token")
         if (token.isNullOrBlank()) {
@@ -148,13 +175,13 @@ internal class VyomApiClient(context: Context) {
             requestMethod = method
             connectTimeout = 12_000
             readTimeout = 120_000
-            doOutput = method == "POST"
+            doOutput = method == "POST" || method == "PATCH"
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
             setRequestProperty("Accept", "application/json")
             if (token != null) setRequestProperty("Authorization", "Bearer $token")
         }
         try {
-            if (method == "POST") {
+            if (method == "POST" || method == "PATCH") {
                 connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             }
             val status = connection.responseCode
