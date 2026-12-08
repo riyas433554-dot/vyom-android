@@ -126,6 +126,41 @@ internal class VyomApiClient(context: Context) {
         return requestWithSession("/api/v1/autopolis/tasks", body, "POST")
     }
 
+    fun listMemories(): JSONObject =
+        requestWithSession("/api/android/memory", JSONObject(), "GET")
+
+    fun createMemory(title: String, content: String, category: String): JSONObject {
+        val body = JSONObject()
+            .put("title", title.trim())
+            .put("content", content.trim())
+            .put("category", category.trim().ifBlank { "general" })
+            .put("source", "vyom_android")
+            .put("verification_status", "user_asserted")
+        return requestWithSession("/api/android/memory", body, "POST")
+    }
+
+    fun updateMemory(id: String, title: String, content: String, category: String): JSONObject {
+        val body = JSONObject()
+            .put("title", title.trim())
+            .put("content", content.trim())
+            .put("category", category.trim().ifBlank { "general" })
+        return requestWithSession("/api/android/memory/$id", body, "POST")
+    }
+
+    fun deleteMemory(id: String): JSONObject =
+        requestWithSession("/api/android/memory/$id", JSONObject(), "DELETE")
+
+    fun getPersonalization(): JSONObject =
+        requestWithSession("/api/android/personalization", JSONObject(), "GET")
+            .optJSONObject("personalization") ?: JSONObject()
+
+    fun savePersonalization(field: String, value: String): JSONObject =
+        requestWithSession(
+            "/api/android/personalization",
+            JSONObject().put(field, value),
+            "POST"
+        )
+
     private fun requestWithSession(path: String, body: JSONObject, method: String): JSONObject {
         var token = store.get("access_token")
         if (token.isNullOrBlank()) {
