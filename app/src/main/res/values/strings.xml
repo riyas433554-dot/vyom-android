@@ -1,0 +1,3 @@
+<resources>
+    <string name="vyom_screen_accessibility_description">Vyom captures the screen only after you tap Analyze Screen. The screenshot is sent to NVIDIA for visual analysis. Vyom does not tap, type, or watch the screen in the background.</string>
+</resources>
