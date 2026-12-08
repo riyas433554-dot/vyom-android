@@ -6,6 +6,8 @@ import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.graphics.Color
 import android.graphics.Typeface
@@ -38,6 +40,10 @@ class MainActivity : Activity() {
     private lateinit var api: VyomApiClient
     private val io = Executors.newSingleThreadExecutor()
     private val messageQueue = ChatMessageQueue()
+    private val screenCaptureHandler = Handler(Looper.getMainLooper())
+    private var pendingCaptureRunnable: Runnable? = null
+    private var pendingVisionResult: String? = null
+    private var pendingVisionError: String? = null
     private var activityDestroyed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -250,10 +256,26 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Send screenshot to NVIDIA?")
-            .setMessage("The current screen will be captured and sent to NVIDIA Nemotron 3.5 Super VL for analysis. Do not capture passwords, OTPs, banking or payment screens. Vyom will only observe; it will not tap or type.")
-            .setPositiveButton("ANALYZE") { _, _ -> captureAndAnalyzeScreen() }
+            .setMessage("After you tap START, switch to the app you want analyzed within 5 seconds. Vyom will capture one screenshot and send it to NVIDIA Nemotron 3.5 Super VL. Return to Vyom for the result. Do not capture passwords, OTPs, banking or payment screens. Vyom only observes; it does not tap or type.")
+            .setPositiveButton("START") { _, _ -> scheduleScreenCapture() }
             .setNegativeButton("CANCEL", null)
             .show()
+    }
+
+    private fun scheduleScreenCapture() {
+        screenVisionButton.isEnabled = false
+        setStatus("SWITCH TO APP")
+        android.widget.Toast.makeText(
+            this,
+            "Switch to the target app now. Vyom captures once in 5 seconds.",
+            android.widget.Toast.LENGTH_LONG
+        ).show()
+        val capture = Runnable {
+            pendingCaptureRunnable = null
+            if (!activityDestroyed) captureAndAnalyzeScreen()
+        }
+        pendingCaptureRunnable = capture
+        screenCaptureHandler.postDelayed(capture, 5000)
     }
 
     private fun captureAndAnalyzeScreen() {
@@ -277,11 +299,8 @@ class MainActivity : Activity() {
                             postToUi {
                                 screenVisionButton.isEnabled = true
                                 setStatus("READY")
-                                AlertDialog.Builder(this)
-                                    .setTitle("Nemotron Vision Analysis")
-                                    .setMessage(analysis)
-                                    .setPositiveButton("CLOSE", null)
-                                    .show()
+                                pendingVisionResult = analysis
+                                if (hasWindowFocus()) showPendingVisionResult()
                             }
                         } catch (error: Exception) {
                             postToUi {
@@ -290,11 +309,8 @@ class MainActivity : Activity() {
                                 } else {
                                     screenVisionButton.isEnabled = true
                                     setStatus("READY")
-                                    android.widget.Toast.makeText(
-                                        this,
-                                        error.message ?: "Screen analysis failed",
-                                        android.widget.Toast.LENGTH_LONG
-                                    ).show()
+                                    pendingVisionError = error.message ?: "Screen analysis failed"
+                                    if (hasWindowFocus()) showPendingVisionError()
                                 }
                             }
                         }
@@ -304,15 +320,28 @@ class MainActivity : Activity() {
                     postToUi {
                         screenVisionButton.isEnabled = true
                         setStatus("READY")
-                        android.widget.Toast.makeText(
-                            this,
-                            error.message ?: "Screen capture failed",
-                            android.widget.Toast.LENGTH_LONG
-                        ).show()
+                        pendingVisionError = error.message ?: "Screen capture failed"
+                        if (hasWindowFocus()) showPendingVisionError()
                     }
                 }
             )
         }
+    }
+
+    private fun showPendingVisionResult() {
+        val analysis = pendingVisionResult ?: return
+        pendingVisionResult = null
+        AlertDialog.Builder(this)
+            .setTitle("Nemotron Vision Analysis")
+            .setMessage(analysis)
+            .setPositiveButton("CLOSE", null)
+            .show()
+    }
+
+    private fun showPendingVisionError() {
+        val message = pendingVisionError ?: return
+        pendingVisionError = null
+        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show()
     }
 
     private fun pair() {
@@ -692,8 +721,16 @@ class MainActivity : Activity() {
         if (::orb.isInitialized) orb.onResume()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (pendingVisionResult != null) showPendingVisionResult()
+        if (pendingVisionError != null) showPendingVisionError()
+    }
+
     override fun onDestroy() {
         activityDestroyed = true
+        pendingCaptureRunnable?.let(screenCaptureHandler::removeCallbacks)
+        pendingCaptureRunnable = null
         io.shutdownNow()
         super.onDestroy()
     }
