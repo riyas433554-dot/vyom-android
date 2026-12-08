@@ -107,18 +107,48 @@ internal class VyomApiClient(context: Context) {
         }
     }
 
-    private fun request(path: String, body: JSONObject, token: String?): JSONObject {
+    fun listAutopolisTasks(): JSONObject =
+        requestWithSession("/api/v1/autopolis/tasks", JSONObject(), "GET")
+
+    fun createAutopolisTask(title: String): JSONObject {
+        val body = JSONObject()
+            .put("title", title)
+            .put("description", "")
+            .put("deliverable_type", "code")
+        return requestWithSession("/api/v1/autopolis/tasks", body, "POST")
+    }
+
+    private fun requestWithSession(path: String, body: JSONObject, method: String): JSONObject {
+        var token = store.get("access_token")
+        if (token.isNullOrBlank()) {
+            val code = store.get("pairing_code")
+                ?: throw IllegalStateException("Pair Vyom once to connect to Hermes")
+            token = pair(code)
+        }
+        return try {
+            request(path, body, token, method)
+        } catch (error: UnauthorizedSessionException) {
+            val code = store.get("pairing_code")
+                ?: throw IllegalStateException("Session expired. Pair Vyom again.")
+            token = pair(code)
+            request(path, body, token, method)
+        }
+    }
+
+    private fun request(path: String, body: JSONObject, token: String?, method: String = "POST"): JSONObject {
         val connection = (URL(baseUrl + path).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
+            requestMethod = method
             connectTimeout = 12_000
             readTimeout = 120_000
-            doOutput = true
+            doOutput = method == "POST"
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
             setRequestProperty("Accept", "application/json")
             if (token != null) setRequestProperty("Authorization", "Bearer $token")
         }
         try {
-            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            if (method == "POST") {
+                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            }
             val status = connection.responseCode
             if (status == HttpURLConnection.HTTP_UNAUTHORIZED) throw UnauthorizedSessionException()
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
