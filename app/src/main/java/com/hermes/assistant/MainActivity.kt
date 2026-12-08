@@ -301,6 +301,7 @@ class MainActivity : Activity() {
             minLines = 3
             gravity = Gravity.TOP
         }
+        var editingMemoryId: String? = null
         val saveButton = Button(this).apply { text = "SAVE MEMORY" }
         val personalizationButton = Button(this).apply { text = "EDIT PERSONALIZATION" }
         root.addView(statusText)
@@ -352,13 +353,31 @@ class MainActivity : Activity() {
                                     setTextColor(Color.DKGRAY)
                                     setPadding(0, dp(5), dp(6), dp(5))
                                 }
+                                val edit = Button(this).apply {
+                                    text = "EDIT"
+                                    setOnClickListener {
+                                        editingMemoryId = id
+                                        titleInput.setText(item.optString("title"))
+                                        categoryInput.setText(item.optString("category"))
+                                        contentInput.setText(item.optString("content"))
+                                        saveButton.text = "UPDATE MEMORY"
+                                    }
+                                }
                                 val delete = Button(this).apply {
                                     text = "DELETE"
                                     setOnClickListener {
                                         io.execute {
                                             try {
                                                 api.deleteMemory(id)
-                                                runOnUiThread { reload() }
+                                                runOnUiThread {
+                                                    if (editingMemoryId == id) {
+                                                        editingMemoryId = null
+                                                        titleInput.setText("")
+                                                        contentInput.setText("")
+                                                        saveButton.text = "SAVE MEMORY"
+                                                    }
+                                                    reload()
+                                                }
                                             } catch (error: Exception) {
                                                 runOnUiThread { statusText.text = "Delete failed: ${error.message}" }
                                             }
@@ -366,6 +385,7 @@ class MainActivity : Activity() {
                                     }
                                 }
                                 row.addView(detail, LinearLayout.LayoutParams(0, -2, 1f))
+                                row.addView(edit, LinearLayout.LayoutParams(-2, dp(42)))
                                 row.addView(delete, LinearLayout.LayoutParams(-2, dp(42)))
                                 memoryList.addView(row)
                             }
@@ -388,12 +408,17 @@ class MainActivity : Activity() {
             saveButton.isEnabled = false
             io.execute {
                 try {
-                    api.createMemory(title, content, category)
+                    val currentId = editingMemoryId
+                    if (currentId == null) api.createMemory(title, content, category)
+                    else api.updateMemory(currentId, title, content, category)
                     runOnUiThread {
+                        editingMemoryId = null
                         titleInput.setText("")
+                        categoryInput.setText("")
                         contentInput.setText("")
+                        saveButton.text = "SAVE MEMORY"
                         saveButton.isEnabled = true
-                        statusText.text = "Memory saved."
+                        statusText.text = if (currentId == null) "Memory saved." else "Memory updated."
                         reload()
                     }
                 } catch (error: Exception) {
