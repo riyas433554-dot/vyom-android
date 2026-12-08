@@ -22,6 +22,10 @@ class MainActivity : Activity() {
     private lateinit var transcript: TextView
     private lateinit var pairButton: Button
     private lateinit var sendButton: Button
+    private lateinit var taskInput: EditText
+    private lateinit var taskStatus: TextView
+    private lateinit var queueTaskButton: Button
+    private lateinit var refreshTasksButton: Button
     private lateinit var api: VyomApiClient
     private val io = Executors.newSingleThreadExecutor()
 
@@ -90,11 +94,45 @@ class MainActivity : Activity() {
             setOnClickListener { sendMessage() }
         }
 
+        taskInput = EditText(this).apply {
+            hint = "Task title + acceptance criteria (new line for details)..."
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            textSize = 14f
+        }
+        queueTaskButton = Button(this).apply {
+            text = "QUEUE TASK"
+            isEnabled = false
+            setOnClickListener { queueAutopolisTask() }
+        }
+        refreshTasksButton = Button(this).apply {
+            text = "REFRESH"
+            isEnabled = false
+            setOnClickListener { refreshAutopolisTasks() }
+        }
+        val taskActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(queueTaskButton, LinearLayout.LayoutParams(0, dp(44), 1f))
+            addView(refreshTasksButton, LinearLayout.LayoutParams(0, dp(44), 1f))
+        }
+        taskStatus = TextView(this).apply {
+            text = "Autopolis task queue will appear here."
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+            setPadding(0, dp(6), 0, dp(6))
+        }
+        val taskScroll = ScrollView(this).apply {
+            addView(taskStatus)
+        }
+
         panel.addView(pairingInput, LinearLayout.LayoutParams(-1, dp(48)))
         panel.addView(pairButton, LinearLayout.LayoutParams(-1, dp(48)))
         panel.addView(transcriptScroll, LinearLayout.LayoutParams(-1, dp(100)))
         panel.addView(chatInput, LinearLayout.LayoutParams(-1, dp(52)))
         panel.addView(sendButton, LinearLayout.LayoutParams(-1, dp(46)))
+        panel.addView(taskInput, LinearLayout.LayoutParams(-1, dp(48)))
+        panel.addView(taskActions, LinearLayout.LayoutParams(-1, dp(44)))
+        panel.addView(taskScroll, LinearLayout.LayoutParams(-1, dp(92)))
 
         root.addView(orb, FrameLayout.LayoutParams(1, 1, Gravity.CENTER))
         root.addView(status, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
@@ -113,18 +151,21 @@ class MainActivity : Activity() {
         }
 
         if (api.hasPairingCode()) {
-            status.text = "VYOM  •  RECONNECTING"
+            setStatus("RECONNECTING")
             io.execute {
                 try {
                     api.reconnect()
                     runOnUiThread {
-                        status.text = "VYOM  •  READY"
+                        setStatus("READY")
                         sendButton.isEnabled = true
+                        queueTaskButton.isEnabled = true
+                        refreshTasksButton.isEnabled = true
                         pairingInput.visibility = View.GONE
+                        refreshAutopolisTasks()
                         pairButton.visibility = View.GONE
                     }
                 } catch (error: Exception) {
-                    runOnUiThread { status.text = "VYOM  •  PAIRING REQUIRED" }
+                    runOnUiThread { setStatus("PAIRING REQUIRED") }
                 }
             }
         }
@@ -133,26 +174,91 @@ class MainActivity : Activity() {
     private fun pair() {
         val code = pairingInput.text.toString().trim()
         if (code.isBlank()) {
-            status.text = "VYOM  •  ENTER PAIRING CODE"
+            setStatus("ENTER PAIRING CODE")
             return
         }
         pairButton.isEnabled = false
-        status.text = "VYOM  •  CONNECTING"
+        setStatus("CONNECTING")
         io.execute {
             try {
                 api.pair(code)
                 runOnUiThread {
-                    status.text = "VYOM  •  READY"
+                    setStatus("READY")
                     pairingInput.visibility = View.GONE
                     pairButton.visibility = View.GONE
                     sendButton.isEnabled = true
+                    queueTaskButton.isEnabled = true
+                    refreshTasksButton.isEnabled = true
                     transcript.text = "Connected to Hermes.\n"
+                    refreshAutopolisTasks()
                 }
             } catch (error: Exception) {
                 runOnUiThread {
-                    status.text = "VYOM  •  CONNECTION FAILED"
+                    setStatus("CONNECTION FAILED")
                     transcript.text = error.message ?: "Could not connect to Hermes."
                     pairButton.isEnabled = true
+                }
+            }
+        }
+    }
+
+    private fun queueAutopolisTask() {
+        val title = taskInput.text.toString().trim()
+        if (title.isBlank()) {
+            taskStatus.text = "Enter a task first."
+            return
+        }
+        queueTaskButton.isEnabled = false
+        taskStatus.text = "Sending task to Autopolis..."
+        io.execute {
+            try {
+                val response = api.createAutopolisTask(title)
+                val task = response.optJSONObject("task")
+                val taskId = task?.optString("id").orEmpty()
+                runOnUiThread {
+                    taskInput.setText("")
+                    taskStatus.text = "Queued Autopolis task #$taskId. City workers will pick it up."
+                    queueTaskButton.isEnabled = true
+                    refreshAutopolisTasks()
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    taskStatus.text = "Could not queue task: ${error.message ?: "Request failed"}"
+                    queueTaskButton.isEnabled = true
+                }
+            }
+        }
+    }
+
+    private fun refreshAutopolisTasks() {
+        refreshTasksButton.isEnabled = false
+        taskStatus.text = "Loading Autopolis tasks..."
+        io.execute {
+            try {
+                val response = api.listAutopolisTasks()
+                val tasks = response.optJSONArray("tasks")
+                val display = buildString {
+                    if (tasks == null || tasks.length() == 0) {
+                        append("No company tasks found in Autopolis.")
+                    } else {
+                        for (index in 0 until tasks.length()) {
+                            val task = tasks.optJSONObject(index) ?: continue
+                            append("#").append(task.optString("id"))
+                                .append("  ").append(task.optString("status").uppercase())
+                                .append("  ").append(task.optInt("progress")).append("%\n")
+                                .append(task.optString("company_name")).append(" / ").append(task.optString("team_name")).append("\n")
+                                .append(task.optString("title")).append("\n")
+                        }
+                    }
+                }
+                runOnUiThread {
+                    taskStatus.text = display
+                    refreshTasksButton.isEnabled = true
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    taskStatus.text = "Could not load tasks: ${error.message ?: "Request failed"}"
+                    refreshTasksButton.isEnabled = true
                 }
             }
         }
@@ -163,24 +269,28 @@ class MainActivity : Activity() {
         if (message.isBlank()) return
         chatInput.setText("")
         sendButton.isEnabled = false
-        status.text = "VYOM  •  THINKING"
+        setStatus("THINKING")
         transcript.text = "You: $message\n\nHermes: thinking..."
         io.execute {
             try {
                 val reply = api.chat(message)
                 runOnUiThread {
                     transcript.text = "You: $message\n\nHermes: $reply"
-                    status.text = "VYOM  •  READY"
+                    setStatus("READY")
                     sendButton.isEnabled = true
                 }
             } catch (error: Exception) {
                 runOnUiThread {
                     transcript.text = "You: $message\n\nError: ${error.message ?: "Request failed"}"
-                    status.text = "VYOM  •  OFFLINE"
+                    setStatus("OFFLINE")
                     sendButton.isEnabled = true
                 }
             }
         }
+    }
+
+    private fun setStatus(state: String) {
+        status.text = "VYOM  •  $state  •  v${BuildConfig.VERSION_NAME}  •  ${BuildConfig.GIT_COMMIT}"
     }
 
     private fun dp(value: Int): Int =
