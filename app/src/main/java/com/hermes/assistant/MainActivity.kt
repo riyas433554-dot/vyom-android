@@ -95,7 +95,7 @@ class MainActivity : Activity() {
         }
 
         taskInput = EditText(this).apply {
-            hint = "Autopolis task to complete..."
+            hint = "Task title + acceptance criteria (new line for details)..."
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
             textSize = 14f
