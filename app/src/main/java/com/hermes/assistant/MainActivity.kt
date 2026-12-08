@@ -331,7 +331,7 @@ class MainActivity : Activity() {
                     val memories = response.optJSONArray("memories")
                     val prefs = api.getPersonalization()
                     runOnUiThread {
-                        statusText.text = "Style: \${prefs.optString("language")} • \${prefs.optString("response_tone")} • \${prefs.optString("response_length")}\\n\${memories?.length() ?: 0} saved memories"
+                        statusText.text = "Style: ${prefs.optString("language")} • ${prefs.optString("response_tone")} • ${prefs.optString("response_length")}\n${memories?.length() ?: 0} saved memories"
                         memoryList.removeAllViews()
                         if (memories == null || memories.length() == 0) {
                             memoryList.addView(TextView(this).apply {
@@ -347,7 +347,7 @@ class MainActivity : Activity() {
                                     gravity = Gravity.CENTER_VERTICAL
                                 }
                                 val detail = TextView(this).apply {
-                                    text = "\${item.optString("title")}\\n\${item.optString("category")} • \${item.optString("verification_status")}\\n\${item.optString("content").take(180)}"
+                                    text = "${item.optString("title")}\n${item.optString("category")} • ${item.optString("verification_status")}\n${item.optString("content").take(180)}"
                                     textSize = 11f
                                     setTextColor(Color.DKGRAY)
                                     setPadding(0, dp(5), dp(6), dp(5))
@@ -360,7 +360,7 @@ class MainActivity : Activity() {
                                                 api.deleteMemory(id)
                                                 runOnUiThread { reload() }
                                             } catch (error: Exception) {
-                                                runOnUiThread { statusText.text = "Delete failed: \${error.message}" }
+                                                runOnUiThread { statusText.text = "Delete failed: ${error.message}" }
                                             }
                                         }
                                     }
@@ -372,7 +372,7 @@ class MainActivity : Activity() {
                         }
                     }
                 } catch (error: Exception) {
-                    runOnUiThread { statusText.text = "Memory unavailable: \${error.message ?: "Request failed"}" }
+                    runOnUiThread { statusText.text = "Memory unavailable: ${error.message ?: "Request failed"}" }
                 }
             }
         }
@@ -399,7 +399,7 @@ class MainActivity : Activity() {
                 } catch (error: Exception) {
                     runOnUiThread {
                         saveButton.isEnabled = true
-                        statusText.text = "Save failed: \${error.message ?: "Request failed"}"
+                        statusText.text = "Save failed: ${error.message ?: "Request failed"}"
                     }
                 }
             }
@@ -429,7 +429,7 @@ class MainActivity : Activity() {
                                 runOnUiThread { onSaved() }
                             } catch (error: Exception) {
                                 runOnUiThread {
-                                    android.widget.Toast.makeText(this, "Could not save preference: \${error.message}", android.widget.Toast.LENGTH_LONG).show()
+                                    android.widget.Toast.makeText(this, "Could not save preference: ${error.message}", android.widget.Toast.LENGTH_LONG).show()
                                 }
                             }
                         }
