@@ -256,7 +256,7 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Send screenshot to NVIDIA?")
-            .setMessage("After you tap START, switch to the app you want analyzed within 5 seconds. Vyom will capture one screenshot and send it to NVIDIA Nemotron 3.5 Super VL. Return to Vyom for the result. Do not capture passwords, OTPs, banking or payment screens. Vyom only observes; it does not tap or type.")
+            .setMessage("After you tap START, switch to the app you want analyzed within 5 seconds. Vyom will capture one screenshot and send it to NVIDIA Nemotron 3.5 Super VL. NVIDIA's hosted API may process or log inputs under its service terms. Return to Vyom for the result. Do not capture passwords, OTPs, banking or payment screens. Vyom only observes; it does not tap or type.")
             .setPositiveButton("START") { _, _ -> scheduleScreenCapture() }
             .setNegativeButton("CANCEL", null)
             .show()
@@ -281,13 +281,16 @@ class MainActivity : Activity() {
     private fun captureAndAnalyzeScreen() {
         val service = VyomScreenAccessibilityService.instance
         if (service == null) {
+            screenVisionButton.isEnabled = true
+            setStatus("READY")
             android.widget.Toast.makeText(this, "Enable Vyom Screen Vision, then try again.", android.widget.Toast.LENGTH_LONG).show()
             return
         }
         screenVisionButton.isEnabled = false
         setStatus("CAPTURING")
-        service.captureScreen { capture ->
-            capture.fold(
+        try {
+            service.captureScreen { capture ->
+                capture.fold(
                 onSuccess = { imageDataUrl ->
                     postToUi { setStatus("ANALYZING") }
                     io.execute {
@@ -324,7 +327,13 @@ class MainActivity : Activity() {
                         if (hasWindowFocus()) showPendingVisionError()
                     }
                 }
-            )
+                )
+            }
+        } catch (error: Exception) {
+            screenVisionButton.isEnabled = true
+            setStatus("READY")
+            pendingVisionError = error.message ?: "Screen capture failed"
+            if (hasWindowFocus()) showPendingVisionError()
         }
     }
 
