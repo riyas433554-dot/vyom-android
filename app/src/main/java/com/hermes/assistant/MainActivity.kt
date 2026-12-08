@@ -151,12 +151,12 @@ class MainActivity : Activity() {
         }
 
         if (api.hasPairingCode()) {
-            status.text = "VYOM  •  RECONNECTING"
+            setStatus("RECONNECTING")
             io.execute {
                 try {
                     api.reconnect()
                     runOnUiThread {
-                        status.text = "VYOM  •  READY"
+                        setStatus("READY")
                         sendButton.isEnabled = true
                         queueTaskButton.isEnabled = true
                         refreshTasksButton.isEnabled = true
@@ -165,7 +165,7 @@ class MainActivity : Activity() {
                         pairButton.visibility = View.GONE
                     }
                 } catch (error: Exception) {
-                    runOnUiThread { status.text = "VYOM  •  PAIRING REQUIRED" }
+                    runOnUiThread { setStatus("PAIRING REQUIRED") }
                 }
             }
         }
@@ -174,16 +174,16 @@ class MainActivity : Activity() {
     private fun pair() {
         val code = pairingInput.text.toString().trim()
         if (code.isBlank()) {
-            status.text = "VYOM  •  ENTER PAIRING CODE"
+            setStatus("ENTER PAIRING CODE")
             return
         }
         pairButton.isEnabled = false
-        status.text = "VYOM  •  CONNECTING"
+        setStatus("CONNECTING")
         io.execute {
             try {
                 api.pair(code)
                 runOnUiThread {
-                    status.text = "VYOM  •  READY"
+                    setStatus("READY")
                     pairingInput.visibility = View.GONE
                     pairButton.visibility = View.GONE
                     sendButton.isEnabled = true
@@ -194,7 +194,7 @@ class MainActivity : Activity() {
                 }
             } catch (error: Exception) {
                 runOnUiThread {
-                    status.text = "VYOM  •  CONNECTION FAILED"
+                    setStatus("CONNECTION FAILED")
                     transcript.text = error.message ?: "Could not connect to Hermes."
                     pairButton.isEnabled = true
                 }
@@ -268,24 +268,28 @@ class MainActivity : Activity() {
         if (message.isBlank()) return
         chatInput.setText("")
         sendButton.isEnabled = false
-        status.text = "VYOM  •  THINKING"
+        setStatus("THINKING")
         transcript.text = "You: $message\n\nHermes: thinking..."
         io.execute {
             try {
                 val reply = api.chat(message)
                 runOnUiThread {
                     transcript.text = "You: $message\n\nHermes: $reply"
-                    status.text = "VYOM  •  READY"
+                    setStatus("READY")
                     sendButton.isEnabled = true
                 }
             } catch (error: Exception) {
                 runOnUiThread {
                     transcript.text = "You: $message\n\nError: ${error.message ?: "Request failed"}"
-                    status.text = "VYOM  •  OFFLINE"
+                    setStatus("OFFLINE")
                     sendButton.isEnabled = true
                 }
             }
         }
+    }
+
+    private fun setStatus(state: String) {
+        status.text = "VYOM  •  $state  •  v${BuildConfig.VERSION_NAME}  •  ${BuildConfig.GIT_COMMIT}"
     }
 
     private fun dp(value: Int): Int =
