@@ -1,6 +1,7 @@
 package com.hermes.assistant
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.os.Bundle
 import android.graphics.Color
 import android.graphics.Typeface
@@ -26,6 +27,7 @@ class MainActivity : Activity() {
     private lateinit var taskStatus: TextView
     private lateinit var queueTaskButton: Button
     private lateinit var refreshTasksButton: Button
+    private lateinit var memoryButton: Button
     private lateinit var api: VyomApiClient
     private val io = Executors.newSingleThreadExecutor()
 
@@ -110,6 +112,12 @@ class MainActivity : Activity() {
             isEnabled = false
             setOnClickListener { refreshAutopolisTasks() }
         }
+
+        memoryButton = Button(this).apply {
+            text = "MEMORY & PERSONALIZATION"
+            isEnabled = false
+            setOnClickListener { showMemoryDialog() }
+        }
         val taskActions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(queueTaskButton, LinearLayout.LayoutParams(0, dp(44), 1f))
@@ -132,6 +140,7 @@ class MainActivity : Activity() {
         panel.addView(sendButton, LinearLayout.LayoutParams(-1, dp(46)))
         panel.addView(taskInput, LinearLayout.LayoutParams(-1, dp(48)))
         panel.addView(taskActions, LinearLayout.LayoutParams(-1, dp(44)))
+        panel.addView(memoryButton, LinearLayout.LayoutParams(-1, dp(44)))
         panel.addView(taskScroll, LinearLayout.LayoutParams(-1, dp(92)))
 
         root.addView(orb, FrameLayout.LayoutParams(1, 1, Gravity.CENTER))
@@ -160,6 +169,7 @@ class MainActivity : Activity() {
                         sendButton.isEnabled = true
                         queueTaskButton.isEnabled = true
                         refreshTasksButton.isEnabled = true
+                        memoryButton.isEnabled = true
                         pairingInput.visibility = View.GONE
                         refreshAutopolisTasks()
                         pairButton.visibility = View.GONE
@@ -189,6 +199,7 @@ class MainActivity : Activity() {
                     sendButton.isEnabled = true
                     queueTaskButton.isEnabled = true
                     refreshTasksButton.isEnabled = true
+                    memoryButton.isEnabled = true
                     transcript.text = "Connected to Hermes.\n"
                     refreshAutopolisTasks()
                 }
@@ -262,6 +273,168 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+
+    private fun showMemoryDialog() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        val statusText = TextView(this).apply {
+            text = "Loading saved memory..."
+            setTextColor(Color.DKGRAY)
+            textSize = 12f
+        }
+        val memoryList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val listScroll = ScrollView(this).apply {
+            addView(memoryList)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(220))
+        }
+        val titleInput = EditText(this).apply { hint = "Memory title"; setSingleLine(true) }
+        val categoryInput = EditText(this).apply {
+            hint = "Category: preference / project / technical_context"
+            setSingleLine(true)
+        }
+        val contentInput = EditText(this).apply {
+            hint = "Detailed fact or decision to remember"
+            minLines = 3
+            gravity = Gravity.TOP
+        }
+        val saveButton = Button(this).apply { text = "SAVE MEMORY" }
+        val personalizationButton = Button(this).apply { text = "EDIT PERSONALIZATION" }
+        root.addView(statusText)
+        root.addView(personalizationButton, LinearLayout.LayoutParams(-1, dp(44)))
+        root.addView(TextView(this).apply {
+            text = "SAVED MEMORIES"
+            setTextColor(Color.DKGRAY)
+            textSize = 11f
+            setPadding(0, dp(8), 0, dp(4))
+        })
+        root.addView(listScroll)
+        root.addView(titleInput, LinearLayout.LayoutParams(-1, dp(48)))
+        root.addView(categoryInput, LinearLayout.LayoutParams(-1, dp(48)))
+        root.addView(contentInput, LinearLayout.LayoutParams(-1, dp(100)))
+        root.addView(saveButton, LinearLayout.LayoutParams(-1, dp(46)))
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("VYOM MEMORY")
+            .setView(root)
+            .setNegativeButton("CLOSE", null)
+            .create()
+        dialog.show()
+
+        fun reload() {
+            io.execute {
+                try {
+                    val response = api.listMemories()
+                    val memories = response.optJSONArray("memories")
+                    val prefs = api.getPersonalization()
+                    runOnUiThread {
+                        statusText.text = "Style: \${prefs.optString("language")} • \${prefs.optString("response_tone")} • \${prefs.optString("response_length")}\\n\${memories?.length() ?: 0} saved memories"
+                        memoryList.removeAllViews()
+                        if (memories == null || memories.length() == 0) {
+                            memoryList.addView(TextView(this).apply {
+                                text = "No saved memories yet."
+                                setTextColor(Color.DKGRAY)
+                            })
+                        } else {
+                            for (index in 0 until memories.length()) {
+                                val item = memories.optJSONObject(index) ?: continue
+                                val id = item.optString("id")
+                                val row = LinearLayout(this).apply {
+                                    orientation = LinearLayout.HORIZONTAL
+                                    gravity = Gravity.CENTER_VERTICAL
+                                }
+                                val detail = TextView(this).apply {
+                                    text = "\${item.optString("title")}\\n\${item.optString("category")} • \${item.optString("verification_status")}\\n\${item.optString("content").take(180)}"
+                                    textSize = 11f
+                                    setTextColor(Color.DKGRAY)
+                                    setPadding(0, dp(5), dp(6), dp(5))
+                                }
+                                val delete = Button(this).apply {
+                                    text = "DELETE"
+                                    setOnClickListener {
+                                        io.execute {
+                                            try {
+                                                api.deleteMemory(id)
+                                                runOnUiThread { reload() }
+                                            } catch (error: Exception) {
+                                                runOnUiThread { statusText.text = "Delete failed: \${error.message}" }
+                                            }
+                                        }
+                                    }
+                                }
+                                row.addView(detail, LinearLayout.LayoutParams(0, -2, 1f))
+                                row.addView(delete, LinearLayout.LayoutParams(-2, dp(42)))
+                                memoryList.addView(row)
+                            }
+                        }
+                    }
+                } catch (error: Exception) {
+                    runOnUiThread { statusText.text = "Memory unavailable: \${error.message ?: "Request failed"}" }
+                }
+            }
+        }
+
+        saveButton.setOnClickListener {
+            val title = titleInput.text.toString().trim()
+            val content = contentInput.text.toString().trim()
+            val category = categoryInput.text.toString().trim().ifBlank { "general" }
+            if (title.isBlank() || content.isBlank()) {
+                statusText.text = "Enter both a title and memory content."
+                return@setOnClickListener
+            }
+            saveButton.isEnabled = false
+            io.execute {
+                try {
+                    api.createMemory(title, content, category)
+                    runOnUiThread {
+                        titleInput.setText("")
+                        contentInput.setText("")
+                        saveButton.isEnabled = true
+                        statusText.text = "Memory saved."
+                        reload()
+                    }
+                } catch (error: Exception) {
+                    runOnUiThread {
+                        saveButton.isEnabled = true
+                        statusText.text = "Save failed: \${error.message ?: "Request failed"}"
+                    }
+                }
+            }
+        }
+        personalizationButton.setOnClickListener { showPersonalizationDialog { reload() } }
+        reload()
+    }
+
+    private fun showPersonalizationDialog(onSaved: () -> Unit) {
+        val fields = arrayOf("Language", "Response tone", "Response length", "Critique level", "Manual effort", "Cost preference")
+        val keys = arrayOf("language", "response_tone", "response_length", "critique_level", "manual_effort", "cost_preference")
+        val values = arrayOf(
+            arrayOf("Hinglish", "Hindi", "English", "match_user"),
+            arrayOf("direct_critical", "neutral", "supportive"),
+            arrayOf("concise", "balanced", "detailed"),
+            arrayOf("high", "balanced", "low"),
+            arrayOf("minimal", "balanced", "hands_on"),
+            arrayOf("free_first", "low_cost", "balanced")
+        )
+        AlertDialog.Builder(this).setTitle("PERSONALIZATION")
+            .setItems(fields) { _, index ->
+                AlertDialog.Builder(this).setTitle(fields[index])
+                    .setItems(values[index]) { _, selected ->
+                        io.execute {
+                            try {
+                                api.savePersonalization(keys[index], values[index][selected])
+                                runOnUiThread { onSaved() }
+                            } catch (error: Exception) {
+                                runOnUiThread {
+                                    android.widget.Toast.makeText(this, "Could not save preference: \${error.message}", android.widget.Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                    }.show()
+            }.setNegativeButton("CANCEL", null).show()
     }
 
     private fun sendMessage() {
