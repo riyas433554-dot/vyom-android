@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.os.Bundle
 import android.graphics.Color
 import android.graphics.Typeface
+import android.text.SpannableStringBuilder
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -21,6 +22,7 @@ class MainActivity : Activity() {
     private lateinit var pairingInput: EditText
     private lateinit var chatInput: EditText
     private lateinit var transcript: TextView
+    private lateinit var transcriptScroll: ScrollView
     private lateinit var pairButton: Button
     private lateinit var sendButton: Button
     private lateinit var taskInput: EditText
@@ -30,6 +32,8 @@ class MainActivity : Activity() {
     private lateinit var memoryButton: Button
     private lateinit var api: VyomApiClient
     private val io = Executors.newSingleThreadExecutor()
+    private val messageQueue = ChatMessageQueue()
+    private var activityDestroyed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,7 +85,8 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             setPadding(0, dp(8), 0, dp(8))
         }
-        val transcriptScroll = ScrollView(this).apply {
+        transcriptScroll = ScrollView(this).apply {
+            isFillViewport = true
             addView(transcript)
         }
         chatInput = EditText(this).apply {
@@ -135,7 +140,7 @@ class MainActivity : Activity() {
 
         panel.addView(pairingInput, LinearLayout.LayoutParams(-1, dp(48)))
         panel.addView(pairButton, LinearLayout.LayoutParams(-1, dp(48)))
-        panel.addView(transcriptScroll, LinearLayout.LayoutParams(-1, dp(100)))
+        panel.addView(transcriptScroll, LinearLayout.LayoutParams(-1, dp(190)))
         panel.addView(chatInput, LinearLayout.LayoutParams(-1, dp(52)))
         panel.addView(sendButton, LinearLayout.LayoutParams(-1, dp(46)))
         panel.addView(taskInput, LinearLayout.LayoutParams(-1, dp(48)))
@@ -159,26 +164,42 @@ class MainActivity : Activity() {
             }
         }
 
-        if (api.hasPairingCode()) {
+        if (api.hasAccessToken()) {
             setStatus("RECONNECTING")
             io.execute {
                 try {
-                    api.reconnect()
-                    runOnUiThread {
-                        setStatus("READY")
-                        sendButton.isEnabled = true
-                        queueTaskButton.isEnabled = true
-                        refreshTasksButton.isEnabled = true
-                        memoryButton.isEnabled = true
-                        pairingInput.visibility = View.GONE
-                        refreshAutopolisTasks()
-                        pairButton.visibility = View.GONE
-                    }
-                } catch (error: Exception) {
-                    runOnUiThread { setStatus("PAIRING REQUIRED") }
+                    api.reconnect() // local secure-store check only; no health/validate request
+                    runOnUiThread { showReady() }
+                } catch (error: SessionExpiredException) {
+                    runOnUiThread { showPairingRequired() }
+                } catch (_: Exception) {
+                    runOnUiThread { setStatus("OFFLINE") }
                 }
             }
+        } else {
+            showPairingRequired()
         }
+    }
+
+    private fun showReady() {
+        setStatus("READY")
+        pairingInput.visibility = View.GONE
+        pairButton.visibility = View.GONE
+        sendButton.isEnabled = true
+        queueTaskButton.isEnabled = true
+        refreshTasksButton.isEnabled = true
+        memoryButton.isEnabled = true
+    }
+
+    private fun showPairingRequired() {
+        setStatus("PAIRING REQUIRED")
+        pairingInput.visibility = View.VISIBLE
+        pairButton.visibility = View.VISIBLE
+        pairButton.isEnabled = true
+        sendButton.isEnabled = false
+        queueTaskButton.isEnabled = false
+        refreshTasksButton.isEnabled = false
+        memoryButton.isEnabled = false
     }
 
     private fun pair() {
@@ -193,15 +214,10 @@ class MainActivity : Activity() {
             try {
                 api.pair(code)
                 runOnUiThread {
-                    setStatus("READY")
-                    pairingInput.visibility = View.GONE
-                    pairButton.visibility = View.GONE
-                    sendButton.isEnabled = true
-                    queueTaskButton.isEnabled = true
-                    refreshTasksButton.isEnabled = true
-                    memoryButton.isEnabled = true
+                    showReady()
                     transcript.text = "Connected to Hermes.\n"
                     refreshAutopolisTasks()
+                    if (messageQueue.hasPending()) processNextMessage()
                 }
             } catch (error: Exception) {
                 runOnUiThread {
@@ -234,8 +250,9 @@ class MainActivity : Activity() {
                 }
             } catch (error: Exception) {
                 runOnUiThread {
+                    if (error is SessionExpiredException) showPairingRequired()
                     taskStatus.text = "Could not queue task: ${error.message ?: "Request failed"}"
-                    queueTaskButton.isEnabled = true
+                    if (error !is SessionExpiredException) queueTaskButton.isEnabled = true
                 }
             }
         }
@@ -268,8 +285,9 @@ class MainActivity : Activity() {
                 }
             } catch (error: Exception) {
                 runOnUiThread {
+                    if (error is SessionExpiredException) showPairingRequired()
                     taskStatus.text = "Could not load tasks: ${error.message ?: "Request failed"}"
-                    refreshTasksButton.isEnabled = true
+                    if (error !is SessionExpiredException) refreshTasksButton.isEnabled = true
                 }
             }
         }
@@ -379,7 +397,10 @@ class MainActivity : Activity() {
                                                     reload()
                                                 }
                                             } catch (error: Exception) {
-                                                runOnUiThread { statusText.text = "Delete failed: ${error.message}" }
+                                                runOnUiThread {
+                                                    if (error is SessionExpiredException) showPairingRequired()
+                                                    statusText.text = "Delete failed: ${error.message}"
+                                                }
                                             }
                                         }
                                     }
@@ -392,7 +413,10 @@ class MainActivity : Activity() {
                         }
                     }
                 } catch (error: Exception) {
-                    runOnUiThread { statusText.text = "Memory unavailable: ${error.message ?: "Request failed"}" }
+                    runOnUiThread {
+                        if (error is SessionExpiredException) showPairingRequired()
+                        statusText.text = "Memory unavailable: ${error.message ?: "Request failed"}"
+                    }
                 }
             }
         }
@@ -424,6 +448,7 @@ class MainActivity : Activity() {
                 } catch (error: Exception) {
                     runOnUiThread {
                         saveButton.isEnabled = true
+                        if (error is SessionExpiredException) showPairingRequired()
                         statusText.text = "Save failed: ${error.message ?: "Request failed"}"
                     }
                 }
@@ -454,6 +479,7 @@ class MainActivity : Activity() {
                                 runOnUiThread { onSaved() }
                             } catch (error: Exception) {
                                 runOnUiThread {
+                                    if (error is SessionExpiredException) showPairingRequired()
                                     android.widget.Toast.makeText(this, "Could not save preference: ${error.message}", android.widget.Toast.LENGTH_LONG).show()
                                 }
                             }
@@ -464,26 +490,75 @@ class MainActivity : Activity() {
 
     private fun sendMessage() {
         val message = chatInput.text.toString().trim()
-        if (message.isBlank()) return
+        if (message.isBlank() || !sendButton.isEnabled) return
+        messageQueue.enqueue(message)
         chatInput.setText("")
-        sendButton.isEnabled = false
+        renderTranscript()
+        processNextMessage()
+    }
+
+    private fun processNextMessage() {
+        val next = messageQueue.startNext() ?: return
         setStatus("THINKING")
-        transcript.text = "You: $message\n\nHermes: thinking..."
+        renderTranscript()
         io.execute {
             try {
-                val reply = api.chat(message)
-                runOnUiThread {
-                    transcript.text = "You: $message\n\nHermes: $reply"
-                    setStatus("READY")
-                    sendButton.isEnabled = true
+                val reply = api.chat(next.text)
+                postToUi {
+                    messageQueue.complete(next.id, reply)
+                    renderTranscript()
+                    setStatus(if (messageQueue.hasPending()) "QUEUED" else "READY")
+                    processNextMessage()
                 }
             } catch (error: Exception) {
-                runOnUiThread {
-                    transcript.text = "You: $message\n\nError: ${error.message ?: "Request failed"}"
-                    setStatus("OFFLINE")
-                    sendButton.isEnabled = true
+                postToUi {
+                    messageQueue.fail(next.id, error.message ?: "Request failed")
+                    renderTranscript()
+                    if (error is SessionExpiredException) {
+                        // Keep later messages queued until the user pairs again.
+                        showPairingRequired()
+                    } else {
+                        setStatus(if (messageQueue.hasPending()) "QUEUED" else "READY")
+                        processNextMessage()
+                    }
                 }
             }
+        }
+    }
+
+    private fun renderTranscript() {
+        val messages = messageQueue.snapshot()
+        val output = SpannableStringBuilder()
+        if (messages.isEmpty()) {
+            output.append("Hermes chat will appear here.")
+        } else {
+            messages.forEach { message ->
+                output.append("You: ").append(message.text).append('\n')
+                when (message.status) {
+                    ChatMessageStatus.QUEUED -> output.append("Status: queued\n")
+                    ChatMessageStatus.RUNNING -> output.append("Status: running\n")
+                    ChatMessageStatus.DONE -> {
+                        output.append("Status: done\nHermes: ")
+                        output.append(MarkdownRenderer.render(message.reply.orEmpty()))
+                        output.append('\n')
+                    }
+                    ChatMessageStatus.ERROR -> {
+                        output.append("Status: error\nError: ")
+                        output.append(message.error ?: "Request failed")
+                        output.append('\n')
+                    }
+                }
+                output.append('\n')
+            }
+        }
+        transcript.text = output
+        transcriptScroll.post { transcriptScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun postToUi(action: () -> Unit) {
+        if (activityDestroyed) return
+        runOnUiThread {
+            if (!activityDestroyed) action()
         }
     }
 
@@ -505,7 +580,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        io.shutdown()
+        activityDestroyed = true
+        io.shutdownNow()
         super.onDestroy()
     }
 }
