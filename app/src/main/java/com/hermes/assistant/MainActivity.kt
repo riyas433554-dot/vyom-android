@@ -159,26 +159,42 @@ class MainActivity : Activity() {
             }
         }
 
-        if (api.hasPairingCode()) {
+        if (api.hasAccessToken()) {
             setStatus("RECONNECTING")
             io.execute {
                 try {
-                    api.reconnect()
-                    runOnUiThread {
-                        setStatus("READY")
-                        sendButton.isEnabled = true
-                        queueTaskButton.isEnabled = true
-                        refreshTasksButton.isEnabled = true
-                        memoryButton.isEnabled = true
-                        pairingInput.visibility = View.GONE
-                        refreshAutopolisTasks()
-                        pairButton.visibility = View.GONE
-                    }
-                } catch (error: Exception) {
-                    runOnUiThread { setStatus("PAIRING REQUIRED") }
+                    api.reconnect() // local secure-store check only; no health/validate request
+                    runOnUiThread { showReady() }
+                } catch (error: SessionExpiredException) {
+                    runOnUiThread { showPairingRequired() }
+                } catch (_: Exception) {
+                    runOnUiThread { setStatus("OFFLINE") }
                 }
             }
+        } else {
+            showPairingRequired()
         }
+    }
+
+    private fun showReady() {
+        setStatus("READY")
+        pairingInput.visibility = View.GONE
+        pairButton.visibility = View.GONE
+        sendButton.isEnabled = true
+        queueTaskButton.isEnabled = true
+        refreshTasksButton.isEnabled = true
+        memoryButton.isEnabled = true
+    }
+
+    private fun showPairingRequired() {
+        setStatus("PAIRING REQUIRED")
+        pairingInput.visibility = View.VISIBLE
+        pairButton.visibility = View.VISIBLE
+        pairButton.isEnabled = true
+        sendButton.isEnabled = false
+        queueTaskButton.isEnabled = false
+        refreshTasksButton.isEnabled = false
+        memoryButton.isEnabled = false
     }
 
     private fun pair() {
@@ -193,13 +209,7 @@ class MainActivity : Activity() {
             try {
                 api.pair(code)
                 runOnUiThread {
-                    setStatus("READY")
-                    pairingInput.visibility = View.GONE
-                    pairButton.visibility = View.GONE
-                    sendButton.isEnabled = true
-                    queueTaskButton.isEnabled = true
-                    refreshTasksButton.isEnabled = true
-                    memoryButton.isEnabled = true
+                    showReady()
                     transcript.text = "Connected to Hermes.\n"
                     refreshAutopolisTasks()
                 }
@@ -234,8 +244,9 @@ class MainActivity : Activity() {
                 }
             } catch (error: Exception) {
                 runOnUiThread {
+                    if (error is SessionExpiredException) showPairingRequired()
                     taskStatus.text = "Could not queue task: ${error.message ?: "Request failed"}"
-                    queueTaskButton.isEnabled = true
+                    if (error !is SessionExpiredException) queueTaskButton.isEnabled = true
                 }
             }
         }
@@ -268,8 +279,9 @@ class MainActivity : Activity() {
                 }
             } catch (error: Exception) {
                 runOnUiThread {
+                    if (error is SessionExpiredException) showPairingRequired()
                     taskStatus.text = "Could not load tasks: ${error.message ?: "Request failed"}"
-                    refreshTasksButton.isEnabled = true
+                    if (error !is SessionExpiredException) refreshTasksButton.isEnabled = true
                 }
             }
         }
@@ -379,7 +391,10 @@ class MainActivity : Activity() {
                                                     reload()
                                                 }
                                             } catch (error: Exception) {
-                                                runOnUiThread { statusText.text = "Delete failed: ${error.message}" }
+                                                runOnUiThread {
+                                                    if (error is SessionExpiredException) showPairingRequired()
+                                                    statusText.text = "Delete failed: ${error.message}"
+                                                }
                                             }
                                         }
                                     }
@@ -392,7 +407,10 @@ class MainActivity : Activity() {
                         }
                     }
                 } catch (error: Exception) {
-                    runOnUiThread { statusText.text = "Memory unavailable: ${error.message ?: "Request failed"}" }
+                    runOnUiThread {
+                        if (error is SessionExpiredException) showPairingRequired()
+                        statusText.text = "Memory unavailable: ${error.message ?: "Request failed"}"
+                    }
                 }
             }
         }
@@ -424,6 +442,7 @@ class MainActivity : Activity() {
                 } catch (error: Exception) {
                     runOnUiThread {
                         saveButton.isEnabled = true
+                        if (error is SessionExpiredException) showPairingRequired()
                         statusText.text = "Save failed: ${error.message ?: "Request failed"}"
                     }
                 }
@@ -454,6 +473,7 @@ class MainActivity : Activity() {
                                 runOnUiThread { onSaved() }
                             } catch (error: Exception) {
                                 runOnUiThread {
+                                    if (error is SessionExpiredException) showPairingRequired()
                                     android.widget.Toast.makeText(this, "Could not save preference: ${error.message}", android.widget.Toast.LENGTH_LONG).show()
                                 }
                             }
@@ -480,8 +500,11 @@ class MainActivity : Activity() {
             } catch (error: Exception) {
                 runOnUiThread {
                     transcript.text = "You: $message\n\nError: ${error.message ?: "Request failed"}"
-                    setStatus("OFFLINE")
-                    sendButton.isEnabled = true
+                    if (error is SessionExpiredException) showPairingRequired()
+                    else {
+                        setStatus("OFFLINE")
+                        sendButton.isEnabled = true
+                    }
                 }
             }
         }
