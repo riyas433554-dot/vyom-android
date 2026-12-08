@@ -7,6 +7,8 @@ plugins {
 }
 
 val gitCommit = System.getenv("GITHUB_SHA")?.take(7) ?: "local"
+val releaseVersionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 4
+val releaseVersionName = System.getenv("ANDROID_VERSION_NAME") ?: "0.4.0"
 val hermesBaseUrl = providers.gradleProperty("HERMES_BASE_URL")
     .orElse("https://hermes-oregon.onrender.com")
     .get()
@@ -23,8 +25,8 @@ android {
         applicationId = "com.vyom.assistant"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = releaseVersionCode
+        versionName = releaseVersionName
         buildConfigField("String", "HERMES_BASE_URL", "\"$hermesBaseUrl\"")
         buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
     }
@@ -83,4 +85,5 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("junit:junit:4.13.2")
 }
