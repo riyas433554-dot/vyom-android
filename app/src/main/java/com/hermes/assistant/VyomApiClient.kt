@@ -139,6 +139,14 @@ internal class VyomApiClient(context: Context) {
         return requestWithSession("/api/android/memory", body, "POST")
     }
 
+    fun updateMemory(id: String, title: String, content: String, category: String): JSONObject {
+        val body = JSONObject()
+            .put("title", title.trim())
+            .put("content", content.trim())
+            .put("category", category.trim().ifBlank { "general" })
+        return requestWithSession("/api/android/memory/$id", body, "PATCH")
+    }
+
     fun deleteMemory(id: String): JSONObject =
         requestWithSession("/api/android/memory/$id", JSONObject(), "DELETE")
 
