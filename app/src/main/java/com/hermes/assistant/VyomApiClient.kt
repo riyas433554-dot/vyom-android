@@ -115,10 +115,13 @@ internal class VyomApiClient(context: Context) {
     fun listAutopolisTasks(): JSONObject =
         requestWithSession("/api/v1/autopolis/tasks", JSONObject(), "GET")
 
-    fun createAutopolisTask(title: String): JSONObject {
+    fun createAutopolisTask(taskBrief: String): JSONObject {
+        val description = taskBrief.trim().take(12000)
+        val title = description.lineSequence().firstOrNull().orEmpty().trim().take(160)
+        if (title.isBlank()) throw IllegalArgumentException("Task title is required")
         val body = JSONObject()
             .put("title", title)
-            .put("description", "")
+            .put("description", description)
             .put("deliverable_type", "code")
         return requestWithSession("/api/v1/autopolis/tasks", body, "POST")
     }
