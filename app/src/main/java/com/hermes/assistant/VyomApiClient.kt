@@ -92,7 +92,7 @@ internal class VyomApiClient(context: Context) {
         }
         val token = response.optString("accessToken")
         if (token.isBlank()) throw IllegalStateException("Server did not return a session token")
-        store.put("pairing_code", pairingCode)
+        store.clear("pairing_code") // Never persist the one-time pairing secret.
         store.put("access_token", token)
         return token
     }
