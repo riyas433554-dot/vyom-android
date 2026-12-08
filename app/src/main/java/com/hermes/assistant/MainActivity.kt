@@ -239,13 +239,14 @@ class MainActivity : Activity() {
                 val tasks = response.optJSONArray("tasks")
                 val display = buildString {
                     if (tasks == null || tasks.length() == 0) {
-                        append("No Vyom Construction tasks found.")
+                        append("No company tasks found in Autopolis.")
                     } else {
                         for (index in 0 until tasks.length()) {
                             val task = tasks.optJSONObject(index) ?: continue
                             append("#").append(task.optString("id"))
                                 .append("  ").append(task.optString("status").uppercase())
                                 .append("  ").append(task.optInt("progress")).append("%\n")
+                                .append(task.optString("company_name")).append(" / ").append(task.optString("team_name")).append("\n")
                                 .append(task.optString("title")).append("\n")
                         }
                     }
