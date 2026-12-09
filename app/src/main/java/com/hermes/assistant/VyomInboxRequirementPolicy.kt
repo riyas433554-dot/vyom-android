@@ -107,7 +107,7 @@ internal object VyomInboxRequirementPolicy {
                 draft(
                     VyomInboxStore.Category.SECRET,
                     "Vyom repository-write credential is missing",
-                    "Add AUTOPOLIS_VYOM_GITHUB_TOKEN to the Autopolis server environment with access only to the approved Autopolis repository. Never add it to Vyom Android, chat or Inbox.",
+                    "Add AUTOPOLIS_VYOM_GITHUB_TOKEN to the Autopolis server environment with access only to the approved Autopolis repository; never add it to Vyom Android, chat or Inbox.",
                     "Autopolis server → private environment variables",
                     source,
                     "autopolis-vyom-github-token",
