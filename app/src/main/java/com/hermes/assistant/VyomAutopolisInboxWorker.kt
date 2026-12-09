@@ -31,7 +31,8 @@ internal object VyomAutopolisInboxSyncPolicy {
                     "Hermes Autopolis mission",
                     item.optString("key").takeIf { it.isNotBlank() },
                     item.optString("title").takeIf { it.isNotBlank() },
-                    item.optString("instructions").takeIf { it.isNotBlank() }
+                    item.optString("instructions").takeIf { it.isNotBlank() },
+                    item.optString("destination").takeIf { it.isNotBlank() }
                 )?.let(drafts::add)
             }
         }
