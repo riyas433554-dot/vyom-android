@@ -72,6 +72,10 @@ class VyomFactoryWorkerProviderAdapterTest {
             taskDescriptionData = taskData
         )
 
+    @Test fun nvidiaWorkerDefaultsToNemotron35SuperVl() {
+        assertEquals("nvidia/nemotron-3.5-super-vl-120b-a12b", NvidiaNemotronWorkerModelProvider.DEFAULT_MODEL_ID)
+    }
+
     @Test fun nvidiaNemotronUsesSystemRoleAndReturnsStructuredContentAndUsage() {
         val transport = FakeTransport()
         val provider = NvidiaNemotronWorkerModelProvider(transport = transport)
