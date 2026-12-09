@@ -60,6 +60,9 @@ internal class VyomSecureStore(context: Context) : VyomSessionStore {
     override fun clear(name: String) { prefs.edit().remove(name).apply() }
 }
 
+internal class AutopolisTaskAlreadyDelegatedException(val delegatedTaskId: String) :
+    IllegalStateException("Autopolis task already delegated")
+
 internal class VyomApiClient internal constructor(
     private val store: VyomSessionStore,
     private val baseUrl: String
