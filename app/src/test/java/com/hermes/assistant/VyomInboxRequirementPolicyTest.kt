@@ -113,6 +113,23 @@ class VyomInboxRequirementPolicyTest {
         assertTrue(request.destination.contains("Hermes server"))
     }
 
+    @Test fun incompleteAndOversizedSourceFilesCreateActionableInboxRequests() {
+        val incomplete = VyomInboxRequirementPolicy.fromFailure(
+            "Autopolis mission",
+            "vyom_source_file_read_incomplete"
+        )
+        val oversized = VyomInboxRequirementPolicy.fromFailure(
+            "Autopolis mission",
+            "vyom_source_file_too_large"
+        )
+
+        assertNotNull(incomplete)
+        assertTrue(incomplete!!.details.contains("stopped before overwriting"))
+        assertNotNull(oversized)
+        assertTrue(oversized!!.details.contains("did not overwrite"))
+        assertEquals(VyomInboxStore.Category.CONFIGURATION, oversized.category)
+    }
+
     @Test fun VyomRepositoryWriteCredentialIsRequestedOnlyOnAutopolisServer() {
         val request = VyomInboxRequirementPolicy.fromFailure(
             "Autopolis mission",
