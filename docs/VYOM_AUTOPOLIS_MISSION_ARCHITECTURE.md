@@ -53,3 +53,8 @@ A notification contains only a generic message. Android notification permission 
 ## Current Android slice
 
 This branch adds a local, bounded Inbox, deduplicated setup requests, secret-value filtering, system notifications, automatic blocker mapping and read-only Autopolis backlog sync. After a successful backlog read, Inbox records the missing server-side lifecycle API as a blocker. Vyom still does not execute Autopolis tasks or alter any backend.
+
+
+## Android backlog view
+
+The Android app renders the returned source backlog as a read-only task list with original task IDs, company/team, priority, status and bounded descriptions. The list exposes no task mutation or completion controls.
