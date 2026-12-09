@@ -55,19 +55,14 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.13"
-      - name: Fetch PR base ref for secret scan
-        if: github.event_name == 'pull_request'
-        run: git fetch --no-tags origin "refs/heads/${GITHUB_BASE_REF}:refs/remotes/origin/${GITHUB_BASE_REF}"
-      - name: Secret scan
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Set up Go for full reachable history scan
+      - name: Set up Go for Gitleaks scans
         uses: actions/setup-go@v5
         with:
           go-version: "1.24.0"
       - name: Install pinned Gitleaks
         run: go install github.com/zricethezav/gitleaks/v8@v8.24.3
+      - name: Secret scan (working tree)
+        run: "$(go env GOPATH)/bin/gitleaks" dir --redact --no-banner --exit-code=2 .
       - name: Full reachable Git history secret scan (redacted)
         shell: bash
         run: |
