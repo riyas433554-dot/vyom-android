@@ -157,7 +157,7 @@ internal object VyomInboxRequirementPolicy {
                     VyomInboxStore.Category.SECRET,
                     "Hermes and Autopolis bridge credentials do not match",
                     "Set the same AUTOPOLIS_VYOM_BRIDGE_TOKEN value in the Hermes and Autopolis server environments. Keep it server-side; never add it to the Android app.",
-                    destination.orEmpty().ifBlank { "Hermes + Autopolis servers → private environment variables" },
+                    "Hermes + Autopolis servers → private environment variables",
                     source,
                     "autopolis-vyom-bridge-token",
                     "AUTOPOLIS_VYOM_BRIDGE_TOKEN"
