@@ -55,6 +55,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.13"
+      - name: Fetch PR base ref for secret scan
+        if: github.event_name == 'pull_request'
+        run: git fetch --no-tags origin "refs/heads/${GITHUB_BASE_REF}:refs/remotes/origin/${GITHUB_BASE_REF}"
       - name: Secret scan
         uses: gitleaks/gitleaks-action@v2
         env:

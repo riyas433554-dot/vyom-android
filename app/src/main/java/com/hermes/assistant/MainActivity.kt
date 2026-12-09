@@ -508,6 +508,15 @@ class MainActivity : Activity() {
             setTextColor(VyomDesignSpec.TEXT_SECONDARY)
             setPadding(0, 0, 0, dp(12))
         }, LinearLayout.LayoutParams(-1, -2))
+        val inboxStore = VyomInboxStore.from(applicationContext)
+        settingsContent.addView(Button(this).apply {
+            text = "VYOM INBOX"
+            setOnClickListener { VyomInboxDialog(this@MainActivity).show() }
+        }, LinearLayout.LayoutParams(-1, dp(44)))
+        settingsContent.addView(Button(this).apply {
+            text = "AUTOPOLIS MISSION · SYNC BACKLOG"
+            setOnClickListener { syncAutopolisBacklog() }
+        }, LinearLayout.LayoutParams(-1, dp(44)))
         settingsContent.addView(TextView(this).apply {
             text = "ORB APPEARANCE"
             textSize = 11f
@@ -1368,6 +1377,9 @@ class MainActivity : Activity() {
         restoreChatMessages()
         applyThemeAccent()
         showHome()
+        if (intent?.getBooleanExtra(VyomInboxNotifier.EXTRA_OPEN_INBOX, false) == true) {
+            mainHandler.post { if (!isFinishing && !isDestroyed) VyomInboxDialog(this).show() }
+        }
         if (api.hasPairingCode()) {
             status.text = "VYOM  •  RECONNECTING"
             io.execute {
@@ -1393,6 +1405,56 @@ class MainActivity : Activity() {
             }
         } else {
             taskNotice.text = "Pair Vyom to use Tasks. Chat remains available after pairing."
+        }
+    }
+
+    private fun syncAutopolisBacklog() {
+        if (!chatReady) {
+            Toast.makeText(this, "Pair Vyom first to read the Autopolis backlog.", Toast.LENGTH_LONG).show()
+            return
+        }
+        status.text = "VYOM  •  READING AUTOPOLIS"
+        io.execute {
+            try {
+                val tasks = api.listAutopolisTasks()
+                val baseRequest = VyomInboxRequirementPolicy.missingAutopolisLifecycleApi()
+                val draft = baseRequest.copy(
+                    details = "Read-only backlog sync succeeded: ${tasks.size} unfinished task(s) returned (current bridge page limit: 50). However, the bridge still lacks secure source-task claim/lease, artifact upload, independent verification and source-task completion. " + baseRequest.details
+                )
+                val result = VyomInboxStore.from(applicationContext).add(draft)
+                if (result.created) VyomInboxNotifier.notifyNew(applicationContext, result.request)
+                runOnUiThread {
+                    status.text = "VYOM  •  AUTOPOLIS ${tasks.size} TASKS · EXECUTION BLOCKED"
+                    VyomInboxDialog(this@MainActivity).show()
+                }
+            } catch (error: Exception) {
+                runCatching {
+                    val draft = VyomInboxRequirementPolicy.fromFailure("Autopolis mission", error.message)
+                        ?: VyomInboxStore.Draft(
+                            category = VyomInboxStore.Category.CONFIGURATION,
+                            title = "Autopolis backlog could not be read",
+                            details = "Vyom could not read the Autopolis backlog through Hermes. Check the phone's network, Vyom pairing and the Hermes-to-Autopolis bridge. No Autopolis task was changed.",
+                            destination = "Hermes server → Autopolis bridge",
+                            source = "Autopolis mission",
+                            dedupeKey = "autopolis-backlog-read-failed"
+                        )
+                    val result = VyomInboxStore.from(applicationContext).add(draft)
+                    if (result.created) VyomInboxNotifier.notifyNew(applicationContext, result.request)
+                }
+                runOnUiThread {
+                    if (error is VyomApiClient.SessionExpiredException) showPairingRequired()
+                    status.text = "VYOM  •  AUTOPOLIS BACKLOG UNAVAILABLE"
+                    VyomInboxDialog(this@MainActivity).show()
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(VyomInboxNotifier.EXTRA_OPEN_INBOX, false)) {
+            mainHandler.post { if (!isFinishing && !isDestroyed) VyomInboxDialog(this).show() }
         }
     }
 
@@ -3794,6 +3856,13 @@ class MainActivity : Activity() {
                     renderChatMessages()
                 }
             } catch (error: Exception) {
+                runCatching {
+                    val draft = VyomInboxRequirementPolicy.fromFailure("Vyom chat", error.message)
+                    if (draft != null) {
+                        val added = VyomInboxStore.from(applicationContext).add(draft)
+                        if (added.created) VyomInboxNotifier.notifyNew(applicationContext, added.request)
+                    }
+                }
                 runOnUiThread {
                     item.state = "error"
                     item.reply = error.message?.takeIf { it.isNotBlank() } ?: "Chat request failed. Please try again."
