@@ -487,6 +487,10 @@ class MainActivity : Activity() {
         tasksPanel.addView(taskInputLabel, LinearLayout.LayoutParams(-1, dp(16)))
         tasksPanel.addView(taskInput, LinearLayout.LayoutParams(-1, dp(66)))
         tasksPanel.addView(createTaskButton, LinearLayout.LayoutParams(-1, dp(44)))
+        tasksPanel.addView(Button(this).apply {
+            text = "AUTOPOLIS BACKLOG · VIEW / DELEGATE"
+            setOnClickListener { showAutopolisBacklog() }
+        }, LinearLayout.LayoutParams(-1, dp(42)))
         tasksPanel.addView(taskScroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
         settingsPanel = LinearLayout(this).apply {
@@ -5407,6 +5411,117 @@ class MainActivity : Activity() {
         val installedCertificates = signerFingerprintSet(current)
         val candidateCertificates = signerFingerprintSet(archive)
         return installedCertificates.isNotEmpty() && installedCertificates == candidateCertificates
+    }
+
+    private fun showAutopolisBacklog() {
+        taskNotice.text = "Loading unfinished Autopolis tasks…"
+        io.execute {
+            try {
+                val tasks = api.listAutopolisTasks()
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (tasks.isEmpty()) {
+                        taskNotice.text = "Autopolis reports no unfinished tasks."
+                        return@runOnUiThread
+                    }
+                    val labels = tasks.map { task ->
+                        val sourceId = task.optString("id")
+                        val title = task.optString("title", "Untitled task")
+                        val status = task.optString("status", "unknown").uppercase()
+                        val company = task.optString("company_name", "Unknown company")
+                        val team = task.optString("team_name", "Unknown team")
+                        val progress = task.optInt("progress", 0).coerceIn(0, 100)
+                        val delegatedId = api.delegatedAutopolisTaskId(sourceId)
+                        val action = when {
+                            delegatedId != null -> "ALREADY DELEGATED · $delegatedId"
+                            VyomAutopolisTaskPolicy.isDelegatable(task) -> "ENGINEERING TASK · SELECT TO DELEGATE"
+                            else -> "VIEW ONLY · NOT A VYOM CONSTRUCTION ENGINEERING TASK"
+                        }
+                        "#${sourceId.take(8)} · $status · $progress%\n$company / $team\n$title\n$action"
+                    }
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("AUTOPOLIS OPEN BACKLOG · ${tasks.size}")
+                        .setItems(labels.toTypedArray()) { _, index ->
+                            showAutopolisTaskDetails(tasks[index])
+                        }
+                        .setNegativeButton("CLOSE", null)
+                        .show()
+                    taskNotice.text = "Loaded ${tasks.size} unfinished Autopolis tasks. Engineering tasks can be delegated to Vyom Construction."
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    if (error is VyomApiClient.TaskApiException && error.statusCode == 401) {
+                        showPairingRequired()
+                        taskNotice.text = taskApiErrorMessage(error.statusCode)
+                    } else if (error is VyomApiClient.TaskApiException) {
+                        taskNotice.text = taskApiErrorMessage(error.statusCode)
+                    } else {
+                        taskNotice.text = "Autopolis backlog unavailable. Existing Vyom chat and tasks are unchanged."
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showAutopolisTaskDetails(task: JSONObject) {
+        val sourceId = task.optString("id")
+        val title = task.optString("title", "Autopolis task")
+        val company = task.optString("company_name", "Unknown company")
+        val team = task.optString("team_name", "Unknown team")
+        val status = task.optString("status", "unknown")
+        val progress = task.optInt("progress", 0).coerceIn(0, 100)
+        val deliverable = task.optString("deliverable_type", "code")
+        val delegatedId = api.delegatedAutopolisTaskId(sourceId)
+        val canDelegate = delegatedId == null && VyomAutopolisTaskPolicy.isDelegatable(task)
+        val message = buildString {
+            append(company).append(" / ").append(team).append("\n")
+            append("Status: ").append(status).append(" · ").append(progress).append("%\n")
+            append("Deliverable: ").append(deliverable).append("\n\n")
+            append(task.optString("description").ifBlank { "No description supplied." })
+            if (delegatedId != null) {
+                append("\n\nAlready delegated to Vyom Construction as task ").append(delegatedId).append(".")
+            } else if (canDelegate) {
+                append("\n\nVyom will create a separate task in Vyom Construction. The original Autopolis task is not modified and remains open until Autopolis records its own completion.")
+            } else {
+                append("\n\nThis task is not eligible for Vyom Construction's engineering queue.")
+            }
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setNegativeButton("CLOSE", null)
+        if (canDelegate) {
+            dialog.setPositiveButton("QUEUE TO VYOM CONSTRUCTION") { _, _ ->
+                delegateAutopolisTask(task)
+            }
+        }
+        dialog.show()
+    }
+
+    private fun delegateAutopolisTask(sourceTask: JSONObject) {
+        val sourceId = sourceTask.optString("id")
+        taskNotice.text = "Delegating Autopolis task ${sourceId.take(8)} to Vyom Construction…"
+        io.execute {
+            try {
+                val created = api.delegateAutopolisTask(sourceTask)
+                val targetId = created.optString("id")
+                runOnUiThread {
+                    taskNotice.text = "Delegated Autopolis task ${sourceId.take(8)} to Vyom Construction as $targetId. Original task remains unchanged until Autopolis records completion."
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    taskNotice.text = when (error) {
+                        is AutopolisTaskAlreadyDelegatedException ->
+                            "This Autopolis task was already delegated as ${error.delegatedTaskId}."
+                        is VyomApiClient.TaskApiException -> {
+                            if (error.statusCode == 401) showPairingRequired()
+                            taskApiErrorMessage(error.statusCode)
+                        }
+                        else -> "Could not delegate Autopolis task. No success was recorded."
+                    }
+                }
+            }
+        }
     }
 
     private fun createTask() {
