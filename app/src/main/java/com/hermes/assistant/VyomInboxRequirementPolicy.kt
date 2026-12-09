@@ -74,6 +74,17 @@ internal object VyomInboxRequirementPolicy {
                     "vyom-model-provider-key",
                     if ("nvidia_api_key" in lower) "NVIDIA_API_KEY" else "GEMINI_API_KEY"
                 )
+            "autopolis mission runner is not configured" in lower ||
+                "autopolis mission status endpoint is not available" in lower ||
+                "autopolis mission status is unavailable" in lower ->
+                draft(
+                    VyomInboxStore.Category.CONFIGURATION,
+                    "Hermes Autopolis mission runner is not deployed",
+                    "The backlog can be read, but Hermes does not yet expose the permanent Autopolis mission status/runtime. Deploy the reviewed Hermes mission-runner update before expecting autonomous execution.",
+                    "Hermes server → reviewed Vyom Autopolis mission update",
+                    source,
+                    "autopolis-mission-runner-not-deployed"
+                )
             "autopolis_vyom_github_token_missing" in lower ->
                 draft(
                     VyomInboxStore.Category.SECRET,
