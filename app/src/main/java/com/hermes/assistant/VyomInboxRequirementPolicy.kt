@@ -219,6 +219,16 @@ internal object VyomInboxRequirementPolicy {
                 "Autopolis task #${taskId.take(32)} (${title.take(120)}) needs an approved repository binding. Company: ${companyId.orEmpty()}, team: ${teamId.orEmpty()}."
             )
         }
+        if (reason == "retry_limit_reached") {
+            return draft(
+                VyomInboxStore.Category.CONFIGURATION,
+                "Autopolis task needs owner review after five attempts",
+                "Task #${taskId.take(32)} (${title.take(120)}) reached Vyom's five-attempt safety limit. Vyom stopped retrying and did not mark the task complete. Inspect the saved draft/artifacts and task error before manually authorizing another attempt.",
+                "Autopolis → source task and saved artifacts",
+                "Autopolis mission",
+                "autopolis-task-retry-limit-${taskId.take(32)}"
+            )
+        }
         val safeType = deliverableType.trim().lowercase().take(40).ifBlank { "unknown" }
         val safeTitle = title.trim().take(120).ifBlank { "Untitled Autopolis task" }
         val safeId = taskId.trim().take(32)
