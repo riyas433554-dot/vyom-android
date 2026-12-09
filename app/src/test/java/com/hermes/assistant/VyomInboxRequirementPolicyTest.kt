@@ -91,6 +91,33 @@ class VyomInboxRequirementPolicyTest {
         assertEquals("AUTOPOLIS_VYOM_BRIDGE_TOKEN", request.configKey)
     }
 
+    @Test fun HermesMissionPrerequisitesBecomeServerSideInboxRequests() {
+        val mission = JSONObject()
+            .put("configuration_requirements", JSONArray()
+                .put(JSONObject()
+                    .put("key", "GITHUB_TOKEN")
+                    .put("title", "GitHub access is required")
+                    .put("instructions", "Add a fine-grained token to Hermes Render."))
+                .put(JSONObject()
+                    .put("key", "AUTOPOLIS_VYOM_REPOSITORY_MAP")
+                    .put("title", "Hermes repository map is missing")
+                    .put("instructions", "Copy the approved team/company map into Hermes Render."))
+                .put(JSONObject()
+                    .put("key", "AUTOPOLIS_VYOM_BRIDGE_URL+AUTOPOLIS_VYOM_BRIDGE_TOKEN")
+                    .put("title", "Bridge configuration is missing")
+                    .put("instructions", "Set the HTTPS URL and matching service token on both servers.")))
+
+        val drafts = VyomAutopolisInboxSyncPolicy.draftsFromMission(mission)
+
+        assertEquals(3, drafts.size)
+        assertEquals("GITHUB_TOKEN", drafts.first { it.configKey == "GITHUB_TOKEN" }.configKey)
+        assertEquals("AUTOPOLIS_VYOM_REPOSITORY_MAP", drafts.first { it.configKey == "AUTOPOLIS_VYOM_REPOSITORY_MAP" }.configKey)
+        val bridge = drafts.first { it.dedupeKey == "autopolis-vyom-bridge-server-configuration" }
+        assertEquals(VyomInboxStore.Category.SECRET, bridge.category)
+        assertTrue(bridge.details.contains("never add it to Vyom Android"))
+        assertTrue(drafts.none { it.details.contains("ghp_") || it.details.contains("nvapi-") })
+    }
+
     @Test fun currentAutopolisBridgeGapIsExplicitlyListed() {
         val request = VyomInboxRequirementPolicy.missingAutopolisLifecycleApi()
 
