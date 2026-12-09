@@ -31,7 +31,7 @@ class VyomInboxRequirementPolicyTest {
         assertEquals(VyomInboxStore.Category.SECRET, request.category)
     }
 
-    @Test fun AutopolisModelAndGithubCredentialsAreRequestedOnTheirServer() {
+    @Test fun AutopolisOwnModelAndGithubKeysAreNotRequestedForVyomExecution() {
         val model = VyomInboxRequirementPolicy.fromFailure(
             "Autopolis mission",
             "AUTOPOLIS_LLM_API_KEY is not configured."
@@ -42,11 +42,15 @@ class VyomInboxRequirementPolicyTest {
         )
 
         assertNotNull(model)
-        assertEquals("AUTOPOLIS_LLM_API_KEY", model!!.configKey)
-        assertTrue(model.destination.contains("Autopolis server"))
+        assertEquals(VyomInboxStore.Category.CONFIGURATION, model!!.category)
+        assertNull(model.configKey)
+        assertTrue(model.details.contains("not required for Vyom"))
+        assertTrue(model.details.contains("Do not add"))
         assertNotNull(github)
-        assertEquals("AUTOPOLIS_GITHUB_TOKEN", github!!.configKey)
-        assertTrue(github.destination.contains("Autopolis server"))
+        assertEquals(VyomInboxStore.Category.CONFIGURATION, github!!.category)
+        assertNull(github.configKey)
+        assertTrue(github.details.contains("Vyom's own scoped GitHub credential"))
+        assertTrue(github.details.contains("Do not add"))
     }
 
     @Test fun ownerLifecycleTokenIsRequestedForAutopolisServerNotAndroid() {
