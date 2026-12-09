@@ -15,7 +15,9 @@ class VyomAutopolisBacklogPresentationTest {
         assertTrue(value.contains("PRIORITY HIGH"))
         assertTrue(value.contains("WEBSITE"))
         assertTrue(value.contains("Autopolis City"))
+        assertTrue(value.contains("company-7"))
         assertTrue(value.contains("Platform team"))
+        assertTrue(value.contains("team-4"))
     }
 
     @Test fun descriptionIsBoundedAndNeverReturnsBlank() {
