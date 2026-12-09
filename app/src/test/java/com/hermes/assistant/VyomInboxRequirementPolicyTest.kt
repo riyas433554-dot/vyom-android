@@ -80,6 +80,21 @@ class VyomInboxRequirementPolicyTest {
         assertTrue(request.details.contains("AUTOPOLIS_VYOM_BRIDGE_TOKEN"))
     }
 
+
+    @Test fun bridgeUnauthorizedFailureUsesServerOnlyDestination() {
+        val request = VyomInboxRequirementPolicy.fromFailure(
+            "Autopolis mission",
+            "autopolis_bridge_unauthorized"
+        )
+
+        assertNotNull(request)
+        assertEquals(VyomInboxStore.Category.SECRET, request!!.category)
+        assertEquals("AUTOPOLIS_VYOM_BRIDGE_TOKEN", request.configKey)
+        assertTrue(request.destination.contains("Hermes"))
+        assertTrue(request.destination.contains("Autopolis"))
+        assertTrue(request.details.contains("server environments"))
+    }
+
     @Test fun explicitBridgeTokenFailureRequestsOnlyTheServerSideTokenName() {
         val request = VyomInboxRequirementPolicy.fromFailure(
             "Autopolis mission",
