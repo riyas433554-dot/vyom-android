@@ -87,6 +87,21 @@ class VyomApiClientAutopolisTest {
         }
     }
 
+    @Test fun bridgeUnavailableIsReportedAsTaskApiError() {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(503).setBody("""{"error":"autopolis_bridge_unavailable"}"""))
+        server.start()
+        try {
+            val client = VyomApiClient(MemorySessionStore(), server.url("/").toString().trimEnd('/'))
+            val error = assertThrows(VyomApiClient.TaskApiException::class.java) {
+                client.listAutopolisTasks()
+            }
+            assertEquals(503, error.statusCode)
+        } finally {
+            server.shutdown()
+        }
+    }
+
     @Test fun bridgeUnauthorizedAndUnavailableResponsesUseTaskApiErrors() {
         val server = MockWebServer()
         server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"unauthorized"}"""))
