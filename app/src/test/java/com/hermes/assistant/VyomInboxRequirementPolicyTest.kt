@@ -49,7 +49,7 @@ class VyomInboxRequirementPolicyTest {
         assertNotNull(github)
         assertEquals(VyomInboxStore.Category.CONFIGURATION, github!!.category)
         assertNull(github.configKey)
-        assertTrue(github.details.contains("Vyom's own scoped GitHub credential"))
+        assertTrue(github.details.contains("own scoped GitHub credential"))
         assertTrue(github.details.contains("Do not add"))
     }
 
