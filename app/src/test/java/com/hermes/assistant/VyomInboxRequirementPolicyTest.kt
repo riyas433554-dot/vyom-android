@@ -133,6 +133,21 @@ class VyomInboxRequirementPolicyTest {
         assertTrue(ci.details.contains("CI"))
     }
 
+    @Test fun unsupportedAutopolisDeliverableCreatesOneAdapterRequest() {
+        val request = VyomInboxRequirementPolicy.unsupportedAutopolisTask(
+            "42",
+            "Render launch video",
+            "video"
+        )
+
+        assertEquals(VyomInboxStore.Category.CONFIGURATION, request.category)
+        assertTrue(request.title.contains("adapter"))
+        assertTrue(request.details.contains("Task #42"))
+        assertTrue(request.details.contains("video"))
+        assertTrue(request.details.contains("will not claim"))
+        assertEquals("autopolis-unsupported-adapter-video", request.dedupeKey)
+    }
+
     @Test fun unrelatedErrorsDoNotCreateNoisyInboxRequests() {
         assertNull(VyomInboxRequirementPolicy.fromFailure("chat", "Temporary network error."))
     }
