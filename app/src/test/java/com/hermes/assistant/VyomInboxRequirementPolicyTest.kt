@@ -188,6 +188,19 @@ class VyomInboxRequirementPolicyTest {
         assertTrue(ci.details.contains("CI"))
     }
 
+    @Test fun exhaustedAutopolisTaskCreatesOwnerReviewRequest() {
+        val request = VyomInboxRequirementPolicy.unsupportedAutopolisTask(
+            "234",
+            "Connect Creator Hub",
+            "code",
+            "retry_limit_reached"
+        )
+
+        assertTrue(request.title.contains("owner review"))
+        assertTrue(request.details.contains("five-attempt safety limit"))
+        assertEquals(VyomInboxStore.Category.CONFIGURATION, request.category)
+    }
+
     @Test fun missingAutopolisRepositoryBindingCreatesServerConfigurationRequest() {
         val request = VyomInboxRequirementPolicy.unsupportedAutopolisTask(
             "230",
