@@ -1428,12 +1428,19 @@ class MainActivity : Activity() {
                     VyomInboxDialog(this@MainActivity).show()
                 }
             } catch (error: Exception) {
+                if (error is VyomApiClient.SessionExpiredException) {
+                    runOnUiThread {
+                        showPairingRequired()
+                        status.text = "VYOM  •  SESSION NEEDS PAIRING"
+                    }
+                    return@execute
+                }
                 runCatching {
                     val draft = VyomInboxRequirementPolicy.fromFailure("Autopolis mission", error.message)
                         ?: VyomInboxStore.Draft(
                             category = VyomInboxStore.Category.CONFIGURATION,
                             title = "Autopolis backlog could not be read",
-                            details = "Vyom could not read the Autopolis backlog through Hermes. Check the phone's network, Vyom pairing and the Hermes-to-Autopolis bridge. No Autopolis task was changed.",
+                            details = "Vyom could not read the Autopolis backlog through Hermes. Check the phone's network and the Hermes-to-Autopolis bridge. No Autopolis task was changed.",
                             destination = "Hermes server → Autopolis bridge",
                             source = "Autopolis mission",
                             dedupeKey = "autopolis-backlog-read-failed"
@@ -1442,7 +1449,6 @@ class MainActivity : Activity() {
                     if (result.created) VyomInboxNotifier.notifyNew(applicationContext, result.request)
                 }
                 runOnUiThread {
-                    if (error is VyomApiClient.SessionExpiredException) showPairingRequired()
                     status.text = "VYOM  •  AUTOPOLIS BACKLOG UNAVAILABLE"
                     VyomInboxDialog(this@MainActivity).show()
                 }
