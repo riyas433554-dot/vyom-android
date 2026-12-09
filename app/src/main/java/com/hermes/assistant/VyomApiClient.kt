@@ -60,6 +60,23 @@ internal class VyomApiClient(context: Context) {
 
     class TaskApiException(val statusCode: Int) : Exception("Tasks API error ($statusCode)")
     class HttpStatusException(val statusCode: Int) : Exception("Hermes API error ($statusCode)")
+    class AutopolisBridgeException(val statusCode: Int, errorKey: String) : Exception(
+        when (errorKey) {
+            "autopolis_bridge_unavailable" -> "Autopolis bridge is not configured or unavailable. Check AUTOPOLIS_VYOM_BRIDGE_URL and AUTOPOLIS_VYOM_BRIDGE_TOKEN on Hermes; keep the token server-side."
+            "autopolis_bridge_timeout" -> "Autopolis bridge timed out while reading the backlog."
+            "autopolis_bridge_invalid_response" -> "Autopolis bridge returned an invalid response."
+            "autopolis_vyom_repository_map_invalid" -> "AUTOPOLIS_VYOM_REPOSITORY_MAP is invalid on the Autopolis server. Check its teams and companies JSON maps."
+            "autopolis_vyom_github_token_missing" -> "AUTOPOLIS_VYOM_GITHUB_TOKEN is missing on the Autopolis server. Configure it there, never in Android."
+            "autopolis_vyom_lifecycle_not_migrated" -> "Autopolis source-task lifecycle migration is not installed yet."
+            "vyom_pull_request_checks_pending" -> "Autopolis draft PR CI checks are still running; task completion is waiting."
+            "vyom_pull_request_checks_failed" -> "Autopolis draft PR CI checks failed; the source task is not complete."
+            "autopolis_bridge_unauthorized" -> "Hermes and Autopolis bridge tokens do not match. Configure the same server-side token in both places."
+            "autopolis_mission_not_configured" -> "Hermes Autopolis mission runner is not configured or deployed yet."
+            "autopolis_mission_status_unavailable" -> "Hermes could not read Autopolis mission status."
+            "vyom_artifact_evidence_missing" -> "Autopolis did not save a non-empty deliverable artifact."
+            else -> "Autopolis bridge request failed (HTTP $statusCode)." 
+        }
+    )
 
     fun hasPairingCode(): Boolean = !store.get("pairing_code").isNullOrBlank()
 
@@ -119,6 +136,26 @@ internal class VyomApiClient(context: Context) {
             ?: throw IllegalStateException("Invalid task status response")
     }
 
+    fun listAutopolisTasks(): List<VyomAutopolisTask> {
+        val token = taskToken()
+        return try {
+            VyomAutopolisTaskParser.parse(
+                request("/api/v1/autopolis/tasks", JSONObject(), token, "GET")
+            )
+        } catch (_: UnauthorizedSessionException) {
+            throw SessionExpiredException()
+        }
+    }
+
+    fun getAutopolisMissionStatus(): JSONObject {
+        val token = taskToken()
+        return try {
+            request("/api/v1/autopolis/mission", JSONObject(), token, "GET")
+        } catch (_: UnauthorizedSessionException) {
+            throw SessionExpiredException()
+        }
+    }
+
     fun cancelTask(id: String): JSONObject {
         if (!TASK_ID_RE.matches(id)) throw IllegalArgumentException("Invalid task id")
         return request("/api/v1/tasks/$id/cancel", JSONObject(), taskToken(), "POST").optJSONObject("task")
@@ -162,6 +199,9 @@ internal class VyomApiClient(context: Context) {
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             val json = try { JSONObject(text) } catch (_: Exception) { JSONObject() }
+            if (path.startsWith("/api/v1/autopolis/") && code !in 200..299) {
+                throw AutopolisBridgeException(code, json.optString("error"))
+            }
             if (code !in 200..299) throw HttpStatusException(code)
             return json
         } finally {

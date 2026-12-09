@@ -208,6 +208,11 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {
+            VyomAutopolisInboxSync.ensureScheduled(applicationContext)
+        } catch (error: Exception) {
+            android.util.Log.e("VyomAutopolisInbox", "Background mission notifications could not be scheduled", error)
+        }
+        try {
             VyomFactoryQueueRefreshScheduler.ensureScheduled(applicationContext)
             VyomFactoryWorkerDispatchScheduler.ensurePeriodicScheduled(applicationContext)
             VyomFactoryWorkerDispatchScheduler.enqueue(applicationContext)
@@ -508,6 +513,15 @@ class MainActivity : Activity() {
             setTextColor(VyomDesignSpec.TEXT_SECONDARY)
             setPadding(0, 0, 0, dp(12))
         }, LinearLayout.LayoutParams(-1, -2))
+        val inboxStore = VyomInboxStore.from(applicationContext)
+        settingsContent.addView(Button(this).apply {
+            text = "VYOM INBOX"
+            setOnClickListener { VyomInboxDialog(this@MainActivity).show() }
+        }, LinearLayout.LayoutParams(-1, dp(44)))
+        settingsContent.addView(Button(this).apply {
+            text = "AUTOPOLIS MISSION · SYNC BACKLOG"
+            setOnClickListener { syncAutopolisBacklog() }
+        }, LinearLayout.LayoutParams(-1, dp(44)))
         settingsContent.addView(TextView(this).apply {
             text = "ORB APPEARANCE"
             textSize = 11f
@@ -1368,6 +1382,9 @@ class MainActivity : Activity() {
         restoreChatMessages()
         applyThemeAccent()
         showHome()
+        if (intent?.getBooleanExtra(VyomInboxNotifier.EXTRA_OPEN_INBOX, false) == true) {
+            mainHandler.post { if (!isFinishing && !isDestroyed) VyomInboxDialog(this).show() }
+        }
         if (api.hasPairingCode()) {
             status.text = "VYOM  •  RECONNECTING"
             io.execute {
@@ -1393,6 +1410,108 @@ class MainActivity : Activity() {
             }
         } else {
             taskNotice.text = "Pair Vyom to use Tasks. Chat remains available after pairing."
+        }
+    }
+
+    private fun syncAutopolisBacklog() {
+        if (!chatReady) {
+            Toast.makeText(this, "Pair Vyom first to read the Autopolis backlog.", Toast.LENGTH_LONG).show()
+            return
+        }
+        status.text = "VYOM  •  READING AUTOPOLIS"
+        io.execute {
+            try {
+                val tasks = api.listAutopolisTasks()
+                val inbox = VyomInboxStore.from(applicationContext)
+                fun addInboxDraft(draft: VyomInboxStore.Draft?) {
+                    if (draft == null) return
+                    val added = inbox.add(draft)
+                    if (added.created) VyomInboxNotifier.notifyNew(applicationContext, added.request)
+                }
+
+                var mission: org.json.JSONObject? = null
+                try {
+                    mission = api.getAutopolisMissionStatus().optJSONObject("mission")
+                    if (mission == null) {
+                        addInboxDraft(VyomInboxStore.Draft(
+                            category = VyomInboxStore.Category.CONFIGURATION,
+                            title = "Hermes mission status endpoint is not available",
+                            details = "Update Hermes with the Vyom Autopolis mission runner API. Backlog is readable, but Android cannot yet confirm autonomous execution status.",
+                            destination = "Hermes server → /api/v1/autopolis/mission",
+                            source = "Autopolis mission",
+                            dedupeKey = "autopolis-mission-status-endpoint"
+                        ))
+                    }
+                } catch (missionError: Exception) {
+                    if (missionError is VyomApiClient.SessionExpiredException) throw missionError
+                    val draft = VyomInboxRequirementPolicy.fromFailure("Autopolis mission", missionError.message)
+                        ?: VyomInboxStore.Draft(
+                            category = VyomInboxStore.Category.CONFIGURATION,
+                            title = "Hermes mission status is unavailable",
+                            details = "Autopolis backlog is readable, but the mission runner status endpoint could not be reached. Update Hermes and check its Autopolis mission configuration.",
+                            destination = "Hermes server → /api/v1/autopolis/mission",
+                            source = "Autopolis mission",
+                            dedupeKey = "autopolis-mission-status-unavailable"
+                        )
+                    addInboxDraft(draft)
+                }
+
+                mission?.optString("last_error")?.takeIf { it.isNotBlank() }?.let { errorKey ->
+                    addInboxDraft(VyomInboxRequirementPolicy.fromFailure("Autopolis mission", errorKey))
+                }
+                val unsupported = mission?.optJSONArray("unsupported_tasks")
+                if (unsupported != null) {
+                    for (index in 0 until minOf(unsupported.length(), 20)) {
+                        val item = unsupported.optJSONObject(index) ?: continue
+                        addInboxDraft(VyomInboxRequirementPolicy.unsupportedAutopolisTask(
+                            item.optString("id"),
+                            item.optString("title"),
+                            item.optString("deliverable_type", "unknown"),
+                            item.optString("reason"),
+                            item.optString("company_id"),
+                            item.optString("team_id")
+                        ))
+                    }
+                }
+                runOnUiThread {
+                    val missionStatus = mission?.optString("status")?.uppercase() ?: "UNKNOWN"
+                    status.text = "VYOM  •  AUTOPOLIS ${tasks.size} TASKS · ${missionStatus}"
+                    VyomAutopolisBacklogDialog(this@MainActivity).show(tasks, mission)
+                }
+            } catch (error: Exception) {
+                if (error is VyomApiClient.SessionExpiredException) {
+                    runOnUiThread {
+                        showPairingRequired()
+                        status.text = "VYOM  •  SESSION NEEDS PAIRING"
+                    }
+                    return@execute
+                }
+                runCatching {
+                    val draft = VyomInboxRequirementPolicy.fromFailure("Autopolis mission", error.message)
+                        ?: VyomInboxStore.Draft(
+                            category = VyomInboxStore.Category.CONFIGURATION,
+                            title = "Autopolis backlog could not be read",
+                            details = "Vyom could not read the Autopolis backlog through Hermes. Check the phone's network and the Hermes-to-Autopolis bridge. No Autopolis task was changed.",
+                            destination = "Hermes server → Autopolis bridge",
+                            source = "Autopolis mission",
+                            dedupeKey = "autopolis-backlog-read-failed"
+                        )
+                    val result = VyomInboxStore.from(applicationContext).add(draft)
+                    if (result.created) VyomInboxNotifier.notifyNew(applicationContext, result.request)
+                }
+                runOnUiThread {
+                    status.text = "VYOM  •  AUTOPOLIS BACKLOG UNAVAILABLE"
+                    VyomInboxDialog(this@MainActivity).show()
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(VyomInboxNotifier.EXTRA_OPEN_INBOX, false)) {
+            mainHandler.post { if (!isFinishing && !isDestroyed) VyomInboxDialog(this).show() }
         }
     }
 
@@ -3540,6 +3659,7 @@ class MainActivity : Activity() {
         io.execute {
             try {
                 api.pair(code)
+                VyomAutopolisInboxSync.syncNow(applicationContext)
                 reconcileFactoryInbox()
                 runOnUiThread {
                     status.text = "VYOM  •  READY"
@@ -3794,6 +3914,13 @@ class MainActivity : Activity() {
                     renderChatMessages()
                 }
             } catch (error: Exception) {
+                runCatching {
+                    val draft = VyomInboxRequirementPolicy.fromFailure("Vyom chat", error.message)
+                    if (draft != null) {
+                        val added = VyomInboxStore.from(applicationContext).add(draft)
+                        if (added.created) VyomInboxNotifier.notifyNew(applicationContext, added.request)
+                    }
+                }
                 runOnUiThread {
                     item.state = "error"
                     item.reply = error.message?.takeIf { it.isNotBlank() } ?: "Chat request failed. Please try again."
