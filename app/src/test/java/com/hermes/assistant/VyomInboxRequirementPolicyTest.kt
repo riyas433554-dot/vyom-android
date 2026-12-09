@@ -27,7 +27,7 @@ class VyomInboxRequirementPolicyTest {
         )
 
         assertNotNull(request)
-        assertEquals("MODEL_PROVIDER_API_KEY", request!!.configKey)
+        assertEquals("NVIDIA_API_KEY", request!!.configKey)
         assertEquals(VyomInboxStore.Category.SECRET, request.category)
     }
 
