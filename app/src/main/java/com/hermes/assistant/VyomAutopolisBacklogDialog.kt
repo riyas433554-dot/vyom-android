@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import org.json.JSONObject
 
 /** Read-only view of the original Autopolis backlog. No task mutation actions are exposed. */
 internal object VyomAutopolisBacklogPresentation {
@@ -29,7 +30,7 @@ internal object VyomAutopolisBacklogPresentation {
 }
 
 internal class VyomAutopolisBacklogDialog(private val activity: Activity) {
-    fun show(tasks: List<VyomAutopolisTask>) {
+    fun show(tasks: List<VyomAutopolisTask>, mission: JSONObject? = null) {
         val content = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(18, 12, 18, 12)
@@ -38,7 +39,11 @@ internal class VyomAutopolisBacklogDialog(private val activity: Activity) {
             addView(content, ViewGroup.LayoutParams(-1, -2))
         }
         content.addView(TextView(activity).apply {
-            text = "READ-ONLY BACKLOG  ·  ${tasks.size} SOURCE TASK${if (tasks.size == 1) "" else "S"}\nVyom has not started these tasks. Execution is blocked until the secure Autopolis task lifecycle API is implemented."
+            val missionStatus = mission?.optString("status")?.takeIf { it.isNotBlank() } ?: "STATUS UNAVAILABLE"
+            val completed = mission?.optInt("completed_count", 0) ?: 0
+            val currentTask = mission?.optInt("current_task_id", 0) ?: 0
+            val unsupported = mission?.optJSONArray("unsupported_tasks")?.length() ?: 0
+            text = "MISSION: ${missionStatus.uppercase()}  ·  COMPLETED: $completed  ·  ACTIVE TASK: ${if (currentTask > 0) "#$currentTask" else "NONE"}\nREAD-ONLY BACKLOG  ·  ${tasks.size} SOURCE TASK${if (tasks.size == 1) "" else "S"}  ·  UNSUPPORTED TYPES: $unsupported\nCode changes are delivered as draft PRs; Vyom does not merge or deploy them automatically. Check Inbox for missing server credentials or unsupported deliverable adapters."
             textSize = 12f
             setTextColor(Color.CYAN)
             setPadding(0, 0, 0, 16)
