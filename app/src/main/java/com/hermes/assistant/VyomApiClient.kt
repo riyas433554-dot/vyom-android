@@ -117,7 +117,8 @@ internal class VyomApiClient internal constructor(
 
     fun listAutopolisTasks(): List<JSONObject> {
         val response = request(AUTOPOLIS_TASKS_PATH, JSONObject(), taskToken(), "GET")
-        val tasks = response.optJSONArray("tasks") ?: return emptyList()
+        val tasks = response.optJSONArray("tasks")
+            ?: throw IllegalStateException("Invalid Autopolis backlog response")
         return (0 until tasks.length()).mapNotNull { tasks.optJSONObject(it) }
     }
 
