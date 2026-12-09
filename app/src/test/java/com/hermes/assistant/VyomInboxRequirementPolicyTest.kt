@@ -112,7 +112,7 @@ class VyomInboxRequirementPolicyTest {
         assertEquals(3, drafts.size)
         assertEquals("GITHUB_TOKEN", drafts.first { it.configKey == "GITHUB_TOKEN" }.configKey)
         assertEquals("AUTOPOLIS_VYOM_REPOSITORY_MAP", drafts.first { it.configKey == "AUTOPOLIS_VYOM_REPOSITORY_MAP" }.configKey)
-        val bridge = drafts.first { it.dedupeKey == "autopolis-vyom-bridge-server-configuration" }
+        val bridge = drafts.first { it.dedupeKey == "autopolis-vyom-bridge-configuration" }
         assertEquals(VyomInboxStore.Category.SECRET, bridge.category)
         assertTrue(bridge.details.contains("never add it to Vyom Android"))
         assertTrue(drafts.none { it.details.contains("ghp_") || it.details.contains("nvapi-") })
