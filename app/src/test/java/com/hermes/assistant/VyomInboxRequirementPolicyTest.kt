@@ -101,6 +101,18 @@ class VyomInboxRequirementPolicyTest {
         assertTrue(request.details.contains("Vyom Construction"))
     }
 
+    @Test fun missingHermesMissionRunnerIsShownAsDeploymentConfiguration() {
+        val request = VyomInboxRequirementPolicy.fromFailure(
+            "Autopolis mission",
+            "Hermes Autopolis mission runner is not configured or deployed yet."
+        )
+
+        assertNotNull(request)
+        assertEquals(VyomInboxStore.Category.CONFIGURATION, request!!.category)
+        assertNull(request.configKey)
+        assertTrue(request.destination.contains("Hermes server"))
+    }
+
     @Test fun VyomRepositoryWriteCredentialIsRequestedOnlyOnAutopolisServer() {
         val request = VyomInboxRequirementPolicy.fromFailure(
             "Autopolis mission",
