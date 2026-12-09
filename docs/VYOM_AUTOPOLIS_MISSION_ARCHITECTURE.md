@@ -57,4 +57,4 @@ This branch adds a local, bounded Inbox, deduplicated setup requests, secret-val
 
 ## Android backlog view
 
-The Android app renders the returned source backlog as a read-only task list with original task IDs, company/team, priority, status and bounded descriptions. The list exposes no task mutation or completion controls.
+The Android app renders the returned source backlog as a read-only task list with original task IDs, company/team, priority, status and bounded descriptions. The list exposes no task mutation or completion controls. Task descriptions are capped at 900 displayed characters; source IDs and company/team IDs remain visible for traceability.
