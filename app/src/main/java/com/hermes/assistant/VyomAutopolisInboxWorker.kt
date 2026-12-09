@@ -17,11 +17,13 @@ import java.util.concurrent.TimeUnit
 internal object VyomAutopolisInboxSyncPolicy {
     fun draftsFromMission(mission: JSONObject): List<VyomInboxStore.Draft> {
         val drafts = mutableListOf<VyomInboxStore.Draft>()
-        mission.optString("last_error").takeIf { it.isNotBlank() }?.let { errorKey ->
-            VyomInboxRequirementPolicy.fromFailure("Autopolis mission", errorKey)?.let(drafts::add)
-        }
         // Convert server-side prerequisites to metadata-only Inbox requests; never receive secret values.
         val requirements = mission.optJSONArray("configuration_requirements")
+        if (requirements == null || requirements.length() == 0) {
+            mission.optString("last_error").takeIf { it.isNotBlank() }?.let { errorKey ->
+                VyomInboxRequirementPolicy.fromFailure("Autopolis mission", errorKey)?.let(drafts::add)
+            }
+        }
         if (requirements != null) {
             for (index in 0 until minOf(requirements.length(), 20)) {
                 val item = requirements.optJSONObject(index) ?: continue
