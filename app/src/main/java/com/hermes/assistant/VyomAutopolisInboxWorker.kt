@@ -20,6 +20,7 @@ internal object VyomAutopolisInboxSyncPolicy {
         mission.optString("last_error").takeIf { it.isNotBlank() }?.let { errorKey ->
             VyomInboxRequirementPolicy.fromFailure("Autopolis mission", errorKey)?.let(drafts::add)
         }
+        // Convert server-side prerequisites to metadata-only Inbox requests; never receive secret values.
         val requirements = mission.optJSONArray("configuration_requirements")
         if (requirements != null) {
             for (index in 0 until minOf(requirements.length(), 20)) {
