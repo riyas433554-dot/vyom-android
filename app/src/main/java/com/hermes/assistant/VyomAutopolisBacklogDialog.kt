@@ -47,8 +47,8 @@ internal class VyomAutopolisBacklogDialog(private val activity: Activity) {
             val scopeExisting = mission?.optInt("scope_tasks_existing", 0) ?: 0
             val scopeError = mission?.optString("scope_task_generation_error")?.takeIf { !it.isNullOrBlank() }
             text = "MISSION: ${missionStatus.uppercase()}  ·  COMPLETED: $completed  ·  ACTIVE TASK: ${if (currentTask > 0) "#$currentTask" else "NONE"}\nSCOPE TASKS: $scopeCreated CREATED  ·  $scopeExisting ALREADY QUEUED\nREAD-ONLY BACKLOG  ·  ${tasks.size} SOURCE TASK${if (tasks.size == 1) "" else "S"}  ·  UNSUPPORTED TYPES: $unsupported" +
-                (scopeError?.let { "\\nTASK GENERATION BLOCKER: $it" } ?: "") +
-                "\\nCode changes are delivered as draft PRs; Vyom does not merge or deploy them automatically. Check Inbox for missing server credentials or unsupported deliverable adapters."
+                (scopeError?.let { "\nTASK GENERATION BLOCKER: $it" } ?: "") +
+                "\nCode changes are delivered as draft PRs; Vyom does not merge or deploy them automatically. Check Inbox for missing server credentials or unsupported deliverable adapters."
             textSize = 12f
             setTextColor(Color.CYAN)
             setPadding(0, 0, 0, 16)
