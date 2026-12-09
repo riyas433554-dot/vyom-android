@@ -48,23 +48,21 @@ internal object VyomInboxRequirementPolicy {
                 )
             "autopolis_llm_api_key" in lower ->
                 draft(
-                    VyomInboxStore.Category.SECRET,
-                    "Autopolis model credential is missing",
-                    "Configure AUTOPOLIS_LLM_API_KEY on the Autopolis server only. Do not paste the value into Vyom, chat, Inbox or source control.",
-                    "Autopolis server → private environment variables",
+                    VyomInboxStore.Category.CONFIGURATION,
+                    "Autopolis-owned model key is not a Vyom prerequisite",
+                    "Vyom must use its own configured model provider. AUTOPOLIS_LLM_API_KEY is only for Autopolis's separate agent runtime and is not required for Vyom direct execution. Do not add this key solely for Vyom; if the bridge requires it, the backend is incorrectly coupled to Autopolis agent-run.",
+                    "Autopolis backend → inspect bridge/runtime coupling",
                     source,
-                    "autopolis-llm-api-key",
-                    "AUTOPOLIS_LLM_API_KEY"
+                    "autopolis-llm-key-not-required-for-vyom"
                 )
             "autopolis_github_token" in lower ->
                 draft(
-                    VyomInboxStore.Category.SECRET,
-                    "Autopolis GitHub repository credential is missing",
-                    "Configure AUTOPOLIS_GITHUB_TOKEN on the Autopolis server with only the required repository permissions. Never place this service credential in the Android app.",
-                    "Autopolis server → private environment variables",
+                    VyomInboxStore.Category.CONFIGURATION,
+                    "Autopolis-owned GitHub key is not a Vyom prerequisite",
+                    "Vyom must use its own scoped GitHub credential for its authorized repository work. AUTOPOLIS_GITHUB_TOKEN is only for Autopolis backend-owned GitHub operations and is not required for Vyom direct execution. Do not add it solely for Vyom; if the bridge requires it, fix that backend coupling.",
+                    "Autopolis backend → inspect bridge/runtime coupling",
                     source,
-                    "autopolis-github-token",
-                    "AUTOPOLIS_GITHUB_TOKEN"
+                    "autopolis-github-key-not-required-for-vyom"
                 )
             "nvidia_api_key" in lower || "gemini_api_key" in lower ->
                 draft(
