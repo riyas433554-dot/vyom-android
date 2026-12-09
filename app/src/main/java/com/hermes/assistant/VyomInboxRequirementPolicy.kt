@@ -219,7 +219,7 @@ internal object VyomInboxRequirementPolicy {
             "GITHUB_TOKEN" -> draft(
                 VyomInboxStore.Category.SECRET,
                 "Hermes GitHub repository token is required",
-                "$safeTitle. $safeInstructions Add the fine-grained token only to the Hermes server environment; never paste it into chat, Inbox or the Android app.",
+                "$safeTitle. $safeInstructions Grant Contents read/write, Pull requests read/write, Actions read and Metadata read only for mapped repositories. Add the fine-grained token only to the Hermes server environment; never paste it into chat, Inbox or the Android app.",
                 "Hermes Render → private environment variable GITHUB_TOKEN",
                 source,
                 "hermes-github-repository-token",
@@ -241,7 +241,7 @@ internal object VyomInboxRequirementPolicy {
                 "$safeTitle. $safeInstructions Configure the HTTPS bridge URL and the same service-to-service bearer token on Hermes and Autopolis servers. Keep the token server-side; never add it to Vyom Android.",
                 "Hermes + Autopolis servers → private environment variables",
                 source,
-                "autopolis-vyom-bridge-server-configuration",
+                "autopolis-vyom-bridge-configuration",
                 "AUTOPOLIS_VYOM_BRIDGE_TOKEN"
             )
             "AUTOPOLIS_VYOM_LIFECYCLE_MIGRATION" -> draft(
