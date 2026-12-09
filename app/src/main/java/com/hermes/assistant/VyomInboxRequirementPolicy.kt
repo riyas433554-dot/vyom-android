@@ -74,6 +74,62 @@ internal object VyomInboxRequirementPolicy {
                     "vyom-model-provider-key",
                     if ("nvidia_api_key" in lower) "NVIDIA_API_KEY" else "GEMINI_API_KEY"
                 )
+            "autopolis_vyom_github_token_missing" in lower ->
+                draft(
+                    VyomInboxStore.Category.SECRET,
+                    "Vyom repository-write credential is missing",
+                    "Add AUTOPOLIS_VYOM_GITHUB_TOKEN to the Autopolis server environment with access only to the approved Autopolis repository. Never add this server credential to Vyom Android, chat or Inbox.",
+                    "Autopolis server → private environment variables",
+                    source,
+                    "autopolis-vyom-github-token",
+                    "AUTOPOLIS_VYOM_GITHUB_TOKEN"
+                )
+            "autopolis_vyom_lifecycle_not_migrated" in lower ->
+                draft(
+                    VyomInboxStore.Category.CONFIGURATION,
+                    "Autopolis task lifecycle migration is not installed",
+                    "The source-task claim, lease, verification and completion SQL migration must be applied on the Autopolis database before Vyom can execute original tasks. No secret is needed for this item.",
+                    "Autopolis database → reviewed Supabase migration",
+                    source,
+                    "autopolis-vyom-lifecycle-migration"
+                )
+            "vyom_pull_request_checks_pending" in lower ->
+                draft(
+                    VyomInboxStore.Category.CONFIGURATION,
+                    "Autopolis draft PR checks are still running",
+                    "Vyom will keep the source task leased and retry verification. A task is not marked complete until the Autopolis repository CI checks pass.",
+                    "Autopolis GitHub repository → draft PR checks",
+                    source,
+                    "autopolis-vyom-pr-checks-pending"
+                )
+            "vyom_pull_request_checks_failed" in lower ->
+                draft(
+                    VyomInboxStore.Category.CONFIGURATION,
+                    "Autopolis draft PR checks failed",
+                    "The source task is not complete. Review the draft PR checks; Vyom will retry the task after the failure is addressed.",
+                    "Autopolis GitHub repository → draft PR checks",
+                    source,
+                    "autopolis-vyom-pr-checks-failed"
+                )
+            "vyom_artifact_evidence_missing" in lower ->
+                draft(
+                    VyomInboxStore.Category.CONFIGURATION,
+                    "Autopolis deliverable artifact was not saved",
+                    "Vyom cannot complete this source task because Autopolis has no non-empty private deliverable file recorded for it. Check the bridge artifact storage migration and permissions.",
+                    "Autopolis database → private deliverable storage",
+                    source,
+                    "autopolis-vyom-artifact-storage"
+                )
+            "autopolis_bridge_unauthorized" in lower ->
+                draft(
+                    VyomInboxStore.Category.SECRET,
+                    "Hermes and Autopolis bridge credentials do not match",
+                    "Set the same AUTOPOLIS_VYOM_BRIDGE_TOKEN value in the Hermes and Autopolis server environments. Keep it server-side; never add it to the Android app.",
+                    "Hermes + Autopolis servers → private environment variables",
+                    source,
+                    "autopolis-vyom-bridge-token",
+                    "AUTOPOLIS_VYOM_BRIDGE_TOKEN"
+                )
             "autopolis_lifecycle_admin_token" in lower || "owner lifecycle token required" in lower ->
                 draft(
                     VyomInboxStore.Category.SECRET,
