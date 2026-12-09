@@ -27,7 +27,10 @@ internal object VyomAutopolisInboxSyncPolicy {
                 drafts += VyomInboxRequirementPolicy.unsupportedAutopolisTask(
                     item.optString("id"),
                     item.optString("title"),
-                    item.optString("deliverable_type", "unknown")
+                    item.optString("deliverable_type", "unknown"),
+                    item.optString("reason"),
+                    item.optString("company_id"),
+                    item.optString("team_id")
                 )
             }
         }
