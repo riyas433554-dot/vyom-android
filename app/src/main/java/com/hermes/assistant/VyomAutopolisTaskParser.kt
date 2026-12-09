@@ -14,7 +14,10 @@ internal data class VyomAutopolisTask(
     val companyName: String,
     val teamName: String,
     val createdAt: String,
-    val updatedAt: String
+    val updatedAt: String,
+    val progress: Int = 0,
+    val lastProgress: Int = 0,
+    val vyomAttempts: Int = 0
 )
 
 /** Strict read-only parser for the current Autopolis bridge backlog response. */
@@ -60,7 +63,10 @@ internal object VyomAutopolisTaskParser {
                         companyName = row.optString("company_name").trim().take(120),
                         teamName = row.optString("team_name").trim().take(120),
                         createdAt = row.optString("created_at").trim().take(64),
-                        updatedAt = row.optString("updated_at").trim().take(64)
+                        updatedAt = row.optString("updated_at").trim().take(64),
+                        progress = row.optInt("progress", 0).coerceIn(0, 100),
+                        lastProgress = row.optInt("vyom_last_progress", 0).coerceIn(0, 100),
+                        vyomAttempts = row.optInt("vyom_attempts", 0).coerceAtLeast(0)
                     )
                 )
             }
