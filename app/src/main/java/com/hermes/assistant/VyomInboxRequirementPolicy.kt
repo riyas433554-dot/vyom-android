@@ -85,6 +85,24 @@ internal object VyomInboxRequirementPolicy {
                     source,
                     "autopolis-mission-runner-not-deployed"
                 )
+            "vyom_source_file_read_incomplete" in lower ->
+                draft(
+                    VyomInboxStore.Category.CONFIGURATION,
+                    "Vyom could not safely read the complete source file",
+                    "The Autopolis repository returned an incomplete or truncated source file. Vyom stopped before overwriting it. Check repository access and file contents, then retry.",
+                    "Autopolis GitHub repository → source file",
+                    source,
+                    "autopolis-source-read-incomplete"
+                )
+            "vyom_source_file_too_large" in lower ->
+                draft(
+                    VyomInboxStore.Category.CONFIGURATION,
+                    "Autopolis source file exceeds Vyom's safe editing limit",
+                    "This file is larger than Vyom's current 80,000-character / 4,000-line editing limit. Vyom did not overwrite it. Split the repair into smaller source files or provide a narrower task.",
+                    "Autopolis GitHub repository → source file",
+                    source,
+                    "autopolis-source-file-too-large"
+                )
             "autopolis_vyom_github_token_missing" in lower ->
                 draft(
                     VyomInboxStore.Category.SECRET,
