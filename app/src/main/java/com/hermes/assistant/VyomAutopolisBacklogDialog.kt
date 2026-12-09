@@ -15,8 +15,10 @@ internal object VyomAutopolisBacklogPresentation {
         add(task.status.uppercase())
         add("PRIORITY ${task.priority.uppercase()}")
         add(task.deliverableType.uppercase())
-        if (task.companyName.isNotBlank()) add(task.companyName)
-        if (task.teamName.isNotBlank()) add(task.teamName)
+        if (task.companyName.isNotBlank()) add(if (task.companyId.isNotBlank()) "${task.companyName} [${task.companyId}]" else task.companyName)
+        else if (task.companyId.isNotBlank()) add(task.companyId)
+        if (task.teamName.isNotBlank()) add(if (task.teamId.isNotBlank()) "${task.teamName} [${task.teamId}]" else task.teamName)
+        else if (task.teamId.isNotBlank()) add(task.teamId)
     }.joinToString("  ·  ")
 
     fun description(task: VyomAutopolisTask, maxChars: Int = 900): String {
