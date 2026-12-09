@@ -38,7 +38,7 @@ The Android Inbox stores only:
 - exactly where the owner should configure it;
 - an environment-variable/configuration *name*, never its value.
 
-A notification contains only a generic message. Secret values must be entered directly in the destination's secure settings. The Inbox cannot accept or display secret values.
+A notification contains only a generic message. Android notification permission remains under the owner's control; if it is not granted, requests remain visible in the in-app Inbox. Secret values must be entered directly in the destination's secure settings. The Inbox cannot accept or display secret values.
 
 ## Safety gates
 
