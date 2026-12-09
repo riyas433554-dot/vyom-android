@@ -174,6 +174,20 @@ internal object VyomInboxRequirementPolicy {
         }
     }
 
+    fun unsupportedAutopolisTask(taskId: String, title: String, deliverableType: String): VyomInboxStore.Draft {
+        val safeType = deliverableType.trim().lowercase().take(40).ifBlank { "unknown" }
+        val safeTitle = title.trim().take(120).ifBlank { "Untitled Autopolis task" }
+        val safeId = taskId.trim().take(32)
+        return draft(
+            VyomInboxStore.Category.CONFIGURATION,
+            "Autopolis deliverable adapter is not available",
+            "Task #$safeId ($safeTitle) requires the '$safeType' deliverable type. Vyom does not yet have a verified adapter for this type, so it will not claim or mark the task complete. Add and test the matching adapter in Hermes before retrying.",
+            "Hermes → Vyom Autopolis mission adapters",
+            "Autopolis mission",
+            "autopolis-unsupported-adapter-$safeType"
+        )
+    }
+
     fun missingAutopolisLifecycleApi(source: String = "Autopolis mission"): VyomInboxStore.Draft =
         draft(
             VyomInboxStore.Category.CONFIGURATION,
