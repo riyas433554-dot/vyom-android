@@ -28,6 +28,19 @@ class VyomAutopolisTaskParserTest {
         assertEquals("2026-12-08T09:00:00Z", tasks.single().createdAt)
     }
 
+    @Test fun parsesPersistedVyomProgressAndAttemptCounter() {
+        val row = task(44, "Resume failed task", "Recover the last verified progress.", "queued", "high", "code")
+            .put("progress", 20)
+            .put("vyom_last_progress", 80)
+            .put("vyom_attempts", 2)
+
+        val parsed = VyomAutopolisTaskParser.parse(JSONObject().put("tasks", JSONArray().put(row))).single()
+
+        assertEquals(20, parsed.progress)
+        assertEquals(80, parsed.lastProgress)
+        assertEquals(2, parsed.vyomAttempts)
+    }
+
     @Test fun missingTasksArrayFailsClosed() {
         assertThrows(IllegalStateException::class.java) {
             VyomAutopolisTaskParser.parse(JSONObject())
