@@ -101,6 +101,38 @@ class VyomInboxRequirementPolicyTest {
         assertTrue(request.details.contains("Vyom Construction"))
     }
 
+    @Test fun VyomRepositoryWriteCredentialIsRequestedOnlyOnAutopolisServer() {
+        val request = VyomInboxRequirementPolicy.fromFailure(
+            "Autopolis mission",
+            "autopolis_vyom_github_token_missing"
+        )
+
+        assertNotNull(request)
+        assertEquals(VyomInboxStore.Category.SECRET, request!!.category)
+        assertEquals("AUTOPOLIS_VYOM_GITHUB_TOKEN", request.configKey)
+        assertTrue(request.destination.contains("Autopolis server"))
+        assertTrue(request.details.contains("never add it to Vyom Android"))
+    }
+
+    @Test fun missingLifecycleMigrationAndPendingCiBecomeConfigurationRequests() {
+        val migration = VyomInboxRequirementPolicy.fromFailure(
+            "Autopolis mission",
+            "autopolis_vyom_lifecycle_not_migrated"
+        )
+        val ci = VyomInboxRequirementPolicy.fromFailure(
+            "Autopolis mission",
+            "vyom_pull_request_checks_pending"
+        )
+
+        assertNotNull(migration)
+        assertEquals(VyomInboxStore.Category.CONFIGURATION, migration!!.category)
+        assertNull(migration.configKey)
+        assertNotNull(ci)
+        assertEquals(VyomInboxStore.Category.CONFIGURATION, ci!!.category)
+        assertNull(ci.configKey)
+        assertTrue(ci.details.contains("CI"))
+    }
+
     @Test fun unrelatedErrorsDoNotCreateNoisyInboxRequests() {
         assertNull(VyomInboxRequirementPolicy.fromFailure("chat", "Temporary network error."))
     }
