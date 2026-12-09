@@ -48,6 +48,12 @@ class VyomAutopolisTaskPolicyTest {
         }
     }
 
+    @Test fun numericAutopolisTaskIdsAreAccepted() {
+        val task = sourceTask().put("id", 17)
+        assertTrue(VyomAutopolisTaskPolicy.isDelegatable(task))
+        assertTrue(VyomAutopolisTaskPolicy.delegationRequest(task).description.contains("Source Autopolis task ID: 17"))
+    }
+
     @Test fun delegationRejectsMissingIdentityOrTitle() {
         val missingId = sourceTask().put("id", "")
         val missingTitle = sourceTask().put("title", " ")
