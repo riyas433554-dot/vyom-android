@@ -102,7 +102,7 @@ class VyomApiClientAutopolisTest {
         }
     }
 
-    @Test fun bridgeUnauthorizedAndUnavailableResponsesUseTaskApiErrors() {
+    @Test fun bridgeUnauthorizedResponseUsesTaskApiError() {
         val server = MockWebServer()
         server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"unauthorized"}"""))
         server.start()
