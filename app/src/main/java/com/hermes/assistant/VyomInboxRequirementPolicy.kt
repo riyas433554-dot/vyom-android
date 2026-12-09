@@ -12,7 +12,7 @@ internal object VyomInboxRequirementPolicy {
                     VyomInboxStore.Category.SECRET,
                     "GitHub repository access is needed",
                     "Vyom cannot inspect or create a draft pull request until a fine-grained GitHub token is configured. Add it only in Vyom's secure credential settings; never paste the value into chat or Inbox.",
-                    "Vyom → Profile → Secure credentials",
+                    "Vyom → Profile → Controlled Self-Modification → SAVE GITHUB TOKEN",
                     source,
                     "github-repository-token",
                     "GITHUB_TOKEN"
@@ -22,10 +22,10 @@ internal object VyomInboxRequirementPolicy {
                     VyomInboxStore.Category.SECRET,
                     "AI model credential is missing",
                     "The selected model provider has no saved credential. Add the provider key in Vyom's secure model settings; the Inbox stores only this request, never the key.",
-                    "Vyom → Profile → Model provider settings",
+                    "Vyom → Profile → NVIDIA API key (encrypted on device)",
                     source,
                     "selected-model-provider-key",
-                    "MODEL_PROVIDER_API_KEY"
+                    "NVIDIA_API_KEY"
                 )
             "github mcp authorization failed" in lower || "token access" in lower ->
                 draft(
@@ -71,7 +71,7 @@ internal object VyomInboxRequirementPolicy {
                     VyomInboxStore.Category.SECRET,
                     "Vyom model provider credential is missing",
                     "Add the selected provider credential in Vyom's encrypted Profile settings. The Inbox stores only the configuration name, never the value.",
-                    "Vyom → Profile → encrypted model credentials",
+                    if ("nvidia_api_key" in lower) "Vyom → Profile → NVIDIA API key (encrypted on device)" else "Vyom → Profile → Gemini provider field (not yet implemented)",
                     source,
                     "vyom-model-provider-key",
                     if ("nvidia_api_key" in lower) "NVIDIA_API_KEY" else "GEMINI_API_KEY"
