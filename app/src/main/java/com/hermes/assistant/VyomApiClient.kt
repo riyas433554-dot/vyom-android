@@ -14,7 +14,13 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-internal class VyomSecureStore(context: Context) {
+internal interface VyomSessionStore {
+    fun put(name: String, value: String)
+    fun get(name: String): String?
+    fun clear(name: String)
+}
+
+internal class VyomSecureStore(context: Context) : VyomSessionStore {
     private val prefs = context.getSharedPreferences("vyom_secure", Context.MODE_PRIVATE)
     private val alias = "vyom_session_key"
 
@@ -30,14 +36,14 @@ internal class VyomSecureStore(context: Context) {
         return generator.generateKey()
     }
 
-    fun put(name: String, value: String) {
+    override fun put(name: String, value: String) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
         prefs.edit().putString(name, Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)).apply()
     }
 
-    fun get(name: String): String? {
+    override fun get(name: String): String? {
         val packed = prefs.getString(name, null) ?: return null
         return try {
             val bytes = Base64.decode(packed, Base64.NO_WRAP)
@@ -51,12 +57,20 @@ internal class VyomSecureStore(context: Context) {
         }
     }
 
-    fun clear(name: String) { prefs.edit().remove(name).apply() }
+    override fun clear(name: String) { prefs.edit().remove(name).apply() }
 }
 
-internal class VyomApiClient(context: Context) {
-    private val store = VyomSecureStore(context.applicationContext)
-    private val baseUrl = BuildConfig.HERMES_BASE_URL
+internal class AutopolisTaskAlreadyDelegatedException(val delegatedTaskId: String) :
+    IllegalStateException("Autopolis task already delegated")
+
+internal class VyomApiClient internal constructor(
+    private val store: VyomSessionStore,
+    private val baseUrl: String
+) {
+    constructor(context: Context) : this(
+        VyomSecureStore(context.applicationContext),
+        BuildConfig.HERMES_BASE_URL
+    )
 
     class TaskApiException(val statusCode: Int) : Exception("Tasks API error ($statusCode)")
     class HttpStatusException(val statusCode: Int) : Exception("Hermes API error ($statusCode)")
@@ -100,6 +114,44 @@ internal class VyomApiClient(context: Context) {
     }
 
     class SessionExpiredException : Exception("Session expired. Pair Vyom again.")
+
+    fun listAutopolisTasks(): List<JSONObject> {
+        val response = request(AUTOPOLIS_TASKS_PATH, JSONObject(), taskToken(), "GET")
+        val tasks = response.optJSONArray("tasks")
+            ?: throw IllegalStateException("Invalid Autopolis backlog response")
+        return (0 until tasks.length()).mapNotNull { tasks.optJSONObject(it) }
+    }
+
+    @Synchronized
+    fun delegateAutopolisTask(sourceTask: JSONObject): JSONObject {
+        val sourceId = sourceTask.optString("id").trim()
+        val existing = delegatedAutopolisTaskId(sourceId)
+        if (existing != null) throw AutopolisTaskAlreadyDelegatedException(existing)
+        val delegation = VyomAutopolisTaskPolicy.delegationRequest(sourceTask)
+        val body = JSONObject()
+            .put("title", delegation.title)
+            .put("description", delegation.description)
+            .put("priority", delegation.priority)
+            .put("deliverable_type", delegation.deliverableType)
+        val response = request(AUTOPOLIS_TASKS_PATH, body, taskToken(), "POST")
+        val created = response.optJSONObject("task")
+            ?: throw IllegalStateException("Autopolis bridge returned no created task")
+        val createdId = created.optString("id").trim()
+        require(createdId.isNotBlank()) { "Autopolis bridge returned a task without an ID" }
+        val mappings = readDelegatedAutopolisTaskMappings()
+        mappings.put(sourceId, createdId)
+        store.put(DELEGATED_AUTOPOLIS_TASKS_KEY, mappings.toString())
+        return created
+    }
+
+    fun delegatedAutopolisTaskId(sourceTaskId: String): String? {
+        if (!VyomAutopolisTaskPolicy.isValidSourceId(sourceTaskId)) return null
+        return readDelegatedAutopolisTaskMappings().optString(sourceTaskId).takeIf { it.isNotBlank() }
+    }
+
+    private fun readDelegatedAutopolisTaskMappings(): JSONObject =
+        runCatching { JSONObject(store.get(DELEGATED_AUTOPOLIS_TASKS_KEY).orEmpty()) }
+            .getOrElse { JSONObject() }
 
     fun createTask(prompt: String): JSONObject {
         val body = JSONObject().put("prompt", prompt).put("clientRequestId", UUID.randomUUID().toString())
@@ -155,7 +207,8 @@ internal class VyomApiClient(context: Context) {
         try {
             if (method != "GET") connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
-            if (path.startsWith("/api/v1/tasks") && (code == HttpURLConnection.HTTP_UNAUTHORIZED || code == HttpURLConnection.HTTP_UNAVAILABLE)) {
+            if ((path.startsWith("/api/v1/tasks") || path == AUTOPOLIS_TASKS_PATH) &&
+                (code == HttpURLConnection.HTTP_UNAUTHORIZED || code == HttpURLConnection.HTTP_UNAVAILABLE)) {
                 throw TaskApiException(code)
             }
             if (code == HttpURLConnection.HTTP_UNAUTHORIZED) throw UnauthorizedSessionException()
@@ -173,6 +226,8 @@ internal class VyomApiClient(context: Context) {
 
     companion object {
         private const val TASK_IDS_KEY = "vyom_task_ids"
+        private const val AUTOPOLIS_TASKS_PATH = "/api/v1/autopolis/tasks"
+        private const val DELEGATED_AUTOPOLIS_TASKS_KEY = "vyom_autopolis_delegated_tasks"
         private val TASK_ID_RE = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
     }
 }

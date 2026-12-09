@@ -49,7 +49,7 @@ jobs:
           set -euo pipefail
           VERSION_CODE="$GITHUB_RUN_NUMBER"
           [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]] && (( VERSION_CODE <= 2100000000 )) || { echo "GITHUB_RUN_NUMBER is outside Android versionCode range"; exit 1; }
-          echo "ANDROID_VERSION_NAME=0.3.1-ci.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          echo "ANDROID_VERSION_NAME=0.4.0-ci.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
           echo "ANDROID_VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
       - name: Build and test debug APK
         run: gradle testDebugUnitTest assembleDebug --no-daemon
@@ -58,7 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p output
-          APK="vyom-0.3.1-${GITHUB_SHA::7}-debug.apk"
+          APK="vyom-0.4.0-${GITHUB_SHA::7}-debug.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "output/$APK"
           (cd output && sha256sum "$APK") > "output/$APK.sha256"
           printf 'versionName=%s\nversionCode=%s\ncommit=%s\n' "$ANDROID_VERSION_NAME" "$ANDROID_VERSION_CODE" "$GITHUB_SHA" > output/build-info.txt

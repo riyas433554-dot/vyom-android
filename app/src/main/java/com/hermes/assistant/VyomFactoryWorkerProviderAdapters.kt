@@ -135,7 +135,7 @@ internal class NvidiaNemotronWorkerModelProvider(
 
     companion object {
         const val PROVIDER_ID = "nvidia-nemotron"
-        const val DEFAULT_MODEL_ID = "nvidia/nemotron-3-super-120b-a12b"
+        const val DEFAULT_MODEL_ID = "nvidia/nemotron-3.5-super-vl-120b-a12b"
         private const val ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions"
         private const val REQUEST_TIMEOUT_MILLIS = 60_000L
     }
