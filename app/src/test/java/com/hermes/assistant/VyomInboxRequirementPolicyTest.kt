@@ -5,6 +5,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.json.JSONArray
+import org.json.JSONObject
 
 class VyomInboxRequirementPolicyTest {
     @Test fun missingGithubTokenBecomesSecureInboxRequestWithoutSecretValue() {
@@ -111,6 +113,30 @@ class VyomInboxRequirementPolicyTest {
         assertEquals(VyomInboxStore.Category.CONFIGURATION, request!!.category)
         assertNull(request.configKey)
         assertTrue(request.destination.contains("Hermes server"))
+    }
+
+    @Test fun backgroundMissionSyncSurfacesServerBlockersAndUnsupportedDeliverables() {
+        val mission = JSONObject()
+            .put("last_error", "autopolis_vyom_github_token_missing")
+            .put("unsupported_tasks", JSONArray().put(
+                JSONObject()
+                    .put("id", 42)
+                    .put("title", "Render launch video")
+                    .put("deliverable_type", "video")
+            ))
+
+        val drafts = VyomAutopolisInboxSyncPolicy.draftsFromMission(mission)
+
+        assertEquals(2, drafts.size)
+        assertEquals("AUTOPOLIS_VYOM_GITHUB_TOKEN", drafts[0].configKey)
+        assertEquals(VyomInboxStore.Category.CONFIGURATION, drafts[1].category)
+        assertTrue(drafts[1].details.contains("Task #42"))
+        assertTrue(drafts[1].details.contains("video"))
+    }
+
+    @Test fun backgroundMissionSyncDoesNotCreateAnInboxItemForUnknownTransientErrors() {
+        val mission = JSONObject().put("last_error", "temporary_network_timeout")
+        assertTrue(VyomAutopolisInboxSyncPolicy.draftsFromMission(mission).isEmpty())
     }
 
     @Test fun incompleteAndOversizedSourceFilesCreateActionableInboxRequests() {
