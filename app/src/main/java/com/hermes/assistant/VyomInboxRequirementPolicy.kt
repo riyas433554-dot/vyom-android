@@ -157,7 +157,7 @@ internal object VyomInboxRequirementPolicy {
                     VyomInboxStore.Category.SECRET,
                     "Hermes and Autopolis bridge credentials do not match",
                     "Set the same AUTOPOLIS_VYOM_BRIDGE_TOKEN value in the Hermes and Autopolis server environments. Keep it server-side; never add it to the Android app.",
-                    "Hermes + Autopolis servers → private environment variables",
+                    destination.orEmpty().ifBlank { "Hermes + Autopolis servers → private environment variables" },
                     source,
                     "autopolis-vyom-bridge-token",
                     "AUTOPOLIS_VYOM_BRIDGE_TOKEN"
@@ -210,7 +210,8 @@ internal object VyomInboxRequirementPolicy {
         source: String,
         key: String?,
         title: String?,
-        instructions: String?
+        instructions: String?,
+        destination: String? = null
     ): VyomInboxStore.Draft? {
         val requirementKey = key.orEmpty().trim().uppercase()
         val safeTitle = title.orEmpty().trim().take(120).ifBlank { "Autopolis mission configuration is required" }
@@ -220,19 +221,28 @@ internal object VyomInboxRequirementPolicy {
                 VyomInboxStore.Category.SECRET,
                 "Hermes GitHub repository token is required",
                 "$safeTitle. $safeInstructions Grant Contents read/write, Pull requests read/write, Actions read and Metadata read only for mapped repositories. Add the fine-grained token only to the Hermes server environment; never paste it into chat, Inbox or the Android app.",
-                "Hermes Render → private environment variable GITHUB_TOKEN",
+                destination.orEmpty().ifBlank { "Hermes Render → private environment variable GITHUB_TOKEN" },
                 source,
                 "hermes-github-repository-token",
                 "GITHUB_TOKEN"
             )
             "AUTOPOLIS_VYOM_REPOSITORY_MAP" -> draft(
                 VyomInboxStore.Category.CONFIGURATION,
-                "Hermes repository mapping is missing",
-                "$safeTitle. $safeInstructions Copy the approved teams/companies map from Autopolis into the Hermes server environment. The mapping must match Autopolis exactly; do not use one shared repository for unrelated teams.",
-                "Hermes Render → private environment variable AUTOPOLIS_VYOM_REPOSITORY_MAP",
+                "Autopolis repository mapping is missing",
+                "$safeTitle. $safeInstructions Add the explicit company/team repository map on Autopolis and mirror the exact same map in Hermes. Never route unrelated companies through a shared repository.",
+                destination.orEmpty().ifBlank { "Autopolis server + Hermes Render → AUTOPOLIS_VYOM_REPOSITORY_MAP" },
                 source,
                 "hermes-autopolis-repository-map",
                 "AUTOPOLIS_VYOM_REPOSITORY_MAP"
+            )
+            "AUTOPOLIS_VYOM_GITHUB_TOKEN" -> draft(
+                VyomInboxStore.Category.SECRET,
+                "Autopolis server GitHub token is required",
+                "$safeTitle. $safeInstructions Add the repository-scoped token to the Autopolis server only; never add it to Hermes, Android or chat.",
+                destination.orEmpty().ifBlank { "Autopolis server → private environment variable AUTOPOLIS_VYOM_GITHUB_TOKEN" },
+                source,
+                "autopolis-vyom-github-token",
+                "AUTOPOLIS_VYOM_GITHUB_TOKEN"
             )
             "AUTOPOLIS_VYOM_BRIDGE_URL+AUTOPOLIS_VYOM_BRIDGE_TOKEN",
             "AUTOPOLIS_VYOM_BRIDGE_TOKEN" -> draft(
@@ -248,7 +258,7 @@ internal object VyomInboxRequirementPolicy {
                 VyomInboxStore.Category.CONFIGURATION,
                 "Autopolis task lifecycle migration is required",
                 "$safeTitle. $safeInstructions Apply and verify the reviewed lifecycle migration on the Autopolis database before enabling task claims. No secret is needed.",
-                "Autopolis Supabase → reviewed Vyom lifecycle migration",
+                destination.orEmpty().ifBlank { "Autopolis Supabase → reviewed Vyom lifecycle migration" },
                 source,
                 "autopolis-vyom-lifecycle-migration"
             )
