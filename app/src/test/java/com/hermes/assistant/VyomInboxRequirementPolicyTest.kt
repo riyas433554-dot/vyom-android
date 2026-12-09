@@ -188,6 +188,31 @@ class VyomInboxRequirementPolicyTest {
         assertTrue(ci.details.contains("CI"))
     }
 
+    @Test fun missingAutopolisRepositoryBindingCreatesServerConfigurationRequest() {
+        val request = VyomInboxRequirementPolicy.unsupportedAutopolisTask(
+            "230",
+            "Connect upstream repository",
+            "code",
+            "repository_binding_missing",
+            "8",
+            ""
+        )
+
+        assertEquals("AUTOPOLIS_VYOM_REPOSITORY_MAP", request.configKey)
+        assertTrue(request.title.contains("repository mapping"))
+        assertTrue(request.details.contains("owner/repository"))
+        assertTrue(request.destination.contains("Autopolis server"))
+    }
+
+    @Test fun invalidAutopolisRepositoryMapCreatesActionableInboxRequest() {
+        val request = VyomInboxRequirementPolicy.fromFailure(
+            "Autopolis mission",
+            "autopolis_vyom_repository_map_invalid"
+        )
+        assertNotNull(request)
+        assertEquals("AUTOPOLIS_VYOM_REPOSITORY_MAP", request!!.configKey)
+    }
+
     @Test fun unsupportedAutopolisDeliverableCreatesOneAdapterRequest() {
         val request = VyomInboxRequirementPolicy.unsupportedAutopolisTask(
             "42",
