@@ -518,6 +518,19 @@ class MainActivity : Activity() {
             setTextColor(VyomDesignSpec.TEXT_SECONDARY)
             setPadding(0, 0, 0, dp(12))
         }, LinearLayout.LayoutParams(-1, -2))
+        val inboxStore = VyomInboxStore.from(applicationContext)
+        settingsContent.addView(Button(this).apply {
+            text = "VYOM INBOX · ${inboxStore.open().size} OPEN"
+            setOnClickListener { VyomInboxDialog(this@MainActivity).show() }
+        }, LinearLayout.LayoutParams(-1, dp(44)))
+        settingsContent.addView(Button(this).apply {
+            text = "AUTOPOLIS MISSION · CHECK SETUP"
+            setOnClickListener {
+                val result = inboxStore.add(VyomInboxRequirementPolicy.missingAutopolisLifecycleApi())
+                if (result.created) VyomInboxNotifier.notifyNew(applicationContext, result.request)
+                VyomInboxDialog(this@MainActivity).show()
+            }
+        }, LinearLayout.LayoutParams(-1, dp(44)))
         settingsContent.addView(TextView(this).apply {
             text = "ORB APPEARANCE"
             textSize = 11f
@@ -1498,6 +1511,9 @@ class MainActivity : Activity() {
         restoreChatMessages()
         applyThemeAccent()
         showHome()
+        if (intent?.getBooleanExtra(VyomInboxNotifier.EXTRA_OPEN_INBOX, false) == true) {
+            mainHandler.post { if (!isFinishing && !isDestroyed) VyomInboxDialog(this).show() }
+        }
         if (api.hasPairingCode()) {
             status.text = "VYOM  •  RECONNECTING"
             io.execute {
@@ -1523,6 +1539,14 @@ class MainActivity : Activity() {
             }
         } else {
             taskNotice.text = "Pair Vyom to use Tasks. Chat remains available after pairing."
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(VyomInboxNotifier.EXTRA_OPEN_INBOX, false)) {
+            mainHandler.post { if (!isFinishing && !isDestroyed) VyomInboxDialog(this).show() }
         }
     }
 
@@ -3980,6 +4004,13 @@ class MainActivity : Activity() {
                     renderChatMessages()
                 }
             } catch (error: Exception) {
+                runCatching {
+                    val draft = VyomInboxRequirementPolicy.fromFailure("Vyom coding agent", error.message)
+                    if (draft != null) {
+                        val added = VyomInboxStore.from(applicationContext).add(draft)
+                        if (added.created) VyomInboxNotifier.notifyNew(applicationContext, added.request)
+                    }
+                }
                 runOnUiThread {
                     item.state = "error"
                     item.reply = error.message?.takeIf { it.isNotBlank() }
