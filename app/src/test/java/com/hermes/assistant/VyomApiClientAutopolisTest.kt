@@ -45,6 +45,18 @@ class VyomApiClientAutopolisTest {
         }
     }
 
+    @Test fun malformedBacklogPayloadIsNotReportedAsAnEmptyQueue() {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"unexpected":[]}"""))
+        server.start()
+        try {
+            val client = VyomApiClient(MemorySessionStore(), server.url("/").toString().trimEnd('/'))
+            assertThrows(IllegalStateException::class.java) { client.listAutopolisTasks() }
+        } finally {
+            server.shutdown()
+        }
+    }
+
     @Test fun delegationCreatesOneVyomConstructionTaskAndPersistsSourceMapping() {
         val server = MockWebServer()
         server.enqueue(MockResponse().setResponseCode(201).setBody(
