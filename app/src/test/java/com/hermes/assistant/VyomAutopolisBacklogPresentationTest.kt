@@ -3,6 +3,7 @@ package com.hermes.assistant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.json.JSONObject
 
 class VyomAutopolisBacklogPresentationTest {
     @Test fun metadataShowsOriginalSourceTaskAndRoutingContext() {
@@ -18,6 +19,30 @@ class VyomAutopolisBacklogPresentationTest {
         assertTrue(value.contains("company-7"))
         assertTrue(value.contains("Platform team"))
         assertTrue(value.contains("team-4"))
+    }
+
+    @Test fun metadataShowsPersistedProgressFromPreviousAttempt() {
+        val task = sampleTask().copy(progress = 20, lastProgress = 80, vyomAttempts = 2)
+
+        val value = VyomAutopolisBacklogPresentation.metadata(task)
+
+        assertTrue(value.contains("PROGRESS 20%"))
+        assertTrue(value.contains("LAST ATTEMPT 80%"))
+        assertTrue(value.contains("VYOM ATTEMPTS 2/5"))
+    }
+
+    @Test fun backlogSummaryWarnsWhenTheFullTaskScanReachedItsLimit() {
+        val mission = JSONObject()
+            .put("backlog_count", 5000)
+            .put("backlog_total", 6200)
+            .put("backlog_pages", 10)
+            .put("backlog_truncated", true)
+
+        val value = VyomAutopolisBacklogPresentation.backlogSummary(mission, 50)
+
+        assertTrue(value.contains("5000/6200"))
+        assertTrue(value.contains("10 PAGE(S)"))
+        assertTrue(value.contains("SCAN LIMIT REACHED"))
     }
 
     @Test fun descriptionIsBoundedAndNeverReturnsBlank() {
