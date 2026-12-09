@@ -20,6 +20,18 @@ internal object VyomAutopolisInboxSyncPolicy {
         mission.optString("last_error").takeIf { it.isNotBlank() }?.let { errorKey ->
             VyomInboxRequirementPolicy.fromFailure("Autopolis mission", errorKey)?.let(drafts::add)
         }
+        val requirements = mission.optJSONArray("configuration_requirements")
+        if (requirements != null) {
+            for (index in 0 until minOf(requirements.length(), 20)) {
+                val item = requirements.optJSONObject(index) ?: continue
+                VyomInboxRequirementPolicy.fromConfigurationRequirement(
+                    "Hermes Autopolis mission",
+                    item.optString("key").takeIf { it.isNotBlank() },
+                    item.optString("title").takeIf { it.isNotBlank() },
+                    item.optString("instructions").takeIf { it.isNotBlank() }
+                )?.let(drafts::add)
+            }
+        }
         val unsupported = mission.optJSONArray("unsupported_tasks")
         if (unsupported != null) {
             for (index in 0 until minOf(unsupported.length(), 20)) {
