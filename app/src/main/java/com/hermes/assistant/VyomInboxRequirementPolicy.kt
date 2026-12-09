@@ -206,6 +206,56 @@ internal object VyomInboxRequirementPolicy {
         }
     }
 
+    fun fromConfigurationRequirement(
+        source: String,
+        key: String?,
+        title: String?,
+        instructions: String?
+    ): VyomInboxStore.Draft? {
+        val requirementKey = key.orEmpty().trim().uppercase()
+        val safeTitle = title.orEmpty().trim().take(120).ifBlank { "Autopolis mission configuration is required" }
+        val safeInstructions = instructions.orEmpty().trim().take(1_000)
+        return when (requirementKey) {
+            "GITHUB_TOKEN" -> draft(
+                VyomInboxStore.Category.SECRET,
+                "Hermes GitHub repository token is required",
+                "$safeTitle. $safeInstructions Add the fine-grained token only to the Hermes server environment; never paste it into chat, Inbox or the Android app.",
+                "Hermes Render → private environment variable GITHUB_TOKEN",
+                source,
+                "hermes-github-repository-token",
+                "GITHUB_TOKEN"
+            )
+            "AUTOPOLIS_VYOM_REPOSITORY_MAP" -> draft(
+                VyomInboxStore.Category.CONFIGURATION,
+                "Hermes repository mapping is missing",
+                "$safeTitle. $safeInstructions Copy the approved teams/companies map from Autopolis into the Hermes server environment. The mapping must match Autopolis exactly; do not use one shared repository for unrelated teams.",
+                "Hermes Render → private environment variable AUTOPOLIS_VYOM_REPOSITORY_MAP",
+                source,
+                "hermes-autopolis-repository-map",
+                "AUTOPOLIS_VYOM_REPOSITORY_MAP"
+            )
+            "AUTOPOLIS_VYOM_BRIDGE_URL+AUTOPOLIS_VYOM_BRIDGE_TOKEN",
+            "AUTOPOLIS_VYOM_BRIDGE_TOKEN" -> draft(
+                VyomInboxStore.Category.SECRET,
+                "Hermes ↔ Autopolis bridge configuration is required",
+                "$safeTitle. $safeInstructions Configure the HTTPS bridge URL and the same service-to-service bearer token on Hermes and Autopolis servers. Keep the token server-side; never add it to Vyom Android.",
+                "Hermes + Autopolis servers → private environment variables",
+                source,
+                "autopolis-vyom-bridge-server-configuration",
+                "AUTOPOLIS_VYOM_BRIDGE_TOKEN"
+            )
+            "AUTOPOLIS_VYOM_LIFECYCLE_MIGRATION" -> draft(
+                VyomInboxStore.Category.CONFIGURATION,
+                "Autopolis task lifecycle migration is required",
+                "$safeTitle. $safeInstructions Apply and verify the reviewed lifecycle migration on the Autopolis database before enabling task claims. No secret is needed.",
+                "Autopolis Supabase → reviewed Vyom lifecycle migration",
+                source,
+                "autopolis-vyom-lifecycle-migration"
+            )
+            else -> fromFailure(source, "$requirementKey is required. $safeTitle. $safeInstructions")
+        }
+    }
+
     fun unsupportedAutopolisTask(
         taskId: String,
         title: String,
