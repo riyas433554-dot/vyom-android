@@ -15,7 +15,7 @@ internal object VyomAutopolisTaskPolicy {
     private val priorities = setOf("low", "medium", "high", "critical")
 
     fun isValidSourceId(value: String): Boolean =
-        value.length in 8..80 && Regex("^[A-Za-z0-9][A-Za-z0-9._-]{7,79}$").matches(value)
+        value.length in 1..80 && Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$").matches(value)
 
     fun isDelegatable(task: JSONObject): Boolean {
         val status = task.optString("status").trim().lowercase()
@@ -30,8 +30,8 @@ internal object VyomAutopolisTaskPolicy {
         require(isDelegatable(task)) {
             "Only unfinished code, app, website, automation or game tasks can be delegated to Vyom Construction"
         }
-        val sourceId = task.getString("id").trim()
-        val sourceTitle = task.getString("title").trim()
+        val sourceId = task.optString("id").trim()
+        val sourceTitle = task.optString("title").trim()
         val company = task.optString("company_name").trim().ifBlank { "Unknown company" }
         val team = task.optString("team_name").trim().ifBlank { "Unknown team" }
         val status = task.optString("status").trim().ifBlank { "unknown" }
