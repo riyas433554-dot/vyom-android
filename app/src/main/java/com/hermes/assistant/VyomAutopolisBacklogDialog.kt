@@ -56,6 +56,44 @@ internal class VyomAutopolisBacklogDialog(private val activity: Activity) {
                 setPadding(0, 8, 0, 16)
             })
         }
+
+        mission?.optJSONObject("audit")?.let { audit ->
+            val expected = audit.optJSONObject("expected")
+            val actual = audit.optJSONObject("actual")
+            val companies = actual?.optJSONObject("companies")
+            val roles = actual?.optJSONObject("role_templates")
+            val fleet = actual?.optJSONObject("fleet_memberships")
+            val academy = actual?.optJSONObject("academy")
+            val staffing = actual?.optJSONObject("staffing")
+            content.addView(TextView(activity).apply {
+                text = "MASTER-SCOPE AUDIT\\n" +
+                    "BUILDINGS: ${actual?.optJSONObject("buildings")?.optInt("total", 0) ?: 0}/${expected?.optInt("buildings", 51) ?: 51}  ·  " +
+                    "ACTIVE COMPANIES: ${companies?.optInt("active_scope", 0) ?: 0}/${expected?.optInt("active_companies", 37) ?: 37}  ·  " +
+                    "AGENTS: ${actual?.optJSONObject("agents")?.optInt("total", 0) ?: 0}/${expected?.optInt("agents", 2054) ?: 2054}\\n" +
+                    "ROLE TEMPLATES: ${roles?.optInt("total", 0) ?: 0}  ·  MISSING SOURCE KEYS: ${roles?.optInt("missing_source_agent_key", 0) ?: 0}  ·  " +
+                    "MISSING FLEET ROLES: ${fleet?.optInt("missing_role_template", 0) ?: 0}\\n" +
+                    "ACADEMY CYCLES: ${academy?.optInt("cycles", 0) ?: 0}/${expected?.optInt("academy_cycles", 2000) ?: 2000}  ·  " +
+                    "COMPLETED: ${academy?.optInt("completed", 0) ?: 0}  ·  " +
+                    "COMPANY SEATS: ${staffing?.optInt("active_company_memberships", 0) ?: 0}/${expected?.optInt("company_seats", 1480) ?: 1480}"
+                textSize = 12f
+                setTextColor(Color.CYAN)
+                setPadding(0, 4, 0, 12)
+            })
+            val findings = audit.optJSONArray("findings")
+            if (findings != null) {
+                for (index in 0 until minOf(findings.length(), 12)) {
+                    val finding = findings.optJSONObject(index) ?: continue
+                    content.addView(TextView(activity).apply {
+                        val severity = finding.optString("severity", "info").uppercase()
+                        val gap = finding.optInt("gap", 0)
+                        text = "$severity  ·  ${finding.optString("title", finding.optString("key"))}  ·  GAP $gap\\n${finding.optString("summary")}"
+                        textSize = 11f
+                        setTextColor(Color.LTGRAY)
+                        setPadding(0, 4, 0, 10)
+                    })
+                }
+            }
+        }
         tasks.forEach { task ->
             val card = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
