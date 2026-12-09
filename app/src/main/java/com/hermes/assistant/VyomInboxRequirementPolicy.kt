@@ -124,7 +124,7 @@ internal object VyomInboxRequirementPolicy {
         draft(
             VyomInboxStore.Category.CONFIGURATION,
             "Autopolis needs a secure Vyom execution bridge",
-            "The existing GET /api/v1/autopolis/tasks reads backlog, but its POST path creates a separate Vyom Construction task and must not be used. Proposed routes (not live): POST /api/v1/autopolis/vyom/tasks/:id/claim, /heartbeat, /artifacts, /verify, /complete and /release. The task contract must include acceptance criteria, dependencies, approved repository/path binding and base revision. Keep AUTOPOLIS_VYOM_BRIDGE_URL/TOKEN on Hermes/Autopolis servers and lifecycle authorization server-side. See docs/AUTOPOLIS_VYOM_DIRECT_EXECUTION_API.md. Until implemented, Vyom must not claim a task is complete.",
+            "The existing GET /api/v1/autopolis/tasks reads backlog, but its POST path creates a separate Vyom Construction task and must not be used. Proposed routes (not live): POST /api/v1/autopolis/vyom/tasks/:id/claim, /heartbeat, /artifacts, /verify, /complete and /release. The task contract must include acceptance criteria, dependencies, approved repository/path binding and base revision. Keep AUTOPOLIS_VYOM_BRIDGE_URL/TOKEN on Hermes/Autopolis servers and lifecycle authorization server-side. See docs/AUTOPOLIS_VYOM_DIRECT_EXECUTION_API.md. The bridge must support independent verification and source-task completion. Until implemented, Vyom must not claim a task is complete.",
             "Autopolis backend → api/vyom-bridge.js and its server-side policy",
             source,
             "autopolis-secure-task-lifecycle-api"
