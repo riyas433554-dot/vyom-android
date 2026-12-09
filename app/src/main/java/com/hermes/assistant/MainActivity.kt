@@ -1417,15 +1417,58 @@ class MainActivity : Activity() {
         io.execute {
             try {
                 val tasks = api.listAutopolisTasks()
-                val baseRequest = VyomInboxRequirementPolicy.missingAutopolisLifecycleApi()
-                val draft = baseRequest.copy(
-                    details = "Read-only backlog sync succeeded: ${tasks.size} unfinished task(s) returned (current bridge page limit: 50). However, the bridge still lacks secure source-task claim/lease, artifact upload, independent verification and source-task completion. " + baseRequest.details
-                )
-                val result = VyomInboxStore.from(applicationContext).add(draft)
-                if (result.created) VyomInboxNotifier.notifyNew(applicationContext, result.request)
+                val inbox = VyomInboxStore.from(applicationContext)
+                fun addInboxDraft(draft: VyomInboxStore.Draft?) {
+                    if (draft == null) return
+                    val added = inbox.add(draft)
+                    if (added.created) VyomInboxNotifier.notifyNew(applicationContext, added.request)
+                }
+
+                var mission: org.json.JSONObject? = null
+                try {
+                    mission = api.getAutopolisMissionStatus().optJSONObject("mission")
+                    if (mission == null) {
+                        addInboxDraft(VyomInboxStore.Draft(
+                            category = VyomInboxStore.Category.CONFIGURATION,
+                            title = "Hermes mission status endpoint is not available",
+                            details = "Update Hermes with the Vyom Autopolis mission runner API. Backlog is readable, but Android cannot yet confirm autonomous execution status.",
+                            destination = "Hermes server → /api/v1/autopolis/mission",
+                            source = "Autopolis mission",
+                            dedupeKey = "autopolis-mission-status-endpoint"
+                        ))
+                    }
+                } catch (missionError: Exception) {
+                    if (missionError is VyomApiClient.SessionExpiredException) throw missionError
+                    val draft = VyomInboxRequirementPolicy.fromFailure("Autopolis mission", missionError.message)
+                        ?: VyomInboxStore.Draft(
+                            category = VyomInboxStore.Category.CONFIGURATION,
+                            title = "Hermes mission status is unavailable",
+                            details = "Autopolis backlog is readable, but the mission runner status endpoint could not be reached. Update Hermes and check its Autopolis mission configuration.",
+                            destination = "Hermes server → /api/v1/autopolis/mission",
+                            source = "Autopolis mission",
+                            dedupeKey = "autopolis-mission-status-unavailable"
+                        )
+                    addInboxDraft(draft)
+                }
+
+                mission?.optString("last_error")?.takeIf { it.isNotBlank() }?.let { errorKey ->
+                    addInboxDraft(VyomInboxRequirementPolicy.fromFailure("Autopolis mission", errorKey))
+                }
+                val unsupported = mission?.optJSONArray("unsupported_tasks")
+                if (unsupported != null) {
+                    for (index in 0 until minOf(unsupported.length(), 20)) {
+                        val item = unsupported.optJSONObject(index) ?: continue
+                        addInboxDraft(VyomInboxRequirementPolicy.unsupportedAutopolisTask(
+                            item.optString("id"),
+                            item.optString("title"),
+                            item.optString("deliverable_type", "unknown")
+                        ))
+                    }
+                }
                 runOnUiThread {
-                    status.text = "VYOM  •  AUTOPOLIS ${tasks.size} TASKS · READ ONLY"
-                    VyomAutopolisBacklogDialog(this@MainActivity).show(tasks)
+                    val missionStatus = mission?.optString("status")?.uppercase() ?: "UNKNOWN"
+                    status.text = "VYOM  •  AUTOPOLIS ${tasks.size} TASKS · ${missionStatus}"
+                    VyomAutopolisBacklogDialog(this@MainActivity).show(tasks, mission)
                 }
             } catch (error: Exception) {
                 if (error is VyomApiClient.SessionExpiredException) {
