@@ -39,7 +39,7 @@ class VyomApiClientAutopolisTest {
             assertEquals("/api/v1/autopolis/tasks", request.path)
             assertEquals("GET", request.method)
             assertEquals("Bearer session-token", request.getHeader("Authorization"))
-            assertEquals(1, tasks.length())
+            assertEquals(1, tasks.size)
         } finally {
             server.shutdown()
         }
