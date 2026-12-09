@@ -2679,7 +2679,7 @@ class MainActivity : Activity() {
             val connection = (URL("https://integrate.api.nvidia.com/v1/chat/completions").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15000
-                readTimeout = 35000
+                readTimeout = 90000
                 doOutput = true
                 setRequestProperty("Authorization", "Bearer $key")
                 setRequestProperty("Content-Type", "application/json")
