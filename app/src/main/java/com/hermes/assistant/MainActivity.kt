@@ -208,6 +208,11 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {
+            VyomAutopolisInboxSync.ensureScheduled(applicationContext)
+        } catch (error: Exception) {
+            android.util.Log.e("VyomAutopolisInbox", "Background mission notifications could not be scheduled", error)
+        }
+        try {
             VyomFactoryQueueRefreshScheduler.ensureScheduled(applicationContext)
             VyomFactoryWorkerDispatchScheduler.ensurePeriodicScheduled(applicationContext)
             VyomFactoryWorkerDispatchScheduler.enqueue(applicationContext)
@@ -3651,6 +3656,7 @@ class MainActivity : Activity() {
         io.execute {
             try {
                 api.pair(code)
+                VyomAutopolisInboxSync.syncNow(applicationContext)
                 reconcileFactoryInbox()
                 runOnUiThread {
                     status.text = "VYOM  •  READY"
