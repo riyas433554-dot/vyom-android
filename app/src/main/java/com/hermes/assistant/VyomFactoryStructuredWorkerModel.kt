@@ -498,9 +498,13 @@ internal object VyomFactoryWorkerModelRuntime {
         val prefs = context.applicationContext.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)
         val providerId = prefs.getString(SELECTED_PROVIDER, null)
             ?: return VyomFactoryDisabledWorkerModelAdapter(journal)
-        val modelId = prefs.getString(providerId + MODEL_ID_SUFFIX, null) ?: run {
+        val storedModelId = prefs.getString(providerId + MODEL_ID_SUFFIX, null)
+        val modelId = VyomFactoryWorkerModelSelectionPolicy.resolve(providerId, storedModelId) ?: run {
             VyomFactoryWorkerLiveCallAuthorizationStore(context).revoke()
             return VyomFactoryDisabledWorkerModelAdapter(journal)
+        }
+        if (modelId != storedModelId) {
+            prefs.edit().putString(providerId + MODEL_ID_SUFFIX, modelId).apply()
         }
         val provider: VyomFactoryWorkerModelProvider = when (providerId) {
             NvidiaNemotronWorkerModelProvider.PROVIDER_ID -> NvidiaNemotronWorkerModelProvider(modelId)
