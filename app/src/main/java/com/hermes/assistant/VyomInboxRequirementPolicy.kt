@@ -114,7 +114,7 @@ internal object VyomInboxRequirementPolicy {
                     "AUTOPOLIS_VYOM_GITHUB_TOKEN"
                 )
             "autopolis_vyom_repository_binding_missing" in lower ||
-                "autopolis_vyom_repository_map_invalid" in lower ->
+                "autopolis_vyom_repository_map" in lower ->
                 missingAutopolisRepositoryBinding(source)
             "autopolis_vyom_lifecycle_not_migrated" in lower ->
                 draft(
