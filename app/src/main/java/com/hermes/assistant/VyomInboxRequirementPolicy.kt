@@ -113,6 +113,9 @@ internal object VyomInboxRequirementPolicy {
                     "autopolis-vyom-github-token",
                     "AUTOPOLIS_VYOM_GITHUB_TOKEN"
                 )
+            "autopolis_vyom_repository_binding_missing" in lower ||
+                "autopolis_vyom_repository_map_invalid" in lower ->
+                missingAutopolisRepositoryBinding(source)
             "autopolis_vyom_lifecycle_not_migrated" in lower ->
                 draft(
                     VyomInboxStore.Category.CONFIGURATION,
@@ -203,7 +206,19 @@ internal object VyomInboxRequirementPolicy {
         }
     }
 
-    fun unsupportedAutopolisTask(taskId: String, title: String, deliverableType: String): VyomInboxStore.Draft {
+    fun unsupportedAutopolisTask(
+        taskId: String,
+        title: String,
+        deliverableType: String,
+        reason: String? = null,
+        companyId: String? = null,
+        teamId: String? = null
+    ): VyomInboxStore.Draft {
+        if (reason == "repository_binding_missing") {
+            return missingAutopolisRepositoryBinding(
+                "Autopolis task #${taskId.take(32)} (${title.take(120)}) needs an approved repository binding. Company: ${companyId.orEmpty()}, team: ${teamId.orEmpty()}."
+            )
+        }
         val safeType = deliverableType.trim().lowercase().take(40).ifBlank { "unknown" }
         val safeTitle = title.trim().take(120).ifBlank { "Untitled Autopolis task" }
         val safeId = taskId.trim().take(32)
@@ -216,6 +231,17 @@ internal object VyomInboxRequirementPolicy {
             "autopolis-unsupported-adapter-$safeType"
         )
     }
+
+    fun missingAutopolisRepositoryBinding(source: String = "Autopolis mission"): VyomInboxStore.Draft =
+        draft(
+            VyomInboxStore.Category.CONFIGURATION,
+            "Autopolis repository mapping is missing",
+            "Add AUTOPOLIS_VYOM_REPOSITORY_MAP to the Autopolis server as JSON with explicit teams and companies maps, for example: {\\"teams\\": {\\"<team-uuid>\\": \\"owner/repository\\"}, \\"companies\\": {\\"10\\": \\"owner/repository\\"}}. Map only repositories approved for each system; do not point unrelated companies to one shared repository. Keep AUTOPOLIS_VYOM_GITHUB_TOKEN separate and server-side.",
+            "Autopolis server → private environment variable AUTOPOLIS_VYOM_REPOSITORY_MAP",
+            source,
+            "autopolis-vyom-repository-map",
+            "AUTOPOLIS_VYOM_REPOSITORY_MAP"
+        )
 
     fun missingAutopolisLifecycleApi(source: String = "Autopolis mission"): VyomInboxStore.Draft =
         draft(
