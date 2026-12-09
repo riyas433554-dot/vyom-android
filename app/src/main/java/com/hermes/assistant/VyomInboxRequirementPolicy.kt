@@ -236,7 +236,7 @@ internal object VyomInboxRequirementPolicy {
         draft(
             VyomInboxStore.Category.CONFIGURATION,
             "Autopolis repository mapping is missing",
-            "Add AUTOPOLIS_VYOM_REPOSITORY_MAP to the Autopolis server as JSON with explicit teams and companies maps, for example: {\\"teams\\": {\\"<team-uuid>\\": \\"owner/repository\\"}, \\"companies\\": {\\"10\\": \\"owner/repository\\"}}. Map only repositories approved for each system; do not point unrelated companies to one shared repository. Keep AUTOPOLIS_VYOM_GITHUB_TOKEN separate and server-side.",
+            "Add AUTOPOLIS_VYOM_REPOSITORY_MAP to the Autopolis server as JSON with explicit teams and companies maps, for example: {\"teams\": {\"<team-uuid>\": \"owner/repository\"}, \"companies\": {\"10\": \"owner/repository\"}}. Map only repositories approved for each system; do not point unrelated companies to one shared repository. Keep AUTOPOLIS_VYOM_GITHUB_TOKEN separate and server-side.",
             "Autopolis server → private environment variable AUTOPOLIS_VYOM_REPOSITORY_MAP",
             source,
             "autopolis-vyom-repository-map",
