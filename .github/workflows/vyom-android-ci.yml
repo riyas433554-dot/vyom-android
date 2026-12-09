@@ -9,6 +9,7 @@ on:
       - vyom-worker-*
       - fix/item7-progress-gates
       - feature/real-worker-model
+      - feature/vyom-inbox-*
       - feature/factory-item5-task-intelligence
       - fix/factory-five-issues
   pull_request:
