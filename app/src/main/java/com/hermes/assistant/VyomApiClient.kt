@@ -65,6 +65,7 @@ internal class VyomApiClient(context: Context) {
             "autopolis_bridge_unavailable" -> "Autopolis bridge is not configured or unavailable. Check AUTOPOLIS_VYOM_BRIDGE_URL and AUTOPOLIS_VYOM_BRIDGE_TOKEN on Hermes; keep the token server-side."
             "autopolis_bridge_timeout" -> "Autopolis bridge timed out while reading the backlog."
             "autopolis_bridge_invalid_response" -> "Autopolis bridge returned an invalid response."
+            "autopolis_vyom_repository_map_invalid" -> "AUTOPOLIS_VYOM_REPOSITORY_MAP is invalid on the Autopolis server. Check its teams and companies JSON maps."
             "autopolis_vyom_github_token_missing" -> "AUTOPOLIS_VYOM_GITHUB_TOKEN is missing on the Autopolis server. Configure it there, never in Android."
             "autopolis_vyom_lifecycle_not_migrated" -> "Autopolis source-task lifecycle migration is not installed yet."
             "vyom_pull_request_checks_pending" -> "Autopolis draft PR CI checks are still running; task completion is waiting."
