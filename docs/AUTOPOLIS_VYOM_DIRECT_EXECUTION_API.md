@@ -8,6 +8,7 @@ Status: **proposal only**. These endpoints do not currently exist in the inspect
 - Vyom itself owns planning, execution, tool use, recovery and evidence submission.
 - Vyom Factory is not the mission executor. Vyom Construction is not a workforce and must not receive synthetic agents.
 - The Android APK is an untrusted client. It must not hold an Autopolis service-to-service token or directly mutate arbitrary task rows.
+- Vyom mission discovery and claims exclude the Vyom Construction company/team. Vyom never creates or impersonates Construction agents.
 
 ## Task discovery contract
 
