@@ -1,6 +1,6 @@
 # Proposed Autopolis ↔ Vyom direct execution API
 
-Status: **proposal only**. These endpoints do not currently exist in the inspected Autopolis bridge. Do not treat the names below as live routes.
+Status: **proposal only**. These endpoints do not currently exist in the inspected Autopolis bridge. The Vyom Inbox points to this document so the owner can review the required server-side work. Do not treat the names below as live routes.
 
 ## Ownership
 
