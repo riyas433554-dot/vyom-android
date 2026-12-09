@@ -1424,8 +1424,8 @@ class MainActivity : Activity() {
                 val result = VyomInboxStore.from(applicationContext).add(draft)
                 if (result.created) VyomInboxNotifier.notifyNew(applicationContext, result.request)
                 runOnUiThread {
-                    status.text = "VYOM  •  AUTOPOLIS ${tasks.size} TASKS · EXECUTION BLOCKED"
-                    VyomInboxDialog(this@MainActivity).show()
+                    status.text = "VYOM  •  AUTOPOLIS ${tasks.size} TASKS · READ ONLY"
+                    VyomAutopolisBacklogDialog(this@MainActivity).show(tasks)
                 }
             } catch (error: Exception) {
                 if (error is VyomApiClient.SessionExpiredException) {
