@@ -43,7 +43,12 @@ internal class VyomAutopolisBacklogDialog(private val activity: Activity) {
             val completed = mission?.optInt("completed_count", 0) ?: 0
             val currentTask = mission?.optInt("current_task_id", 0) ?: 0
             val unsupported = mission?.optJSONArray("unsupported_tasks")?.length() ?: 0
-            text = "MISSION: ${missionStatus.uppercase()}  ·  COMPLETED: $completed  ·  ACTIVE TASK: ${if (currentTask > 0) "#$currentTask" else "NONE"}\nREAD-ONLY BACKLOG  ·  ${tasks.size} SOURCE TASK${if (tasks.size == 1) "" else "S"}  ·  UNSUPPORTED TYPES: $unsupported\nCode changes are delivered as draft PRs; Vyom does not merge or deploy them automatically. Check Inbox for missing server credentials or unsupported deliverable adapters."
+            val scopeCreated = mission?.optInt("scope_tasks_created", 0) ?: 0
+            val scopeExisting = mission?.optInt("scope_tasks_existing", 0) ?: 0
+            val scopeError = mission?.optString("scope_task_generation_error")?.takeIf { !it.isNullOrBlank() }
+            text = "MISSION: ${missionStatus.uppercase()}  ·  COMPLETED: $completed  ·  ACTIVE TASK: ${if (currentTask > 0) "#$currentTask" else "NONE"}\nSCOPE TASKS: $scopeCreated CREATED  ·  $scopeExisting ALREADY QUEUED\nREAD-ONLY BACKLOG  ·  ${tasks.size} SOURCE TASK${if (tasks.size == 1) "" else "S"}  ·  UNSUPPORTED TYPES: $unsupported" +
+                (scopeError?.let { "\\nTASK GENERATION BLOCKER: $it" } ?: "") +
+                "\\nCode changes are delivered as draft PRs; Vyom does not merge or deploy them automatically. Check Inbox for missing server credentials or unsupported deliverable adapters."
             textSize = 12f
             setTextColor(Color.CYAN)
             setPadding(0, 0, 0, 16)
@@ -71,7 +76,7 @@ internal class VyomAutopolisBacklogDialog(private val activity: Activity) {
                     "ACTIVE COMPANIES: ${companies?.optInt("active_scope", 0) ?: 0}/${expected?.optInt("active_companies", 37) ?: 37}  ·  " +
                     "AGENTS: ${actual?.optJSONObject("agents")?.optInt("total", 0) ?: 0}/${expected?.optInt("agents", 2054) ?: 2054}\\n" +
                     "ROLE TEMPLATES: ${roles?.optInt("total", 0) ?: 0}  ·  MISSING SOURCE KEYS: ${roles?.optInt("missing_source_agent_key", 0) ?: 0}  ·  " +
-                    "MISSING FLEET ROLES: ${fleet?.optInt("missing_role_template", 0) ?: 0}\\n" +
+                    "MISSING FLEET ROLES: ${fleet?.optInt("missing_role_template", 0) ?: 0}  ·  RESERVE: ${fleet?.optInt("reserve_candidates", 0) ?: 0}/${expected?.optInt("reserve_seats", 520) ?: 520}\\n" +
                     "ACADEMY CYCLES: ${academy?.optInt("cycles", 0) ?: 0}/${expected?.optInt("academy_cycles", 2000) ?: 2000}  ·  " +
                     "COMPLETED: ${academy?.optInt("completed", 0) ?: 0}  ·  " +
                     "COMPANY SEATS: ${staffing?.optInt("active_company_memberships", 0) ?: 0}/${expected?.optInt("company_seats", 1480) ?: 1480}"
