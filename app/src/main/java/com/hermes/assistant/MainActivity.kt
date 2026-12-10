@@ -2230,7 +2230,7 @@ class MainActivity : Activity() {
                 return
             }
             updateProgress("Observing screen • step " + (completedSteps + 1) + "/40")
-            service.captureVisibleOcr { rawOcrTargets, ocrError ->
+            service.captureVisibleOcr { rawOcrTargets, ocrError, ocrSensitiveDetected ->
                 if (generation != uiAgentGeneration) return@captureVisibleOcr
                 val visibleNodes = mutableListOf<UiAgentPolicy.VisibleNode>()
                 val labels = mutableListOf<String>()
@@ -2257,10 +2257,24 @@ class MainActivity : Activity() {
                     finish("Sensitive or credential-like screen detected. Vyom did not send screen content to the planner and took no action.")
                     return@captureVisibleOcr
                 }
-                if (!ocrError.isNullOrBlank()) updateProgress("OCR unavailable; using accessibility tree • " + ocrError.take(90))
+                if (!ocrError.isNullOrBlank()) {
+                    updateProgress("OCR unavailable; using accessibility tree • " + ocrError.take(90))
+                    if (visionEnabled && !isSystemUi && !hasEditableField) {
+                        updateProgress("Visual AI paused: local OCR unavailable; screenshot not shared.")
+                    }
+                }
+                if (ocrSensitiveDetected && visionEnabled && !isSystemUi && !hasEditableField) {
+                    updateProgress("Local OCR filtered sensitive text; screenshot not shared.")
+                }
                 if (hasEditableField && visionEnabled) updateProgress("Text input is open • screenshot/OCR sharing disabled; using accessibility controls.")
                 val allowedApps = uiAgentAllowedApps()
-                val canUseVision = visionEnabled && !isSystemUi && !hasEditableField
+                val canUseVision = UiAgentVisionPolicy.mayShareScreenshot(
+                    visionEnabled = visionEnabled,
+                    isSystemUi = isSystemUi,
+                    hasEditableField = hasEditableField,
+                    ocrAvailable = ocrError.isNullOrBlank(),
+                    sensitiveContent = sensitiveContent || ocrSensitiveDetected
+                )
                 val planWithFile: (File?, android.graphics.Rect?) -> Unit = { screenshotFile, screenshotBounds ->
                     io.execute {
                         val action = try {
