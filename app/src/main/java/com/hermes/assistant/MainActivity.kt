@@ -5846,8 +5846,9 @@ class MainActivity : Activity() {
                     val key = item.optString("key").take(100)
                     val instructions = item.optString("instructions").take(260)
                     panel.addView(TextView(this).apply {
-                        text = "• $title" + if (key.isNotBlank()) "\n$key" else "" +
-                            if (instructions.isNotBlank()) "\n$instructions" else ""
+                        text = "• $title" +
+                            (if (key.isNotBlank()) "\n$key" else "") +
+                            (if (instructions.isNotBlank()) "\n$instructions" else "")
                         textSize = 11f
                         setTextColor(Color.LTGRAY)
                         setPadding(dp(3), dp(3), 0, dp(5))
