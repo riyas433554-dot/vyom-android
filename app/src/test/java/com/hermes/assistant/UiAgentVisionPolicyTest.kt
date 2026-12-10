@@ -6,6 +6,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UiAgentVisionPolicyTest {
+    @Test fun screenshotSharingRequiresSuccessfulLocalOcr() {
+        assertTrue(UiAgentVisionPolicy.mayShareScreenshot(
+            visionEnabled = true, isSystemUi = false, hasEditableField = false,
+            ocrAvailable = true, sensitiveContent = false
+        ))
+        assertFalse(UiAgentVisionPolicy.mayShareScreenshot(
+            visionEnabled = true, isSystemUi = false, hasEditableField = false,
+            ocrAvailable = false, sensitiveContent = false
+        ))
+    }
+
+    @Test fun screenshotSharingBlocksSystemUiEditableAndSensitiveScreens() {
+        assertFalse(UiAgentVisionPolicy.mayShareScreenshot(true, true, false, true, false))
+        assertFalse(UiAgentVisionPolicy.mayShareScreenshot(true, false, true, true, false))
+        assertFalse(UiAgentVisionPolicy.mayShareScreenshot(true, false, false, true, true))
+        assertFalse(UiAgentVisionPolicy.mayShareScreenshot(false, false, false, true, false))
+    }
     @Test fun visualAiUsesNemotron35SuperVisionModel() {
         assertEquals("nvidia/nemotron-3.5-super-vl-120b-a12b", UiAgentVisionPolicy.MODEL)
     }
