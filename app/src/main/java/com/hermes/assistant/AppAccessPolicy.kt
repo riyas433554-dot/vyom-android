@@ -32,7 +32,7 @@ internal object AppAccessPolicy {
         return isBlockedIdentifier(packageName, label)
     }
 
-    /** First-run browser access is opt-in by default; no other third-party app is allowlisted. */
+    /** First-run access allowlists Chrome only; the owner can disable the master switch at any time. */
     internal fun initialSnapshot(): Snapshot = Snapshot(
         masterEnabled = true,
         enabledPackages = setOf("com.android.chrome")
