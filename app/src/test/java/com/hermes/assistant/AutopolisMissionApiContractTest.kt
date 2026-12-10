@@ -60,7 +60,7 @@ class AutopolisMissionApiContractTest {
     }
 
     @Test fun absentNextOffsetMeansBacklogIsNotMarkedTruncated() {
-        assertEquals(null, AutopolisMissionApiContract.nextOffset(JSONObject()))
+        assertTrue(AutopolisMissionApiContract.nextOffset(JSONObject()) == null)
         assertTrue(!AutopolisMissionApiContract.isTruncated(JSONObject()))
     }
 }
