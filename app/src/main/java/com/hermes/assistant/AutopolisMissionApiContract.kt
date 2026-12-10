@@ -1,6 +1,5 @@
 package com.hermes.assistant
 
-import org.json.JSONArray
 import org.json.JSONObject
 
 /** Strict Android-side contract for the existing Hermes → Autopolis mission bridge. */
@@ -8,11 +7,9 @@ internal object AutopolisMissionApiContract {
     private const val MAX_LIMIT = 500
     private const val MAX_OFFSET = 5000
 
-    fun tasksPath(limit: Int, offset: Int): String {
-        require(limit in 1..MAX_LIMIT) { "Autopolis backlog limit must be between 1 and $MAX_LIMIT" }
-        require(offset in 0..MAX_OFFSET) { "Autopolis backlog offset must be between 0 and $MAX_OFFSET" }
-        return "/api/v1/autopolis/tasks?limit=$limit&offset=$offset"
-    }
+    // The current Hermes route does not forward req.query to the Autopolis bridge.
+    // Keep this URL query-free until the server contract supports real pagination.
+    fun tasksPath(): String = "/api/v1/autopolis/tasks"
 
     fun missionFromResponse(response: JSONObject): JSONObject =
         response.optJSONObject("mission")
@@ -47,4 +44,7 @@ internal object AutopolisMissionApiContract {
         }
         return offset
     }
+
+    fun isTruncated(response: JSONObject): Boolean =
+        response.optBoolean("truncated", false) || nextOffset(response) != null
 }
