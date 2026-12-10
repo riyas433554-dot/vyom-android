@@ -64,6 +64,11 @@ class UiAgentVisionPolicyTest {
             confirmationMode = UiAgentPolicy.ConfirmationMode.SESSION_GRANT,
             screenWidth = 1080, screenHeight = 2400, density = 3f
         ))
+        assertEquals(UiAgentPolicy.Verdict.CONFIRM, UiAgentPolicy.validate(
+            action, emptyList(), "Trim the selected clip",
+            confirmationMode = UiAgentPolicy.ConfirmationMode.TRUSTED,
+            screenWidth = 1080, screenHeight = 2400, density = 3f
+        ))
     }
 
     @Test fun visualActionsRejectStaleOrSensitiveObservations() {
