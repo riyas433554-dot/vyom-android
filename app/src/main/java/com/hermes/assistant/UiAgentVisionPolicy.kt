@@ -2,7 +2,15 @@ package com.hermes.assistant
 
 /** Pure safety and geometry rules for screenshot-derived visual gestures. */
 internal object UiAgentVisionPolicy {
-    const val MODEL = "nvidia/nemotron-nano-12b-v2-vl"
+    const val MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+
+    fun mayShareScreenshot(
+        visionEnabled: Boolean,
+        isSystemUi: Boolean,
+        hasEditableField: Boolean,
+        ocrAvailable: Boolean,
+        sensitiveContent: Boolean
+    ): Boolean = visionEnabled && !isSystemUi && !hasEditableField && ocrAvailable && !sensitiveContent
 
     fun normalizedToPixels(value: Int, dimension: Int): Int? {
         if (value !in 0..1000 || dimension <= 0) return null

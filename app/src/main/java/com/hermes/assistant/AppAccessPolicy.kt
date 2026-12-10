@@ -32,7 +32,11 @@ internal object AppAccessPolicy {
         return isBlockedIdentifier(packageName, label)
     }
 
-    internal fun initialSnapshot(): Snapshot = Snapshot(masterEnabled = false, enabledPackages = emptySet())
+    /** First-run access allowlists Chrome only; the owner can disable the master switch at any time. */
+    internal fun initialSnapshot(): Snapshot = Snapshot(
+        masterEnabled = true,
+        enabledPackages = setOf("com.android.chrome")
+    )
 
     fun initializeForInstalledApps(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

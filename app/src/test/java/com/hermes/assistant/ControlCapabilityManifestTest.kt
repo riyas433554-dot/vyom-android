@@ -61,6 +61,21 @@ class ControlCapabilityManifestTest {
         )
     }
 
+    @Test fun shellExecutorMustNotAdvertiseReadyWithoutAccessibilityObservation() {
+        assertEquals(
+            ControlCapabilityManifest.Adapter.UNAVAILABLE,
+            ControlCapabilityManifest.selectAdapter(
+                snapshot(shellUiReady = true, accessibilityEnabled = false, accessibilityConnected = false)
+            )
+        )
+        assertEquals(
+            ControlCapabilityManifest.Adapter.UNAVAILABLE,
+            ControlCapabilityManifest.selectAdapter(
+                snapshot(shellUiReady = true, accessibilityConnected = false)
+            )
+        )
+    }
+
     @Test fun plannerConfigurationIsRequiredBeforeAnyAdapterCanRun() {
         assertEquals(
             ControlCapabilityManifest.Adapter.UNAVAILABLE,
