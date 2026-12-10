@@ -461,7 +461,7 @@ class VyomAccessibilityService : AccessibilityService() {
                     hardware!!.copy(Bitmap.Config.ARGB_8888, false)
                         ?: throw IllegalStateException("Could not copy screenshot for local OCR")
                 } catch (e: Exception) {
-                    onResult(emptyList(), e.message ?: "OCR screenshot unavailable.")
+                    onResult(emptyList(), e.message ?: "OCR screenshot unavailable.", false)
                     return
                 } finally {
                     try { hardware?.recycle() } catch (_: Exception) { }
@@ -494,7 +494,7 @@ class VyomAccessibilityService : AccessibilityService() {
                         lastOcrTargets = emptyList()
                         lastOcrPackage = packageAtCapture
                         lastOcrRevision = revisionAtCapture
-                        onResult(emptyList(), error.message ?: "Local OCR failed.")
+                        onResult(emptyList(), error.message ?: "Local OCR failed.", false)
                     }
                     .addOnCompleteListener(mainExecutor) {
                         recognizer.close()
@@ -506,7 +506,7 @@ class VyomAccessibilityService : AccessibilityService() {
                 lastOcrTargets = emptyList()
                 lastOcrPackage = packageAtCapture
                 lastOcrRevision = revisionAtCapture
-                onResult(emptyList(), "OCR screenshot failed (code $errorCode).")
+                onResult(emptyList(), "OCR screenshot failed (code $errorCode).", false)
             }
         }
         takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, screenshotCallback)
