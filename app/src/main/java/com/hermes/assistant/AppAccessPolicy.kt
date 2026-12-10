@@ -32,7 +32,11 @@ internal object AppAccessPolicy {
         return isBlockedIdentifier(packageName, label)
     }
 
-    internal fun initialSnapshot(): Snapshot = Snapshot(masterEnabled = false, enabledPackages = emptySet())
+    /** First-run browser access is opt-in by default; no other third-party app is allowlisted. */
+    internal fun initialSnapshot(): Snapshot = Snapshot(
+        masterEnabled = true,
+        enabledPackages = setOf("com.android.chrome")
+    )
 
     fun initializeForInstalledApps(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
