@@ -5483,6 +5483,7 @@ class MainActivity : Activity() {
     private fun refreshTasks() {
         if (!tasksTabVisible || taskRefreshInFlight || isFinishing || isDestroyed) return
         taskRefreshInFlight = true
+        val refreshAutopolis = System.currentTimeMillis() - autopolisLastRefreshAt >= AUTOPOLIS_REFRESH_INTERVAL_MS
         io.execute {
             try {
                 val ids = api.savedTaskIds()
@@ -5492,8 +5493,23 @@ class MainActivity : Activity() {
                         null
                     }
                 }
+                val missionResult = if (refreshAutopolis) runCatching { api.getAutopolisMission() } else null
+                val backlogResult = if (refreshAutopolis) runCatching { api.listAutopolisTasks() } else null
                 runOnUiThread {
                     updated.forEach { tasksById[it.optString("id")] = it }
+                    if (refreshAutopolis) {
+                        autopolisLastRefreshAt = System.currentTimeMillis()
+                        missionResult?.onSuccess { autopolisMissionSnapshot = it }
+                        backlogResult?.onSuccess { response ->
+                            autopolisTasksSnapshot = AutopolisMissionApiContract.tasksFromResponse(response)
+                            autopolisNextOffset = AutopolisMissionApiContract.nextOffset(response)
+                        }
+                        val failure = missionResult?.exceptionOrNull() ?: backlogResult?.exceptionOrNull()
+                        autopolisError = failure?.let(::autopolisErrorMessage)
+                        if (failure is VyomApiClient.TaskApiException && failure.statusCode == 401) {
+                            showPairingRequired()
+                        }
+                    }
                     renderTasks()
                     renderFiles()
                     if (updated.isEmpty() && tasksById.isEmpty()) {
@@ -5517,6 +5533,17 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun autopolisErrorMessage(error: Throwable): String = when (error) {
+        is VyomApiClient.TaskApiException -> when (error.statusCode) {
+            401 -> "Autopolis session expired. Pair Vyom again."
+            503 -> "Autopolis mission bridge is not configured or currently unavailable (503)."
+            else -> "Autopolis mission request failed (HTTP ${error.statusCode})."
+        }
+        is VyomApiClient.HttpStatusException ->
+            "Autopolis mission bridge returned HTTP ${error.statusCode}."
+        else -> "Autopolis mission data could not be loaded. Generic Hermes tasks remain available."
     }
 
     private fun renderSavedTasksPendingRefresh() {
