@@ -6,6 +6,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UiAgentVisionPolicyTest {
+    @Test fun visualAiUsesNemotron35SuperVisionModel() {
+        assertEquals("nvidia/nemotron-3.5-super-vl-120b-a12b", UiAgentVisionPolicy.MODEL)
+    }
+
     @Test fun normalizedCoordinatesMapToScreenPixels() {
         assertEquals(0, UiAgentVisionPolicy.normalizedToPixels(0, 1080))
         assertEquals(539, UiAgentVisionPolicy.normalizedToPixels(500, 1080))
