@@ -2161,6 +2161,7 @@ class MainActivity : Activity() {
             if (generation == uiAgentGeneration) {
                 uiAgentGeneration = UiAgentPolicy.invalidateGeneration(uiAgentGeneration)
             }
+            shizukuShellClient?.cancelUiActions()
             logControlAction("UI Agent task", "stopped-by-user", "ui-agent")
             if (sessionGrantExpiresAt != null) logControlAction("UI Agent session grant", "revoked-by-user-stop", "ui-agent")
             initialService.hideAgentOverlay()
