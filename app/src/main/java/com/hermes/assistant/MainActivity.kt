@@ -6293,6 +6293,7 @@ class MainActivity : Activity() {
         private const val REQUEST_DELETE_DOCUMENT = 705
         private const val REQUEST_INSTALL_DOCUMENT = 706
         private const val TASK_POLL_MS = 4_000L
+        private const val AUTOPOLIS_REFRESH_INTERVAL_MS = 30_000L
         private const val SESSION_EXPIRED_MESSAGE = "Session expired, dobara pair karo."
     }
 }
