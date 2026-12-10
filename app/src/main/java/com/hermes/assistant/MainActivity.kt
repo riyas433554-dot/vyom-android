@@ -5905,12 +5905,13 @@ class MainActivity : Activity() {
                 })
             }
         }
-        if (autopolisNextOffset != null) {
-            panel.addView(Button(this).apply {
-                text = if (autopolisBacklogLoading) "LOADING…" else "LOAD MORE AUTOPOLIS TASKS"
-                isEnabled = !autopolisBacklogLoading
-                setOnClickListener { loadMoreAutopolisTasks() }
-            }, LinearLayout.LayoutParams(-1, dp(40)))
+        if (autopolisBacklogTruncated) {
+            panel.addView(TextView(this).apply {
+                text = "More tasks exist, but this bridge version exposes only the first page. No false Load More action is shown."
+                textSize = 10f
+                setTextColor(Color.rgb(255, 205, 125))
+                setPadding(0, dp(4), 0, dp(4))
+            })
         }
         panel.addView(Button(this).apply {
             text = "REFRESH AUTOPOLIS"
@@ -5920,33 +5921,6 @@ class MainActivity : Activity() {
             }
         }, LinearLayout.LayoutParams(-1, dp(40)))
         taskList.addView(panel, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
-    }
-
-    private fun loadMoreAutopolisTasks() {
-        val offset = autopolisNextOffset ?: return
-        if (autopolisBacklogLoading || !tasksTabVisible) return
-        autopolisBacklogLoading = true
-        renderTasks()
-        io.execute {
-            val result = runCatching { api.listAutopolisTasks(limit = 50, offset = offset) }
-            runOnUiThread {
-                result.onSuccess { response ->
-                    val combined = autopolisTasksSnapshot.toMutableList()
-                    val knownIds = combined.map { it.optInt("id") }.toMutableSet()
-                    AutopolisMissionApiContract.tasksFromResponse(response).forEach { task ->
-                        if (knownIds.add(task.optInt("id"))) combined += task
-                    }
-                    autopolisTasksSnapshot = combined
-                    autopolisNextOffset = AutopolisMissionApiContract.nextOffset(response)
-                    autopolisError = null
-                }.onFailure { error ->
-                    autopolisError = autopolisErrorMessage(error)
-                    if (error is VyomApiClient.TaskApiException && error.statusCode == 401) showPairingRequired()
-                }
-                autopolisBacklogLoading = false
-                renderTasks()
-            }
-        }
     }
 
     private fun renderFiles() {
