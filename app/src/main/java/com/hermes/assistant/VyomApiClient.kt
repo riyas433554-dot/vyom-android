@@ -125,6 +125,23 @@ internal class VyomApiClient(context: Context) {
             ?: throw IllegalStateException("Invalid task cancellation response")
     }
 
+    fun getAutopolisMission(): JSONObject =
+        AutopolisMissionApiContract.missionFromResponse(
+            request("/api/v1/autopolis/mission", JSONObject(), taskToken(), "GET")
+        )
+
+    fun listAutopolisTasks(limit: Int = 50, offset: Int = 0): JSONObject {
+        val response = request(
+            AutopolisMissionApiContract.tasksPath(limit, offset),
+            JSONObject(),
+            taskToken(),
+            "GET"
+        )
+        AutopolisMissionApiContract.tasksFromResponse(response)
+        AutopolisMissionApiContract.nextOffset(response)
+        return response
+    }
+
     fun savedTaskIds(): List<String> {
         val raw = store.get(TASK_IDS_KEY) ?: return emptyList()
         return try {
@@ -155,7 +172,8 @@ internal class VyomApiClient(context: Context) {
         try {
             if (method != "GET") connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
-            if (path.startsWith("/api/v1/tasks") && (code == HttpURLConnection.HTTP_UNAUTHORIZED || code == HttpURLConnection.HTTP_UNAVAILABLE)) {
+            if ((path.startsWith("/api/v1/tasks") || path.startsWith("/api/v1/autopolis/")) &&
+                (code == HttpURLConnection.HTTP_UNAUTHORIZED || code == HttpURLConnection.HTTP_UNAVAILABLE)) {
                 throw TaskApiException(code)
             }
             if (code == HttpURLConnection.HTTP_UNAUTHORIZED) throw UnauthorizedSessionException()
