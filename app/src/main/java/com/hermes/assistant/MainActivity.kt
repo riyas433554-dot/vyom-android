@@ -192,10 +192,9 @@ class MainActivity : Activity() {
     private var taskRefreshInFlight = false
     private var autopolisMissionSnapshot: JSONObject? = null
     private var autopolisTasksSnapshot: List<JSONObject> = emptyList()
-    private var autopolisNextOffset: Int? = null
+    private var autopolisBacklogTruncated = false
     private var autopolisError: String? = null
     private var autopolisLastRefreshAt = 0L
-    private var autopolisBacklogLoading = false
     private var factoryWorkerPool: VyomFactoryWorkerPool? = null
     private val tasksById = linkedMapOf<String, JSONObject>()
     private var orbitHomeView: OrbitHomeView? = null
@@ -5502,7 +5501,7 @@ class MainActivity : Activity() {
                         missionResult?.onSuccess { autopolisMissionSnapshot = it }
                         backlogResult?.onSuccess { response ->
                             autopolisTasksSnapshot = AutopolisMissionApiContract.tasksFromResponse(response)
-                            autopolisNextOffset = AutopolisMissionApiContract.nextOffset(response)
+                            autopolisBacklogTruncated = AutopolisMissionApiContract.isTruncated(response)
                         }
                         val failure = missionResult?.exceptionOrNull() ?: backlogResult?.exceptionOrNull()
                         autopolisError = failure?.let(::autopolisErrorMessage)
