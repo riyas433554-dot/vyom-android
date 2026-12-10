@@ -22,6 +22,7 @@ internal class VyomShizukuShellClient(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val activeRequests = ConcurrentHashMap.newKeySet<String>()
+    private val activeUiRequests = ShizukuUiRequestTracker()
     @Volatile private var remote: IVyomShellService? = null
     @Volatile private var bound = false
 
@@ -312,6 +313,7 @@ internal class VyomShizukuShellClient(
         }
         val requestId = UUID.randomUUID().toString()
         activeRequests.add(requestId)
+        activeUiRequests.register(requestId)
         worker.execute {
             val result = try {
                 if (!hasLiveServiceAuthorization(service)) {
@@ -325,9 +327,21 @@ internal class VyomShizukuShellClient(
                 "failed: ${error.javaClass.simpleName}"
             } finally {
                 activeRequests.remove(requestId)
+                activeUiRequests.complete(requestId)
             }
             mainHandler.post { callback(result) }
         }
+    }
+
+    /** Cancels only in-flight UI gestures; verified APK installs remain untouched. */
+    fun cancelUiActions() {
+        val service = remote ?: return
+        val remoteAlive = try { service.asBinder()?.isBinderAlive == true } catch (_: Exception) { false }
+        val attempted = ShizukuRequestCancellation.cancelOutstanding(
+            remoteBinderAlive = remoteAlive,
+            requestIds = activeUiRequests.snapshot()
+        ) { requestId -> service.cancel(requestId) }
+        if (attempted.isNotEmpty()) emit("STOP sent to active UI shell actions.")
     }
 
     fun cancelAll() {
