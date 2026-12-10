@@ -244,7 +244,6 @@ internal object UiAgentPolicy {
                         gesture, action.x1, action.y1, action.x2, action.y2,
                         screenWidth, screenHeight, density, sensitiveScreen
                     )) Verdict.REJECT
-                else if (confirmationMode == ConfirmationMode.TRUSTED) Verdict.ALLOW
                 else Verdict.CONFIRM
             }
             Kind.SCROLL -> if (action.direction.lowercase() in setOf("up", "down")) Verdict.ALLOW else Verdict.REJECT
