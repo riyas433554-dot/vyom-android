@@ -4,6 +4,14 @@ package com.hermes.assistant
 internal object UiAgentVisionPolicy {
     const val MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 
+    fun mayShareScreenshot(
+        visionEnabled: Boolean,
+        isSystemUi: Boolean,
+        hasEditableField: Boolean,
+        ocrAvailable: Boolean,
+        sensitiveContent: Boolean
+    ): Boolean = visionEnabled && !isSystemUi && !hasEditableField && ocrAvailable && !sensitiveContent
+
     fun normalizedToPixels(value: Int, dimension: Int): Int? {
         if (value !in 0..1000 || dimension <= 0) return null
         // Map the closed 0..1000 range to 0..dimension-1 using floor.
