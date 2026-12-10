@@ -444,11 +444,11 @@ class VyomAccessibilityService : AccessibilityService() {
         }
     }
 
-    fun captureVisibleOcr(onResult: (List<OcrItem>, String?) -> Unit) {
-        if (!isCurrentAppAllowed()) { onResult(emptyList(), "App access is OFF or STOP CONTROL is ON."); return }
-        if (Build.VERSION.SDK_INT < 30) { onResult(emptyList(), "OCR screenshot requires Android 11 or newer."); return }
+    fun captureVisibleOcr(onResult: (List<OcrItem>, String?, Boolean) -> Unit) {
+        if (!isCurrentAppAllowed()) { onResult(emptyList(), "App access is OFF or STOP CONTROL is ON.", false); return }
+        if (Build.VERSION.SDK_INT < 30) { onResult(emptyList(), "OCR screenshot requires Android 11 or newer.", false); return }
         val rootAtCapture = rootInActiveWindow
-        if (!isCurrentAppAllowed(rootAtCapture)) { onResult(emptyList(), "Current app is not enabled."); return }
+        if (!isCurrentAppAllowed(rootAtCapture)) { onResult(emptyList(), "Current app is not enabled.", false); return }
         val packageAtCapture = rootAtCapture?.packageName?.toString().orEmpty()
         lastOcrPackage = packageAtCapture
         val revisionAtCapture = screenRevision
@@ -471,21 +471,24 @@ class VyomAccessibilityService : AccessibilityService() {
                 recognizer.process(InputImage.fromBitmap(bitmap, 0))
                     .addOnSuccessListener(mainExecutor) { visionText ->
                         val targets = mutableListOf<OcrItem>()
+                        var sensitiveContentDetected = false
                         for (block in visionText.textBlocks) {
                             for (line in block.lines) {
                                 val value = line.text.trim()
+                                if (isSensitiveOcrText(value)) {
+                                    sensitiveContentDetected = true
+                                    continue
+                                }
+                                if (targets.size >= 80 || value.length !in 2..64) continue
                                 val rect = line.boundingBox ?: continue
-                                if (value.length !in 2..64 || isSensitiveOcrText(value)) continue
                                 if (rect.left < 0 || rect.top < 0 || rect.right > bitmap.width || rect.bottom > bitmap.height) continue
                                 targets.add(OcrItem(targets.size, value, rect.left, rect.top, rect.right, rect.bottom, bitmap.width, bitmap.height))
-                                if (targets.size >= 80) break
                             }
-                            if (targets.size >= 80) break
                         }
                         lastOcrTargets = targets
                         lastOcrPackage = packageAtCapture
                         lastOcrRevision = revisionAtCapture
-                        onResult(targets, null)
+                        onResult(targets, null, sensitiveContentDetected)
                     }
                     .addOnFailureListener(mainExecutor) { error ->
                         lastOcrTargets = emptyList()
