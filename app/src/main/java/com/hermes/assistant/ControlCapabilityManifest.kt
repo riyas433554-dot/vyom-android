@@ -16,10 +16,10 @@ internal object ControlCapabilityManifest {
     )
 
     fun selectAdapter(snapshot: Snapshot): Adapter = when {
-        snapshot.stopControlEnabled || !snapshot.plannerConfigured || !snapshot.appAccessMasterEnabled -> Adapter.UNAVAILABLE
+        snapshot.stopControlEnabled || !snapshot.plannerConfigured || !snapshot.appAccessMasterEnabled ||
+            !snapshot.accessibilityEnabled || !snapshot.accessibilityConnected -> Adapter.UNAVAILABLE
         snapshot.shellExecutorUiReady -> Adapter.SHELL_EXECUTOR
-        snapshot.accessibilityEnabled && snapshot.accessibilityConnected -> Adapter.ACCESSIBILITY
-        else -> Adapter.UNAVAILABLE
+        else -> Adapter.ACCESSIBILITY
     }
 
     fun missingGuidance(snapshot: Snapshot): List<String> = buildList {
