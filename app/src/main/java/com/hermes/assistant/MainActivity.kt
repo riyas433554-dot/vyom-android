@@ -190,6 +190,12 @@ class MainActivity : Activity() {
     private var mainPanel: LinearLayout? = null
     private var dockBar: LinearLayout? = null
     private var taskRefreshInFlight = false
+    private var autopolisMissionSnapshot: JSONObject? = null
+    private var autopolisTasksSnapshot: List<JSONObject> = emptyList()
+    private var autopolisNextOffset: Int? = null
+    private var autopolisError: String? = null
+    private var autopolisLastRefreshAt = 0L
+    private var autopolisBacklogLoading = false
     private var factoryWorkerPool: VyomFactoryWorkerPool? = null
     private val tasksById = linkedMapOf<String, JSONObject>()
     private var orbitHomeView: OrbitHomeView? = null
