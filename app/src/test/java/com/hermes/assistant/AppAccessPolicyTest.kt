@@ -1,5 +1,6 @@
 package com.hermes.assistant
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -37,10 +38,11 @@ class AppAccessPolicyTest {
         assertFalse(AppAccessPolicy.isAllowed(true, setOf("com.example.app"), "com.other.app"))
         assertFalse(AppAccessPolicy.isAllowed(true, setOf("com.example.app"), ""))
     }
-    @Test fun firstRunAccessDefaultsToMasterOffAndNoEnabledApps() {
+    @Test fun firstRunAccessEnablesOnlyChromeByDefault() {
         val initial = AppAccessPolicy.initialSnapshot()
-        assertFalse(initial.masterEnabled)
-        assertTrue(initial.enabledPackages.isEmpty())
+        assertTrue(initial.masterEnabled)
+        assertEquals(setOf("com.android.chrome"), initial.enabledPackages)
+        assertTrue(AppAccessPolicy.isAllowed(initial.masterEnabled, initial.enabledPackages, "com.android.chrome"))
         assertFalse(AppAccessPolicy.isAllowed(initial.masterEnabled, initial.enabledPackages, "com.example.editor"))
     }
 
