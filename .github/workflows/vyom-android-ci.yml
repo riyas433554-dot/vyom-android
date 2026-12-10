@@ -17,6 +17,7 @@ on:
       - feature/memory-intelligence
       - feature/factory-item5-task-intelligence
       - feature/real-worker-model
+      - fix/vision-point-confirmation-20261210
 
 permissions:
   contents: read
