@@ -130,9 +130,9 @@ internal class VyomApiClient(context: Context) {
             request("/api/v1/autopolis/mission", JSONObject(), taskToken(), "GET")
         )
 
-    fun listAutopolisTasks(limit: Int = 50, offset: Int = 0): JSONObject {
+    fun listAutopolisTasks(): JSONObject {
         val response = request(
-            AutopolisMissionApiContract.tasksPath(limit, offset),
+            AutopolisMissionApiContract.tasksPath(),
             JSONObject(),
             taskToken(),
             "GET"
