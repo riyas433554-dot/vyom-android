@@ -152,6 +152,41 @@ class UiAgentPolicyTest {
         assertEquals(UiAgentPolicy.Verdict.CONFIRM, UiAgentPolicy.validate(longPress, emptyList(), "Select clip", visibleOcr = listOf(observed), confirmationMode = UiAgentPolicy.ConfirmationMode.RISKY_ASK))
     }
 
+    @Test fun allowsChromeBrowserNavigationOnlyWithAllowlistedAppExactUrlAndVisibleHeading() {
+        val goal = "Open Chrome, navigate to https://example.com, and tell me the page heading."
+        val chromeAllowed = setOf("com.android.chrome")
+        val openChrome = UiAgentPolicy.Action(UiAgentPolicy.Kind.OPEN_APP, target = "com.android.chrome")
+        assertEquals(UiAgentPolicy.Verdict.ALLOW,
+            UiAgentPolicy.validate(openChrome, emptyList(), goal, allowedAppPackages = chromeAllowed))
+        assertEquals(UiAgentPolicy.Verdict.REJECT,
+            UiAgentPolicy.validate(openChrome, emptyList(), goal, allowedAppPackages = emptySet()))
+
+        val addressField = UiAgentPolicy.VisibleNode(
+            index = 5, clickable = false, longClickable = false, password = false,
+            editable = true, fingerprint = "com.android.chrome|EditText|1|2|30|40",
+            gestureBoundsSafe = false, label = "Search or type URL"
+        )
+        val enterExactUrl = UiAgentPolicy.Action(
+            UiAgentPolicy.Kind.TYPE_TEXT,
+            text = "https://example.com",
+            nodeIndex = 5,
+            nodeFingerprint = addressField.fingerprint
+        )
+        assertEquals(UiAgentPolicy.Verdict.ALLOW,
+            UiAgentPolicy.validate(enterExactUrl, listOf("Search or type URL"), goal, listOf(addressField)))
+        assertEquals(UiAgentPolicy.Verdict.REJECT,
+            UiAgentPolicy.validate(enterExactUrl, listOf("Search or type URL"),
+                "Open Chrome and browse example.com", listOf(addressField)))
+
+        val verifiedHeading = UiAgentPolicy.Action(
+            UiAgentPolicy.Kind.DONE, completionEvidence = "Example Domain"
+        )
+        assertEquals(UiAgentPolicy.Verdict.ALLOW,
+            UiAgentPolicy.validate(verifiedHeading, listOf("Example Domain"), goal))
+        assertEquals(UiAgentPolicy.Verdict.REJECT,
+            UiAgentPolicy.validate(verifiedHeading, listOf("Loading…"), goal))
+    }
+
     @Test fun onlyLaunchesAppsExplicitlyAllowedInAppAccess() {
         val allowed = setOf("com.example.editor")
         assertEquals(UiAgentPolicy.Verdict.ALLOW, UiAgentPolicy.validate(UiAgentPolicy.Action(UiAgentPolicy.Kind.OPEN_APP, target = "com.example.editor"), emptyList(), "Open editor", allowedAppPackages = allowed))
