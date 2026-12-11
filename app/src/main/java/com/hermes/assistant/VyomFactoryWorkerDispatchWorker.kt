@@ -91,7 +91,7 @@ internal class VyomFactoryWorkerDispatchWorker(
                     )).get(10L, TimeUnit.SECONDS)
                     try {
                         val result = VyomGitHubMcpCodingAgentRuntime.run(context, task, registry, control)
-                        check(result.contains("\\nPull request created: true")) {
+                        check(result.contains("\nPull request created: true")) {
                             "Coding runtime returned without verified draft pull-request creation."
                         }
                         check(completionStore.markCompleted(task, System.currentTimeMillis())) {
@@ -120,12 +120,17 @@ internal class VyomFactoryWorkerDispatchWorker(
                     VyomFactoryWorkerLiveCallAuthorizationRuntime.isEnabled(context) &&
                         VyomFactoryAutonomousExecutionAuthorizationRuntime.isEnabled(context)
                 },
-                shouldDispatch = { proposalStore.pending().isEmpty() && !proposalStore.isHandled(it) },
+                shouldDispatch = { task ->
+                    proposalStore.pending().isEmpty() &&
+                        !proposalStore.isHandled(task) &&
+                        !completionStore.isCompleted(task)
+                },
                 maxConcurrentSessions = 1,
                 dispatchSkipReason = { task ->
                     when {
                         proposalStore.pending().isNotEmpty() -> "PENDING_PROPOSAL_QUEUE"
                         proposalStore.isHandled(task) -> "ALREADY_HANDLED"
+                        completionStore.isCompleted(task) -> "MCP_TASK_REVISION_ALREADY_COMPLETED"
                         else -> "ALREADY_HANDLED_OR_PENDING"
                     }
                 }
