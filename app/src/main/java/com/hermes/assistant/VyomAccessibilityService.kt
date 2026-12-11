@@ -35,7 +35,8 @@ import java.util.concurrent.Executor
 /**
  * Optional, explicitly user-enabled local accessibility bridge.
  * It can inspect visible UI nodes and perform a bounded action requested by Vyom.
- * Screenshots are processed locally and never uploaded. Filtered OCR labels may be sent to the configured planner by the app.
+ * Screenshots are captured and OCR-processed locally. If the owner enables Visual AI, a reduced screenshot
+ * is sent to the configured NVIDIA vision model; filtered OCR labels may be sent to the configured planner.
  */
 class VyomAccessibilityService : AccessibilityService() {
     data class OcrItem(

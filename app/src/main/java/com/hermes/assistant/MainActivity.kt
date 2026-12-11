@@ -518,6 +518,25 @@ class MainActivity : Activity() {
             setTextColor(VyomDesignSpec.TEXT_SECONDARY)
             setPadding(0, 0, 0, dp(12))
         }, LinearLayout.LayoutParams(-1, -2))
+        settingsContent.addView(Button(this).apply {
+            text = "LOG OUT / CLEAR LOCAL PAIRING"
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("LOG OUT OF VYOM")
+                    .setMessage(
+                        "This clears only the pairing code and bearer token stored on this phone. " +
+                            "No Hermes API DELETE or backend session-revocation request will be sent."
+                    )
+                    .setNegativeButton("CANCEL", null)
+                    .setPositiveButton("LOG OUT") { _, _ ->
+                        api.logout()
+                        pairingInput.text.clear()
+                        showPairingRequired()
+                        showChatNotice("Logged out locally. Pair Vyom again to continue.")
+                    }
+                    .show()
+            }
+        }, LinearLayout.LayoutParams(-1, dp(44)))
         settingsContent.addView(TextView(this).apply {
             text = "ORB APPEARANCE"
             textSize = 11f
