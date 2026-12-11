@@ -127,6 +127,7 @@ internal class VyomGitHubMcpCodingAgentTest {
     @Test
     fun autopolisBindingCanUseMainOnlyAsProtectedPullRequestBaseAndItsOwnPathPolicy() {
         val transport = FakeTransport()
+        val baseSha = "c".repeat(40)
         val provider = FakeProvider(mutableListOf(
             """{"action":"tool","name":"get_file_contents","arguments":{"owner":"acme","repo":"autopolis","path":"src/App.tsx","ref":"main"}}""",
             """{"action":"tool","name":"create_branch","arguments":{"owner":"acme","repo":"autopolis","branch":"vyom-agent/autopolis-test","from_branch":"main"}}""",
@@ -134,7 +135,7 @@ internal class VyomGitHubMcpCodingAgentTest {
             """{"action":"tool","name":"create_pull_request","arguments":{"owner":"acme","repo":"autopolis","title":"Fix Autopolis","head":"vyom-agent/autopolis-test","base":"main","body":"Fixes #77","draft":true}}""",
             """{"action":"final","message":"Draft PR created."}"""
         ), expectedPaths = VyomFactoryAutopolisBindingPolicy.ALLOWED_PATHS,
-            expectedBaseSha = VyomFactoryAutopolisBindingPolicy.INITIAL_BASE_SHA)
+            expectedBaseSha = baseSha)
         val agent = VyomGitHubMcpCodingAgent(
             client = VyomGitHubMcpClient({ "test-token" }, transport = transport),
             provider = provider,
@@ -142,7 +143,7 @@ internal class VyomGitHubMcpCodingAgentTest {
             repository = "acme/autopolis",
             taskNumber = 77,
             baseBranch = "main",
-            baseSha = VyomFactoryAutopolisBindingPolicy.INITIAL_BASE_SHA,
+            baseSha = baseSha,
             allowedPaths = VyomFactoryAutopolisBindingPolicy.ALLOWED_PATHS,
             branchName = "vyom-agent/autopolis-test",
             issueReference = "#77",
