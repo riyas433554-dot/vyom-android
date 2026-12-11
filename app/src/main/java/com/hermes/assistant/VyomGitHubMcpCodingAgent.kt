@@ -26,7 +26,9 @@ internal class VyomGitHubMcpCodingAgent(
     private val maxSteps: Int = MAX_STEPS,
     private val control: VyomFactoryExecutionControl = object : VyomFactoryExecutionControl {
         override fun shouldStop(): Boolean = false
-    }
+    },
+    private val pathPolicy: (String) -> Boolean = VyomFactoryWorkerBindingPolicy::allowsPath,
+    private val allowProtectedBaseBranch: Boolean = false
 ) {
     private val owner = repository.substringBefore('/')
     private val repo = repository.substringAfter('/')
@@ -36,11 +38,13 @@ internal class VyomGitHubMcpCodingAgent(
         require(taskNumber > 0 && baseSha.matches(Regex("^[a-f0-9]{40}$"))) {
             "Coding task requires an issue number and exact registered base SHA."
         }
-        require(allowedPaths == VyomFactoryWorkerBindingPolicy.ALLOWED_PATHS) {
-            "Coding agent requires the fixed owner-approved worker path allowlist."
+        require(allowedPaths == VyomFactoryWorkerBindingPolicy.ALLOWED_PATHS ||
+            (allowProtectedBaseBranch &&
+                allowedPaths == VyomFactoryAutopolisBindingPolicy.ALLOWED_PATHS)) {
+            "Coding agent requires one of the fixed owner-approved system path allowlists."
         }
-        require(baseBranch.isNotBlank() && baseBranch !in PROTECTED_BASE_BRANCHES) {
-            "Choose a non-protected base branch. main/master are blocked."
+        require(baseBranch.isNotBlank() && (baseBranch !in PROTECTED_BASE_BRANCHES || allowProtectedBaseBranch)) {
+            "Protected base branches are blocked unless an explicitly routed system policy permits PR-only use."
         }
         require(branchName.matches(BRANCH_PATTERN)) { "Coding branch must use the vyom-agent/ prefix." }
         require(maxSteps in 1..MAX_STEPS)
@@ -202,14 +206,18 @@ internal class VyomGitHubMcpCodingAgent(
                 require(files.length() in 1..MAX_FILES_PER_COMMIT) { "Commit file count is outside the allowed limit." }
                 for (index in 0 until files.length()) {
                     val path = files.optJSONObject(index)?.optString("path").orEmpty()
-                    require(isAllowedPath(path)) { "Protected or invalid repository path blocked: " + path }
+                    if (!isAllowedPath(path)) {
+                        throw SecurityException("Protected or invalid repository path blocked: " + path)
+                    }
                 }
             }
             "create_or_update_file" -> {
                 require(branchCreated && args.optString("branch") == branchName) {
                     "File writes are blocked until the isolated branch exists."
                 }
-                require(isAllowedPath(args.optString("path"))) { "Protected or invalid repository path blocked." }
+                if (!isAllowedPath(args.optString("path"))) {
+                    throw SecurityException("Protected or invalid repository path blocked.")
+                }
             }
             "create_pull_request" -> {
                 require(branchCreated && filesWritten) { "A PR requires a created branch and at least one committed file." }
@@ -231,8 +239,8 @@ internal class VyomGitHubMcpCodingAgent(
 
     private fun isAllowedPath(path: String): Boolean {
         if (path.isBlank() || path.startsWith('/') || path.contains("..") || '\\' in path) return false
-        if (allowedPaths.none { path.startsWith("$it/") }) return false
-        return VyomFactoryWorkerBindingPolicy.allowsPath(path)
+        if (allowedPaths.none { path == it || path.startsWith("$it/") }) return false
+        return pathPolicy(path)
     }
 
     private fun parseDecision(raw: String): JSONObject {
@@ -333,23 +341,47 @@ internal object VyomGitHubMcpCodingAgentRuntime {
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         check(prefs.getBoolean(KEY_ENABLED, false)) { "Enable Vyom GitHub MCP coding mode in Settings first." }
         val configuredRepository = prefs.getString(KEY_REPOSITORY, DEFAULT_REPOSITORY).orEmpty().trim()
-        val baseBranch = prefs.getString(KEY_BASE_BRANCH, DEFAULT_BASE_BRANCH).orEmpty().trim()
-        val binding = registry.get(VyomFactoryWorkerBindingPolicy.SYSTEM_ID)
-            ?: throw SecurityException("Owner-bound Factory worker repository is missing.")
-        val source = VyomFactoryRepositoryIntake.parseUrl(binding.repositoryUrl)
-            ?: throw SecurityException("Owner-bound Factory worker repository URL is invalid.")
-        val repository = "${source.owner}/${source.name}"
-        require(configuredRepository == repository) {
-            "GitHub MCP repository setting does not match the owner-bound Factory worker repository."
+        val savedBaseBranch = prefs.getString(KEY_BASE_BRANCH, DEFAULT_BASE_BRANCH).orEmpty().trim()
+        val baseBranch = if (savedBaseBranch.isBlank() || savedBaseBranch == LEGACY_BASE_BRANCH) {
+            DEFAULT_BASE_BRANCH
+        } else {
+            savedBaseBranch
         }
-        require(baseBranch == SelfModificationPolicy.PROPOSAL_BASE_BRANCH &&
-            binding.allowedPaths == VyomFactoryWorkerBindingPolicy.ALLOWED_PATHS &&
-            binding.commitSha.matches(Regex("^[a-f0-9]{40}$"))) {
-            "GitHub MCP base branch or worker path binding does not match Factory authorization."
+        if (baseBranch != savedBaseBranch) {
+            prefs.edit().putString(KEY_BASE_BRANCH, baseBranch).apply()
+        }
+        val systemId = VyomFactoryTaskRoutingPolicy.systemId(task.body)
+        val binding = if (systemId == VyomFactoryAutopolisBindingPolicy.SYSTEM_ID) {
+            VyomFactoryAutopolisBindingPolicy.requireBinding(registry)
+        } else {
+            registry.get(systemId)
+                ?: throw SecurityException("Owner-approved repository binding is missing for system: " + systemId)
+        }
+        val source = VyomFactoryRepositoryIntake.parseUrl(binding.repositoryUrl)
+            ?: throw SecurityException("Owner-bound repository URL is invalid.")
+        val repository = "${source.owner}/${source.name}"
+        val isAutopolis = systemId == VyomFactoryAutopolisBindingPolicy.SYSTEM_ID
+        val selectedBaseBranch = if (isAutopolis) VyomFactoryAutopolisBindingPolicy.BASE_BRANCH else baseBranch
+        if (isAutopolis) {
+            require(binding.repositoryUrl == VyomFactoryAutopolisBindingPolicy.TRUSTED_REPOSITORY_URL &&
+                binding.allowedPaths == VyomFactoryAutopolisBindingPolicy.ALLOWED_PATHS &&
+                binding.commitSha.matches(Regex("^[a-f0-9]{40}$"))) {
+                "Autopolis binding does not match its fixed repository and allowlist."
+            }
+        } else {
+            require(systemId == VyomFactoryWorkerBindingPolicy.SYSTEM_ID && configuredRepository == repository) {
+                "GitHub MCP repository setting does not match the owner-bound worker repository."
+            }
+            require(selectedBaseBranch == SelfModificationPolicy.PROPOSAL_BASE_BRANCH &&
+                binding.allowedPaths == VyomFactoryWorkerBindingPolicy.ALLOWED_PATHS &&
+                binding.commitSha.matches(Regex("^[a-f0-9]{40}$"))) {
+                "GitHub MCP base branch or worker path binding does not match Factory authorization."
+            }
         }
         val description = task.body
             .replace(Regex("<!--\\s*VYOM_FACTORY_META:.*?\\s*-->", RegexOption.DOT_MATCHES_ALL), " ")
             .replace(Regex("<!--\\s*VYOM_FACTORY_EXECUTION:.*?\\s*-->", RegexOption.DOT_MATCHES_ALL), " ")
+            .replace(Regex("<!--\\s*VYOM_FACTORY_SYSTEM:.*?\\s*-->"), " ")
             .trim()
         require(task.number > 0 && task.title.isNotBlank() && task.title.length <= 500 &&
             description.length <= 8_000) { "Coding task content is outside the runtime limits." }
@@ -399,18 +431,20 @@ internal object VyomGitHubMcpCodingAgentRuntime {
             keyStore = VyomFactoryAndroidWorkerApiKeyStore(app, providerId),
             repository = repository,
             taskNumber = task.number,
-            baseBranch = baseBranch,
+            baseBranch = selectedBaseBranch,
             baseSha = binding.commitSha,
             allowedPaths = binding.allowedPaths,
             branchName = branchName,
             issueReference = if (requireIssueReference) "#${task.number}" else null,
-            control = control
+            control = control,
+            pathPolicy = if (isAutopolis) VyomFactoryAutopolisBindingPolicy::allowsPath else VyomFactoryWorkerBindingPolicy::allowsPath,
+            allowProtectedBaseBranch = isAutopolis
         ).run(taskData)
     }
 
     fun configure(prefs: SharedPreferences, repository: String, baseBranch: String, enabled: Boolean) {
         require(repository.matches(Regex("^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")))
-        require(baseBranch.isNotBlank() && baseBranch !in setOf("main", "master"))
+        require(baseBranch == DEFAULT_BASE_BRANCH) { "Worker base branch is pinned to ${DEFAULT_BASE_BRANCH}." }
         prefs.edit()
             .putString(KEY_REPOSITORY, repository)
             .putString(KEY_BASE_BRANCH, baseBranch)
@@ -423,5 +457,6 @@ internal object VyomGitHubMcpCodingAgentRuntime {
     const val KEY_BASE_BRANCH = "base_branch"
     const val KEY_ENABLED = "enabled"
     const val DEFAULT_REPOSITORY = "riyas433554-dot/vyom-android"
-    const val DEFAULT_BASE_BRANCH = "feature/real-worker-model"
+    const val DEFAULT_BASE_BRANCH = VyomFactoryWorkerBindingPolicy.BASE_BRANCH
+    const val LEGACY_BASE_BRANCH = "feature/real-worker-model"
 }

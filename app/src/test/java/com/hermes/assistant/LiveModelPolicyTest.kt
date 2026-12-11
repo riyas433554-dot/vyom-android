@@ -10,6 +10,10 @@ class LiveModelPolicyTest {
         assertEquals(LiveModelPolicy.DEFAULT_MODEL, LiveModelPolicy.selectedOrDefault("  "))
     }
 
+    @Test fun retiredNemotronModelUsesCurrentDefault() {
+        assertEquals(LiveModelPolicy.DEFAULT_MODEL, LiveModelPolicy.selectedOrDefault("nvidia/nemotron-3-super-120b-a12b"))
+    }
+
     @Test fun selectedModelIsTrimmedAndPreserved() {
         assertEquals("custom/model", LiveModelPolicy.selectedOrDefault("  custom/model  "))
     }

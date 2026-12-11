@@ -8,7 +8,7 @@ import org.junit.Test
 class VyomFactoryAutonomousExecutionAuthorizationPolicyTest {
     private val config = VyomFactoryAutonomousExecutionConfig(
         repositoryUrl = "https://github.com/riyas433554-dot/vyom-android",
-        baseBranch = "feature/real-worker-model",
+        baseBranch = VyomFactoryWorkerBindingPolicy.BASE_BRANCH,
         baseCommitSha = "a".repeat(40),
         allowedPaths = listOf(
             "app/src/main/java/com/hermes/assistant",

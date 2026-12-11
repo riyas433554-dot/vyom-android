@@ -4,8 +4,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VyomFactoryWorkerBindingPolicyTest {
-    @Test fun workerBindingPinsTheFrozenReleaseBranch() {
-        assertEquals("feature/real-worker-model", VyomFactoryWorkerBindingPolicy.BASE_BRANCH)
+    @Test fun workerBindingAndCodingRuntimeUseTheFallbackTestBranch() {
+        assertEquals("vyom-worker-fallback", VyomFactoryWorkerBindingPolicy.BASE_BRANCH)
+        assertEquals(VyomFactoryWorkerBindingPolicy.BASE_BRANCH, VyomGitHubMcpCodingAgentRuntime.DEFAULT_BASE_BRANCH)
     }
 
     @Test fun createsOneWorkerBindingPinnedToExactCommitAndSafeKotlinRoots() {

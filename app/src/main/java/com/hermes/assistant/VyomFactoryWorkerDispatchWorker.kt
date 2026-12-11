@@ -53,9 +53,11 @@ internal class VyomFactoryWorkerDispatchWorker(
             ) return Result.failure(
                 androidx.work.workDataOf("reason" to "TASK_REGISTRY_ISSUES_PERMISSION_OR_BINDING_MISSING")
             )
-            if (registry.get(VyomFactoryWorkerBindingPolicy.SYSTEM_ID) == null) return Result.failure(
-                androidx.work.workDataOf("reason" to "WORKER_REPOSITORY_NOT_BOUND")
-            )
+            if (runCatching { VyomFactoryAutopolisBindingPolicy.requireBinding(registry) }.isFailure) {
+                return Result.failure(
+                    androidx.work.workDataOf("reason" to "AUTOPOLIS_BINDING_INVALID_OR_MISSING")
+                )
+            }
 
             val codingPrefs = context.getSharedPreferences(
                 VyomGitHubMcpCodingAgentRuntime.PREFS, Context.MODE_PRIVATE
@@ -70,6 +72,8 @@ internal class VyomFactoryWorkerDispatchWorker(
 
             val client = VyomFactoryGitHubClient(token, registry)
             val taskStore = VyomFactoryTaskStore(context)
+            val completionStore = VyomFactoryMcpTaskCompletionStore(context)
+            VyomFactoryExecutionJournal(context).recoverAtStartup(System.currentTimeMillis())
             val leaseStore = VyomFactoryWorkerLeaseStore(context)
             val pool = VyomFactoryWorkerPool(
                 identityStore = VyomFactoryWorkerIdentityStore(context),
@@ -88,7 +92,16 @@ internal class VyomFactoryWorkerDispatchWorker(
                         "runtime_state" to "MCP_CODING_AGENT_STARTED"
                     )).get(10L, TimeUnit.SECONDS)
                     try {
+                        check(completionStore.markStarted(task, System.currentTimeMillis())) {
+                            "Task revision was already attempted; automatic replay is blocked."
+                        }
                         val result = VyomGitHubMcpCodingAgentRuntime.run(context, task, registry, control)
+                        check(result.contains("\nPull request created: true")) {
+                            "Coding runtime returned without verified draft pull-request creation."
+                        }
+                        check(completionStore.markCompleted(task, System.currentTimeMillis())) {
+                            "Task revision was already completed; refusing duplicate completion."
+                        }
                         setProgressAsync(androidx.work.workDataOf(
                             "runtime_issue_number" to task.number,
                             "runtime_state" to "MCP_CODING_AGENT_RETURNED",
@@ -112,12 +125,17 @@ internal class VyomFactoryWorkerDispatchWorker(
                     VyomFactoryWorkerLiveCallAuthorizationRuntime.isEnabled(context) &&
                         VyomFactoryAutonomousExecutionAuthorizationRuntime.isEnabled(context)
                 },
-                shouldDispatch = { proposalStore.pending().isEmpty() && !proposalStore.isHandled(it) },
+                shouldDispatch = { task ->
+                    proposalStore.pending().isEmpty() &&
+                        !proposalStore.isHandled(task) &&
+                        !completionStore.isHandled(task)
+                },
                 maxConcurrentSessions = 1,
                 dispatchSkipReason = { task ->
                     when {
                         proposalStore.pending().isNotEmpty() -> "PENDING_PROPOSAL_QUEUE"
                         proposalStore.isHandled(task) -> "ALREADY_HANDLED"
+                        completionStore.isHandled(task) -> "MCP_TASK_REVISION_ALREADY_ATTEMPTED"
                         else -> "ALREADY_HANDLED_OR_PENDING"
                     }
                 }
@@ -132,6 +150,9 @@ internal class VyomFactoryWorkerDispatchWorker(
                         dispatched.reason == "ZERO_ELIGIBLE_TASKS" -> "ZERO_ELIGIBLE_TASKS"
                         dispatched.proposedCount > 0 -> "PROPOSAL_CREATED"
                         else -> dispatched.reason
+                    }
+                    if (dispatched.repairedCount > 0 && !stopStore.isStopped()) {
+                        VyomFactoryWorkerDispatchScheduler.enqueueContinuation(context)
                     }
                     Result.success(dispatchData(reason, dispatched))
                 }

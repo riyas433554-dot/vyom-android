@@ -6,7 +6,7 @@ on:
       version_name:
         description: "Release version name"
         required: false
-        default: "0.3.1"
+        default: "0.4.1"
         type: string
   push:
     tags:
@@ -21,7 +21,8 @@ jobs:
       startsWith(github.ref, 'refs/tags/vyom-v') ||
       (github.event_name == 'workflow_dispatch' &&
        (github.ref == 'refs/heads/feature/real-worker-model' ||
-        github.ref == 'refs/heads/feature/vyom-github-mcp-coding-agent'))
+        github.ref == 'refs/heads/feature/vyom-github-mcp-coding-agent' ||
+        github.ref == 'refs/heads/feature/vyom-autopolis-binding'))
     environment:
       name: vyom-release-signing
     permissions:
@@ -29,7 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      HERMES_BASE_URL: ${{ vars.HERMES_BASE_URL }}
+      HERMES_BASE_URL: https://hermes-oregon.onrender.com
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -90,9 +91,9 @@ jobs:
           INPUT_VERSION_NAME: ${{ inputs.version_name }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF" == refs/tags/vyom-v* ]]; then VERSION="${GITHUB_REF_NAME#vyom-v}"; else VERSION="${INPUT_VERSION_NAME:-0.3.1}"; fi
+          if [[ "$GITHUB_REF" == refs/tags/vyom-v* ]]; then VERSION="${GITHUB_REF_NAME#vyom-v}"; else VERSION="${INPUT_VERSION_NAME:-0.4.1}"; fi
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]] || { echo "Invalid version name"; exit 1; }
-          VERSION_CODE="$GITHUB_RUN_NUMBER"
+          VERSION_CODE="$((100000 + GITHUB_RUN_NUMBER))"
           [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]] && (( VERSION_CODE <= 2100000000 )) || { echo "GITHUB_RUN_NUMBER is outside Android versionCode range"; exit 1; }
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
@@ -123,8 +124,10 @@ jobs:
           SHA256="$(sha256sum "$APK" | cut -d ' ' -f 1)"
           VERSION="${{ steps.meta.outputs.version }}"
           VERSION_CODE="${{ steps.meta.outputs.version_code }}"
-          APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${{ steps.meta.outputs.apk }}"
-          VERSION_SHA256="$SHA256" APK_URL="$APK_URL" VERSION="$VERSION" VERSION_CODE="$VERSION_CODE" CERT_SHA256="$CERT_SHA256" COMMIT="$GITHUB_SHA" python3 -c 'import json,os; d={"version":os.environ["VERSION"],"versionName":os.environ["VERSION"],"versionCode":int(os.environ["VERSION_CODE"]),"sha256":os.environ["VERSION_SHA256"],"certificateSha256":os.environ["CERT_SHA256"],"commit":os.environ["COMMIT"],"url":os.environ["APK_URL"],"apk":os.environ["APK_URL"]}; open("output/vyom-update.json","w").write(json.dumps(d,indent=2))'
+          if [[ "$GITHUB_REF" == refs/tags/vyom-v* ]]; then
+            APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${{ steps.meta.outputs.apk }}"
+            VERSION_SHA256="$SHA256" APK_URL="$APK_URL" VERSION="$VERSION" VERSION_CODE="$VERSION_CODE" CERT_SHA256="$CERT_SHA256" COMMIT="$GITHUB_SHA" python3 -c 'import json,os; d={"version":os.environ["VERSION"],"versionName":os.environ["VERSION"],"versionCode":int(os.environ["VERSION_CODE"]),"sha256":os.environ["VERSION_SHA256"],"certificateSha256":os.environ["CERT_SHA256"],"commit":os.environ["COMMIT"],"url":os.environ["APK_URL"],"apk":os.environ["APK_URL"]}; open("output/vyom-update.json","w").write(json.dumps(d,indent=2))'
+          fi
           printf 'versionName=%s\nversionCode=%s\ncommit=%s\nsha256=%s\ncertificateSha256=%s\n' "$VERSION" "$VERSION_CODE" "$GITHUB_SHA" "$SHA256" "$CERT_SHA256" > output/build-info.txt
       - name: Build and sign content-only package with the protected release key
         shell: bash

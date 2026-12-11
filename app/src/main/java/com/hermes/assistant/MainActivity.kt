@@ -518,6 +518,25 @@ class MainActivity : Activity() {
             setTextColor(VyomDesignSpec.TEXT_SECONDARY)
             setPadding(0, 0, 0, dp(12))
         }, LinearLayout.LayoutParams(-1, -2))
+        settingsContent.addView(Button(this).apply {
+            text = "LOG OUT / CLEAR LOCAL PAIRING"
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("LOG OUT OF VYOM")
+                    .setMessage(
+                        "This clears only the pairing code and bearer token stored on this phone. " +
+                            "No Hermes API DELETE or backend session-revocation request will be sent."
+                    )
+                    .setNegativeButton("CANCEL", null)
+                    .setPositiveButton("LOG OUT") { _, _ ->
+                        api.logout()
+                        pairingInput.text.clear()
+                        showPairingRequired()
+                        showChatNotice("Logged out locally. Pair Vyom again to continue.")
+                    }
+                    .show()
+            }
+        }, LinearLayout.LayoutParams(-1, dp(44)))
         settingsContent.addView(TextView(this).apply {
             text = "ORB APPEARANCE"
             textSize = 11f
@@ -711,9 +730,17 @@ class MainActivity : Activity() {
             }
         }, LinearLayout.LayoutParams(-1, dp(44)))
         settingsContent.addView(Button(this).apply {
-            text = "BIND TEST WORKER REPOSITORY"
+            text = "BIND VYOM SELF-UPDATE WORKER REPOSITORY"
             setOnClickListener {
                 VyomFactoryWorkerBindingDialog(this@MainActivity) { message ->
+                    status.text = message
+                }.show()
+            }
+        }, LinearLayout.LayoutParams(-1, dp(44)))
+        settingsContent.addView(Button(this).apply {
+            text = "BIND AUTOPOLIS TEST WORKER REPOSITORY"
+            setOnClickListener {
+                VyomFactoryAutopolisBindingDialog(this@MainActivity) { message ->
                     status.text = message
                 }.show()
             }
@@ -972,6 +999,13 @@ class MainActivity : Activity() {
             }
         }, LinearLayout.LayoutParams(-1, dp(44)))
         val codingAgentPrefs = getSharedPreferences(VyomGitHubMcpCodingAgentRuntime.PREFS, MODE_PRIVATE)
+        if (codingAgentPrefs.getString(VyomGitHubMcpCodingAgentRuntime.KEY_BASE_BRANCH, null) !=
+            VyomGitHubMcpCodingAgentRuntime.DEFAULT_BASE_BRANCH
+        ) {
+            codingAgentPrefs.edit()
+                .putString(VyomGitHubMcpCodingAgentRuntime.KEY_BASE_BRANCH, VyomGitHubMcpCodingAgentRuntime.DEFAULT_BASE_BRANCH)
+                .apply()
+        }
         val codingRepositoryInput = EditText(this).apply {
             hint = "GitHub repository · owner/repo"
             setSingleLine(true)
@@ -990,10 +1024,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
             textSize = 13f
-            setText(codingAgentPrefs.getString(
-                VyomGitHubMcpCodingAgentRuntime.KEY_BASE_BRANCH,
-                VyomGitHubMcpCodingAgentRuntime.DEFAULT_BASE_BRANCH
-            ))
+            setText(VyomGitHubMcpCodingAgentRuntime.DEFAULT_BASE_BRANCH)
         }
         settingsContent.addView(codingBaseBranchInput, LinearLayout.LayoutParams(-1, dp(44)))
         val codingModeButton = Button(this).apply {
@@ -1018,7 +1049,7 @@ class MainActivity : Activity() {
                         VyomFactoryWorkerDispatchScheduler.cancel(applicationContext)
                     }
                     selfChangeNotice.text = if (enabled) {
-                        "Coding mode ON · chat tasks and one eligible Factory issue per dispatch go to Vyom's GitHub MCP runtime. Draft PR only; no merge or issue close."
+                        "Coding mode ON · unmarked Factory tasks target the owner-bound Autopolis repository. Vyom self-update requires an explicit worker marker. Draft PR only; no merge or issue close."
                     } else {
                         "GitHub coding mode is OFF."
                     }
@@ -2146,7 +2177,7 @@ class MainActivity : Activity() {
         }
         content.addView(input, LinearLayout.LayoutParams(-1, -2))
         val visionToggle = CheckBox(this).apply {
-            text = "Enable visual AI — send current screenshots to NVIDIA for Canvas/timeline understanding"
+            text = "Enable visual AI — send current screenshots to Nemotron 3.5 Super VL for Canvas/timeline understanding"
             textSize = 12f
             setTextColor(Color.WHITE)
             isChecked = false
@@ -2830,7 +2861,9 @@ class MainActivity : Activity() {
                     .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", dataUri)))
                     .put(JSONObject().put("type", "text").put("text", context.toString()))
                 val body = JSONObject().put("model", UiAgentVisionPolicy.MODEL)
-                    .put("stream", false).put("temperature", 0).put("max_tokens", 240)
+                    .put("stream", false).put("temperature", 0.6).put("top_p", 0.95)
+                    .put("reasoning_effort", "none").put("max_tokens", 240)
+                    .put("response_format", JSONObject().put("type", "json_object"))
                     .put("messages", JSONArray()
                         .put(JSONObject().put("role", "system").put("content", system))
                         .put(JSONObject().put("role", "user").put("content", userParts)))

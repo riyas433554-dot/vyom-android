@@ -101,6 +101,12 @@ internal class VyomApiClient(context: Context) {
 
     class SessionExpiredException : Exception("Session expired. Pair Vyom again.")
 
+    /** Local-only logout: no server DELETE or remote session revocation. */
+    fun logout() {
+        store.clear("pairing_code")
+        store.clear("access_token")
+    }
+
     fun createTask(prompt: String): JSONObject {
         val body = JSONObject().put("prompt", prompt).put("clientRequestId", UUID.randomUUID().toString())
         val task = request("/api/v1/tasks", body, taskToken(), "POST").optJSONObject("task")
