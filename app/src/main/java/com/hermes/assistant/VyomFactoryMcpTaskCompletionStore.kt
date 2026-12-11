@@ -5,7 +5,7 @@ import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Durable success ledger; unchanged issue revisions are never auto-executed twice. */
+/** Durable attempt ledger; unchanged issue revisions are never auto-executed twice after a side effect starts. */
 internal class VyomFactoryMcpTaskCompletionStore internal constructor(
     private val prefs: SharedPreferences
 ) {
@@ -13,30 +13,63 @@ internal class VyomFactoryMcpTaskCompletionStore internal constructor(
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     )
 
+    enum class State { STARTED, COMPLETED }
+
     data class Completion(
         val issueNumber: Int,
         val sourceId: String,
         val idempotencyKey: String,
         val updatedAt: String,
-        val completedAtEpochMs: Long
+        val completedAtEpochMs: Long,
+        val state: State
     )
 
     fun isCompleted(task: VyomFactoryGitHubClient.Task): Boolean = synchronized(LOCK) {
         val identity = identityOf(task)
+        readAll().any { it.sameTaskRevision(identity) && it.state == State.COMPLETED }
+    }
+
+    /** True for both in-flight/interrupted and completed revisions; STARTED is a no-replay fence. */
+    fun isHandled(task: VyomFactoryGitHubClient.Task): Boolean = synchronized(LOCK) {
+        val identity = identityOf(task)
         readAll().any { it.sameTaskRevision(identity) }
     }
 
-    /** Idempotent durable write. Returns false only when the exact revision was already recorded. */
+    /** Persist before any remote side effect. A crash leaves a durable no-replay fence. */
+    fun markStarted(task: VyomFactoryGitHubClient.Task, startedAtEpochMs: Long): Boolean =
+        synchronized(LOCK) {
+            require(startedAtEpochMs > 0L)
+            val identity = identityOf(task)
+            val current = readAll().toMutableList()
+            if (current.any { it.sameTaskRevision(identity) }) return@synchronized false
+            check(current.size < MAX_ENTRIES) {
+                "MCP attempt ledger is full; refusing to discard deduplication history"
+            }
+            current += identity.copy(completedAtEpochMs = startedAtEpochMs, state = State.STARTED)
+            persist(current)
+            true
+        }
+
+    /** Converts a previously-started attempt to completed; duplicate completion is rejected. */
     fun markCompleted(task: VyomFactoryGitHubClient.Task, completedAtEpochMs: Long): Boolean =
         synchronized(LOCK) {
             require(completedAtEpochMs > 0L)
             val identity = identityOf(task)
             val current = readAll().toMutableList()
-            if (current.any { it.sameTaskRevision(identity) }) return@synchronized false
-            check(current.size < MAX_ENTRIES) {
-                "MCP completion ledger is full; refusing to discard deduplication history"
+            val index = current.indexOfFirst { it.sameTaskRevision(identity) }
+            if (index >= 0) {
+                if (current[index].state == State.COMPLETED) return@synchronized false
+                current[index] = current[index].copy(
+                    completedAtEpochMs = completedAtEpochMs,
+                    state = State.COMPLETED
+                )
+                persist(current)
+                return@synchronized true
             }
-            current += identity.copy(completedAtEpochMs = completedAtEpochMs)
+            check(current.size < MAX_ENTRIES) {
+                "MCP attempt ledger is full; refusing to discard deduplication history"
+            }
+            current += identity.copy(completedAtEpochMs = completedAtEpochMs, state = State.COMPLETED)
             persist(current)
             true
         }
@@ -48,7 +81,7 @@ internal class VyomFactoryMcpTaskCompletionStore internal constructor(
         require(sourceId.isNotBlank() && sourceId.length <= 160)
         require(idempotencyKey.isNotBlank() && idempotencyKey.length <= 160)
         require(task.updatedAt.isNotBlank() && task.updatedAt.length <= 80)
-        return Completion(task.number, sourceId, idempotencyKey, task.updatedAt, 1L)
+        return Completion(task.number, sourceId, idempotencyKey, task.updatedAt, 1L, State.STARTED)
     }
 
     private fun Completion.sameTaskRevision(other: Completion): Boolean =
@@ -70,7 +103,8 @@ internal class VyomFactoryMcpTaskCompletionStore internal constructor(
                         sourceId = item.getString("source_id"),
                         idempotencyKey = item.getString("idempotency_key"),
                         updatedAt = item.getString("updated_at"),
-                        completedAtEpochMs = item.getLong("completed_at")
+                        completedAtEpochMs = item.getLong("completed_at"),
+                        state = State.valueOf(item.getString("state"))
                     )
                     require(entry.issueNumber > 0 && entry.sourceId.isNotBlank() &&
                         entry.sourceId.length <= 160 && entry.idempotencyKey.isNotBlank() &&
@@ -81,7 +115,7 @@ internal class VyomFactoryMcpTaskCompletionStore internal constructor(
                 }
             }
         } catch (error: Exception) {
-            throw IllegalStateException("MCP completion ledger is unreadable; refusing automatic dispatch", error)
+            throw IllegalStateException("MCP attempt ledger is unreadable; refusing automatic dispatch", error)
         }
     }
 
@@ -93,10 +127,11 @@ internal class VyomFactoryMcpTaskCompletionStore internal constructor(
                 .put("source_id", entry.sourceId)
                 .put("idempotency_key", entry.idempotencyKey)
                 .put("updated_at", entry.updatedAt)
-                .put("completed_at", entry.completedAtEpochMs))
+                .put("completed_at", entry.completedAtEpochMs)
+                .put("state", entry.state.name))
         }
         check(prefs.edit().putString(KEY_COMPLETED, array.toString()).commit()) {
-            "MCP completion ledger could not be persisted"
+            "MCP attempt ledger could not be persisted"
         }
     }
 
