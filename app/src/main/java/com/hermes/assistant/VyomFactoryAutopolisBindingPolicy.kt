@@ -30,12 +30,12 @@ internal object VyomFactoryAutopolisBindingPolicy {
         "package.json", "package-lock.json", "vite.config.ts", "eslint.config.js",
         "index.html", "tsconfig.json", "tsconfig.app.json", "tsconfig.node.json"
     )
+    private val ALLOWED_DIRECTORIES = ALLOWED_PATHS.toSet() - ALLOWED_ROOT_FILES
 
     fun allowsPath(path: String): Boolean {
         if (!isSafeRelativePath(path)) return false
-        return ALLOWED_PATHS.any { root ->
-            (root in ALLOWED_ROOT_FILES && path == root) || path.startsWith("$root/")
-        }
+        return path in ALLOWED_ROOT_FILES ||
+            ALLOWED_DIRECTORIES.any { root -> path.startsWith("$root/") }
     }
 
     fun requireAllowedPath(path: String) {
