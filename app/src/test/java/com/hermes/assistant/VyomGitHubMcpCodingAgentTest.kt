@@ -9,7 +9,8 @@ import org.junit.Test
 internal class VyomGitHubMcpCodingAgentTest {
     private class FakeProvider(
         private val outputs: MutableList<String>,
-        private val expectedPaths: List<String> = VyomFactoryWorkerBindingPolicy.ALLOWED_PATHS
+        private val expectedPaths: List<String> = VyomFactoryWorkerBindingPolicy.ALLOWED_PATHS,
+        private val expectedBaseSha: String = "a".repeat(40)
     ) : VyomFactoryWorkerModelProvider {
         override val providerId = "fake"
 
@@ -19,7 +20,7 @@ internal class VyomGitHubMcpCodingAgentTest {
         ): VyomFactoryWorkerModelProvider.Response {
             assertTrue(request.systemInstructions.contains("Vyom"))
             assertEquals(77, request.taskNumber)
-            assertEquals("a".repeat(40), request.baseSha)
+            assertEquals(expectedBaseSha, request.baseSha)
             assertEquals(expectedPaths, request.allowedPaths)
             return VyomFactoryWorkerModelProvider.Response(outputs.removeAt(0), 10, 5)
         }
@@ -132,7 +133,8 @@ internal class VyomGitHubMcpCodingAgentTest {
             """{"action":"tool","name":"push_files","arguments":{"owner":"acme","repo":"autopolis","branch":"vyom-agent/autopolis-test","message":"Fix Autopolis","files":[{"path":"src/App.tsx","content":"export {}"}]}}""",
             """{"action":"tool","name":"create_pull_request","arguments":{"owner":"acme","repo":"autopolis","title":"Fix Autopolis","head":"vyom-agent/autopolis-test","base":"main","body":"Fixes #77","draft":true}}""",
             """{"action":"final","message":"Draft PR created."}"""
-        ), expectedPaths = VyomFactoryAutopolisBindingPolicy.ALLOWED_PATHS)
+        ), expectedPaths = VyomFactoryAutopolisBindingPolicy.ALLOWED_PATHS,
+            expectedBaseSha = VyomFactoryAutopolisBindingPolicy.INITIAL_BASE_SHA)
         val agent = VyomGitHubMcpCodingAgent(
             client = VyomGitHubMcpClient({ "test-token" }, transport = transport),
             provider = provider,
