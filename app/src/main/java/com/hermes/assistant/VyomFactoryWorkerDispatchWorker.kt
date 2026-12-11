@@ -70,6 +70,8 @@ internal class VyomFactoryWorkerDispatchWorker(
 
             val client = VyomFactoryGitHubClient(token, registry)
             val taskStore = VyomFactoryTaskStore(context)
+            val completionStore = VyomFactoryMcpTaskCompletionStore(context)
+            VyomFactoryExecutionJournal(context).recoverAtStartup(System.currentTimeMillis())
             val leaseStore = VyomFactoryWorkerLeaseStore(context)
             val pool = VyomFactoryWorkerPool(
                 identityStore = VyomFactoryWorkerIdentityStore(context),
@@ -89,6 +91,12 @@ internal class VyomFactoryWorkerDispatchWorker(
                     )).get(10L, TimeUnit.SECONDS)
                     try {
                         val result = VyomGitHubMcpCodingAgentRuntime.run(context, task, registry, control)
+                        check(result.contains("\\nPull request created: true")) {
+                            "Coding runtime returned without verified draft pull-request creation."
+                        }
+                        check(completionStore.markCompleted(task, System.currentTimeMillis())) {
+                            "Task revision was already completed; refusing duplicate completion."
+                        }
                         setProgressAsync(androidx.work.workDataOf(
                             "runtime_issue_number" to task.number,
                             "runtime_state" to "MCP_CODING_AGENT_RETURNED",
@@ -132,6 +140,9 @@ internal class VyomFactoryWorkerDispatchWorker(
                         dispatched.reason == "ZERO_ELIGIBLE_TASKS" -> "ZERO_ELIGIBLE_TASKS"
                         dispatched.proposedCount > 0 -> "PROPOSAL_CREATED"
                         else -> dispatched.reason
+                    }
+                    if (dispatched.repairedCount > 0 && !stopStore.isStopped()) {
+                        VyomFactoryWorkerDispatchScheduler.enqueueContinuation(context)
                     }
                     Result.success(dispatchData(reason, dispatched))
                 }
