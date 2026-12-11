@@ -110,7 +110,7 @@ jobs:
           APK="output/${{ steps.meta.outputs.apk }}"
           cp app/build/outputs/apk/release/app-release.apk "$APK"
           APK_SIZE_BYTES="$(stat -c%s "$APK")"
-          MIN_APK_SIZE_BYTES=$80000000
+          MIN_APK_SIZE_BYTES=80000000
           echo "Release APK size: $APK_SIZE_BYTES bytes"
           if (( APK_SIZE_BYTES < MIN_APK_SIZE_BYTES )); then
             echo "APK size gate failed: release APK must be at least 80,000,000 bytes (80 MB)."
