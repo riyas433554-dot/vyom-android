@@ -1,0 +1,62 @@
+package com.hermes.assistant
+
+import org.junit.Assert.*
+import org.junit.Test
+
+internal class VyomFactoryAutopolisBindingPolicyTest {
+    @Test fun createsDedicatedAutopolisBindingWithoutReusingWorkerIdentity() {
+        val binding = VyomFactoryAutopolisBindingPolicy.createBinding("a".repeat(40), 1_000L)
+        assertEquals("autopolis", binding.systemId)
+        assertEquals(VyomFactoryAutopolisBindingPolicy.TRUSTED_REPOSITORY_URL, binding.repositoryUrl)
+        assertEquals("a".repeat(40), binding.commitSha)
+        assertEquals(VyomFactoryAutopolisBindingPolicy.ALLOWED_PATHS, binding.allowedPaths)
+        assertNotEquals(VyomFactoryWorkerBindingPolicy.SYSTEM_ID, binding.systemId)
+    }
+
+    @Test fun allowsOnlyExplicitAutopolisSourceScriptAndMigrationRoots() {
+        assertTrue(VyomFactoryAutopolisBindingPolicy.allowsPath("src/App.tsx"))
+        assertTrue(VyomFactoryAutopolisBindingPolicy.allowsPath("scripts/free_media_smoke.py"))
+        assertTrue(VyomFactoryAutopolisBindingPolicy.allowsPath("supabase/migrations/20261201000000_change.sql"))
+        for (path in listOf(
+            "package.json", "vite.config.ts", ".github/workflows/ci.yml",
+            "supabase/config.toml", "../README.md", "/src/App.tsx",
+            "src/../package.json", "src\\App.tsx", "src"
+        )) assertFalse(path, VyomFactoryAutopolisBindingPolicy.allowsPath(path))
+    }
+
+    @Test fun ownerConfirmationIsRequiredAndBindingIsImmutable() {
+        val root = createTempDir(prefix = "autopolis-binding-")
+        try {
+            val registry = VyomFactorySystemRegistry(root)
+            val proposed = VyomFactoryAutopolisBindingPolicy.createBinding("b".repeat(40), 1_000L)
+            assertThrows(IllegalStateException::class.java) {
+                VyomFactoryAutopolisBindingPolicy.register(registry, proposed, ownerConfirmed = false)
+            }
+            assertNull(registry.get("autopolis"))
+            assertEquals(proposed, VyomFactoryAutopolisBindingPolicy.register(
+                registry, proposed, ownerConfirmed = true
+            ))
+            assertThrows(SecurityException::class.java) {
+                VyomFactoryAutopolisBindingPolicy.register(
+                    registry, proposed.copy(commitSha = "c".repeat(40)), ownerConfirmed = true
+                )
+            }
+            assertEquals(proposed, registry.get("autopolis"))
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun existingWorkerBindingRemainsSeparate() {
+        val root = createTempDir(prefix = "autopolis-worker-isolation-")
+        try {
+            val registry = VyomFactorySystemRegistry(root)
+            val worker = VyomFactoryWorkerBindingPolicy.createBinding(
+                VyomFactoryWorkerBindingPolicy.TRUSTED_REPOSITORY_URL, "d".repeat(40), 1_000L
+            )
+            VyomFactoryWorkerBindingPolicy.register(registry, worker, ownerConfirmed = true)
+            val autopolis = VyomFactoryAutopolisBindingPolicy.createBinding("e".repeat(40), 2_000L)
+            VyomFactoryAutopolisBindingPolicy.register(registry, autopolis, ownerConfirmed = true)
+            assertEquals(worker, registry.get("worker"))
+            assertEquals(autopolis, registry.get("autopolis"))
+        } finally { root.deleteRecursively() }
+    }
+}
