@@ -17,10 +17,16 @@ internal class VyomFactoryAutopolisBindingPolicyTest {
         assertTrue(VyomFactoryAutopolisBindingPolicy.allowsPath("src/App.tsx"))
         assertTrue(VyomFactoryAutopolisBindingPolicy.allowsPath("scripts/free_media_smoke.py"))
         assertTrue(VyomFactoryAutopolisBindingPolicy.allowsPath("supabase/migrations/20261201000000_change.sql"))
+        assertTrue(VyomFactoryAutopolisBindingPolicy.allowsPath("package.json"))
+        assertTrue(VyomFactoryAutopolisBindingPolicy.allowsPath("package-lock.json"))
+        assertTrue(VyomFactoryAutopolisBindingPolicy.allowsPath("vite.config.ts"))
+        assertTrue(VyomFactoryAutopolisBindingPolicy.allowsPath("tsconfig.app.json"))
+        assertTrue(VyomFactoryAutopolisBindingPolicy.allowsPath("tests/unit/App.test.tsx"))
+        assertTrue(VyomFactoryAutopolisBindingPolicy.allowsPath("public/logo.svg"))
         for (path in listOf(
-            "package.json", "vite.config.ts", ".github/workflows/ci.yml",
-            "supabase/config.toml", "../README.md", "/src/App.tsx",
-            "src/../package.json", "src\\App.tsx", "src"
+            "Dockerfile", "server.js", "api/handler.ts", "render-worker/index.js",
+            ".github/workflows/ci.yml", "supabase/config.toml", "../README.md",
+            "/src/App.tsx", "src/../package.json", "src\\App.tsx", "src"
         )) assertFalse(path, VyomFactoryAutopolisBindingPolicy.allowsPath(path))
     }
 
