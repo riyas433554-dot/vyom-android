@@ -148,6 +148,7 @@ internal class VyomFactoryAutopolisBindingDialog(
                                 )
                                 invalidateAuthorization()
                                 onStatus("Autopolis binding migrated · ${saved.commitSha.take(12)} · owner confirmed")
+                                dialog.dismiss()
                             } catch (error: Exception) {
                                 onStatus("Autopolis migration rejected · ${error.message ?: error.javaClass.simpleName}")
                             }
@@ -172,6 +173,7 @@ internal class VyomFactoryAutopolisBindingDialog(
                             )
                             invalidateAuthorization()
                             onStatus("Autopolis test repository bound · ${saved.commitSha.take(12)} · owner confirmed")
+                            dialog.dismiss()
                         } catch (error: Exception) {
                             onStatus("Autopolis binding rejected · ${error.message ?: error.javaClass.simpleName}")
                         }
