@@ -11,7 +11,7 @@ internal class VyomFactoryMcpTaskCompletionStoreTest {
         val task = task()
         assertTrue(store.markCompleted(task, 2_000L))
         assertTrue(VyomFactoryMcpTaskCompletionStore(prefs).isCompleted(task))
-        assertTrue(store.markCompleted(task, 3_000L))
+        assertFalse(store.markCompleted(task, 3_000L))
         assertFalse(store.isCompleted(task.copy(updatedAt = "2026-12-11T12:00:00Z")))
         assertFalse(store.isCompleted(task.copy(metadata = task.metadata.copy(sourceId = "new-source"))))
     }
