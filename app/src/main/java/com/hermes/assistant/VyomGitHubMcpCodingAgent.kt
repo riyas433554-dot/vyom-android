@@ -38,8 +38,11 @@ internal class VyomGitHubMcpCodingAgent(
         require(taskNumber > 0 && baseSha.matches(Regex("^[a-f0-9]{40}$"))) {
             "Coding task requires an issue number and exact registered base SHA."
         }
-        require(allowedPaths == VyomFactoryWorkerBindingPolicy.ALLOWED_PATHS) {
-            "Coding agent requires the fixed owner-approved worker path allowlist."
+        require(allowedPaths == VyomFactoryWorkerBindingPolicy.ALLOWED_PATHS ||
+            (allowProtectedBaseBranch &&
+                allowedPaths == VyomFactoryAutopolisBindingPolicy.ALLOWED_PATHS &&
+                pathPolicy === VyomFactoryAutopolisBindingPolicy::allowsPath)) {
+            "Coding agent requires one of the fixed owner-approved system path allowlists."
         }
         require(baseBranch.isNotBlank() && (baseBranch !in PROTECTED_BASE_BRANCHES || allowProtectedBaseBranch)) {
             "Protected base branches are blocked unless an explicitly routed system policy permits PR-only use."
