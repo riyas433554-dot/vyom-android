@@ -26,9 +26,16 @@ internal object VyomFactoryAutopolisBindingPolicy {
         )
     }
 
+    private val ALLOWED_ROOT_FILES = setOf(
+        "package.json", "package-lock.json", "vite.config.ts", "eslint.config.js",
+        "index.html", "tsconfig.json", "tsconfig.app.json", "tsconfig.node.json"
+    )
+
     fun allowsPath(path: String): Boolean {
         if (!isSafeRelativePath(path)) return false
-        return ALLOWED_PATHS.any { root -> path == root || path.startsWith("$root/") }
+        return ALLOWED_PATHS.any { root ->
+            (root in ALLOWED_ROOT_FILES && path == root) || path.startsWith("$root/")
+        }
     }
 
     fun requireAllowedPath(path: String) {
