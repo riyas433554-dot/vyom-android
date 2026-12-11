@@ -5,8 +5,15 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 internal class VyomFactoryTaskRoutingPolicyTest {
-    @Test fun unmarkedLegacyTaskContinuesUsingSelfUpdateWorker() {
-        assertEquals("worker", VyomFactoryTaskRoutingPolicy.systemId("Fix Vyom self-update"))
+    @Test fun unmarkedTaskTargetsAutopolisTestRepository() {
+        assertEquals("autopolis", VyomFactoryTaskRoutingPolicy.systemId("Fix Autopolis test task"))
+    }
+
+    @Test fun explicitWorkerMarkerRoutesOnlyToSelfUpdateWorker() {
+        assertEquals(
+            "worker",
+            VyomFactoryTaskRoutingPolicy.systemId("Fix Vyom self-update\n<!-- VYOM_FACTORY_SYSTEM:worker -->")
+        )
     }
 
     @Test fun explicitAutopolisMarkerRoutesOnlyToAutopolis() {
