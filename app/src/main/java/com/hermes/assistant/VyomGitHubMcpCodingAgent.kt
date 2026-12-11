@@ -373,6 +373,7 @@ internal object VyomGitHubMcpCodingAgentRuntime {
         val description = task.body
             .replace(Regex("<!--\\s*VYOM_FACTORY_META:.*?\\s*-->", RegexOption.DOT_MATCHES_ALL), " ")
             .replace(Regex("<!--\\s*VYOM_FACTORY_EXECUTION:.*?\\s*-->", RegexOption.DOT_MATCHES_ALL), " ")
+            .replace(Regex("<!--\\s*VYOM_FACTORY_SYSTEM:.*?\\s*-->"), " ")
             .trim()
         require(task.number > 0 && task.title.isNotBlank() && task.title.length <= 500 &&
             description.length <= 8_000) { "Coding task content is outside the runtime limits." }
