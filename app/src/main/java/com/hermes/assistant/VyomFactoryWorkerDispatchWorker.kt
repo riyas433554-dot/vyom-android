@@ -90,6 +90,9 @@ internal class VyomFactoryWorkerDispatchWorker(
                         "runtime_state" to "MCP_CODING_AGENT_STARTED"
                     )).get(10L, TimeUnit.SECONDS)
                     try {
+                        check(completionStore.markStarted(task, System.currentTimeMillis())) {
+                            "Task revision was already attempted; automatic replay is blocked."
+                        }
                         val result = VyomGitHubMcpCodingAgentRuntime.run(context, task, registry, control)
                         check(result.contains("\nPull request created: true")) {
                             "Coding runtime returned without verified draft pull-request creation."
@@ -123,14 +126,14 @@ internal class VyomFactoryWorkerDispatchWorker(
                 shouldDispatch = { task ->
                     proposalStore.pending().isEmpty() &&
                         !proposalStore.isHandled(task) &&
-                        !completionStore.isCompleted(task)
+                        !completionStore.isHandled(task)
                 },
                 maxConcurrentSessions = 1,
                 dispatchSkipReason = { task ->
                     when {
                         proposalStore.pending().isNotEmpty() -> "PENDING_PROPOSAL_QUEUE"
                         proposalStore.isHandled(task) -> "ALREADY_HANDLED"
-                        completionStore.isCompleted(task) -> "MCP_TASK_REVISION_ALREADY_COMPLETED"
+                        completionStore.isHandled(task) -> "MCP_TASK_REVISION_ALREADY_ATTEMPTED"
                         else -> "ALREADY_HANDLED_OR_PENDING"
                     }
                 }
