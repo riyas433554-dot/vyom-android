@@ -7,7 +7,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 internal class VyomGitHubMcpCodingAgentTest {
-    private class FakeProvider(private val outputs: MutableList<String>) : VyomFactoryWorkerModelProvider {
+    private class FakeProvider(
+        private val outputs: MutableList<String>,
+        private val expectedPaths: List<String> = VyomFactoryWorkerBindingPolicy.ALLOWED_PATHS
+    ) : VyomFactoryWorkerModelProvider {
         override val providerId = "fake"
 
         override fun generate(
@@ -17,7 +20,7 @@ internal class VyomGitHubMcpCodingAgentTest {
             assertTrue(request.systemInstructions.contains("Vyom"))
             assertEquals(77, request.taskNumber)
             assertEquals("a".repeat(40), request.baseSha)
-            assertEquals(VyomFactoryWorkerBindingPolicy.ALLOWED_PATHS, request.allowedPaths)
+            assertEquals(expectedPaths, request.allowedPaths)
             return VyomFactoryWorkerModelProvider.Response(outputs.removeAt(0), 10, 5)
         }
     }
@@ -118,6 +121,38 @@ internal class VyomGitHubMcpCodingAgentTest {
         assertEquals("feature/repair", transport.calls[1].second.getString("from_branch"))
         assertEquals("vyom-agent/test-run", transport.calls[2].second.getString("branch"))
         assertEquals("feature/repair", transport.calls[3].second.getString("base"))
+    }
+
+    @Test
+    fun autopolisBindingCanUseMainOnlyAsProtectedPullRequestBaseAndItsOwnPathPolicy() {
+        val transport = FakeTransport()
+        val provider = FakeProvider(mutableListOf(
+            """{"action":"tool","name":"get_file_contents","arguments":{"owner":"acme","repo":"autopolis","path":"src/App.tsx","ref":"main"}}""",
+            """{"action":"tool","name":"create_branch","arguments":{"owner":"acme","repo":"autopolis","branch":"vyom-agent/autopolis-test","from_branch":"main"}}""",
+            """{"action":"tool","name":"push_files","arguments":{"owner":"acme","repo":"autopolis","branch":"vyom-agent/autopolis-test","message":"Fix Autopolis","files":[{"path":"src/App.tsx","content":"export {}"}]}}""",
+            """{"action":"tool","name":"create_pull_request","arguments":{"owner":"acme","repo":"autopolis","title":"Fix Autopolis","head":"vyom-agent/autopolis-test","base":"main","body":"Fixes #77","draft":true}}""",
+            """{"action":"final","message":"Draft PR created."}"""
+        ), expectedPaths = VyomFactoryAutopolisBindingPolicy.ALLOWED_PATHS)
+        val agent = VyomGitHubMcpCodingAgent(
+            client = VyomGitHubMcpClient({ "test-token" }, transport = transport),
+            provider = provider,
+            keyStore = FakeKeyStore(),
+            repository = "acme/autopolis",
+            taskNumber = 77,
+            baseBranch = "main",
+            baseSha = VyomFactoryAutopolisBindingPolicy.INITIAL_BASE_SHA,
+            allowedPaths = VyomFactoryAutopolisBindingPolicy.ALLOWED_PATHS,
+            branchName = "vyom-agent/autopolis-test",
+            issueReference = "#77",
+            pathPolicy = VyomFactoryAutopolisBindingPolicy::allowsPath,
+            allowProtectedBaseBranch = true
+        )
+        val result = agent.run("Fix Autopolis task")
+        assertTrue(result.contains("Pull request created: true"))
+        assertEquals(
+            listOf("get_file_contents", "create_branch", "push_files", "create_pull_request"),
+            transport.calls.map { it.first }
+        )
     }
 
     @Test(expected = SecurityException::class)
