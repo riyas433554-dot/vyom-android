@@ -190,6 +190,11 @@ class MainActivity : Activity() {
     private var mainPanel: LinearLayout? = null
     private var dockBar: LinearLayout? = null
     private var taskRefreshInFlight = false
+    private var autopolisMissionSnapshot: JSONObject? = null
+    private var autopolisTasksSnapshot: List<JSONObject> = emptyList()
+    private var autopolisBacklogTruncated = false
+    private var autopolisError: String? = null
+    private var autopolisLastRefreshAt = 0L
     private var factoryWorkerPool: VyomFactoryWorkerPool? = null
     private val tasksById = linkedMapOf<String, JSONObject>()
     private var orbitHomeView: OrbitHomeView? = null
@@ -5477,6 +5482,7 @@ class MainActivity : Activity() {
     private fun refreshTasks() {
         if (!tasksTabVisible || taskRefreshInFlight || isFinishing || isDestroyed) return
         taskRefreshInFlight = true
+        val refreshAutopolis = System.currentTimeMillis() - autopolisLastRefreshAt >= AUTOPOLIS_REFRESH_INTERVAL_MS
         io.execute {
             try {
                 val ids = api.savedTaskIds()
@@ -5486,8 +5492,23 @@ class MainActivity : Activity() {
                         null
                     }
                 }
+                val missionResult = if (refreshAutopolis) runCatching { api.getAutopolisMission() } else null
+                val backlogResult = if (refreshAutopolis) runCatching { api.listAutopolisTasks() } else null
                 runOnUiThread {
                     updated.forEach { tasksById[it.optString("id")] = it }
+                    if (refreshAutopolis) {
+                        autopolisLastRefreshAt = System.currentTimeMillis()
+                        missionResult?.onSuccess { autopolisMissionSnapshot = it }
+                        backlogResult?.onSuccess { response ->
+                            autopolisTasksSnapshot = AutopolisMissionApiContract.tasksFromResponse(response)
+                            autopolisBacklogTruncated = AutopolisMissionApiContract.isTruncated(response)
+                        }
+                        val failure = missionResult?.exceptionOrNull() ?: backlogResult?.exceptionOrNull()
+                        autopolisError = failure?.let(::autopolisErrorMessage)
+                        if (failure is VyomApiClient.TaskApiException && failure.statusCode == 401) {
+                            showPairingRequired()
+                        }
+                    }
                     renderTasks()
                     renderFiles()
                     if (updated.isEmpty() && tasksById.isEmpty()) {
@@ -5511,6 +5532,17 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun autopolisErrorMessage(error: Throwable): String = when (error) {
+        is VyomApiClient.TaskApiException -> when (error.statusCode) {
+            401 -> "Autopolis session expired. Pair Vyom again."
+            503 -> "Autopolis mission bridge is not configured or currently unavailable (503)."
+            else -> "Autopolis mission request failed (HTTP ${error.statusCode})."
+        }
+        is VyomApiClient.HttpStatusException ->
+            "Autopolis mission bridge returned HTTP ${error.statusCode}."
+        else -> "Autopolis mission data could not be loaded. Generic Hermes tasks remain available."
     }
 
     private fun renderSavedTasksPendingRefresh() {
@@ -5615,6 +5647,7 @@ class MainActivity : Activity() {
             })
         }
         taskList.addView(dashboard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        renderAutopolisDashboard()
         if (allTasks.isEmpty()) {
             taskList.addView(TextView(this).apply {
                 text = "No tasks yet. Create one above."
@@ -5742,6 +5775,152 @@ class MainActivity : Activity() {
             }
             taskList.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
+    }
+
+    private fun renderAutopolisDashboard() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13), dp(12), dp(13), dp(12))
+            background = VyomTheme.glass(this@MainActivity, VyomTheme.RADIUS_LARGE_DP, Color.rgb(0, 190, 255))
+        }
+        panel.addView(TextView(this).apply {
+            text = "AUTOPOLIS MISSION"
+            textSize = 10f
+            letterSpacing = 0.12f
+            setTextColor(Color.rgb(0, 210, 255))
+        })
+        val mission = autopolisMissionSnapshot
+        if (mission == null) {
+            panel.addView(TextView(this).apply {
+                text = autopolisError ?: "Connecting to the Autopolis mission bridge…"
+                textSize = 12f
+                setTextColor(if (autopolisError == null) Color.LTGRAY else Color.rgb(255, 170, 150))
+                setPadding(0, dp(7), 0, dp(6))
+            })
+        } else {
+            val missionStatus = mission.optString("status", "unknown").ifBlank { "unknown" }
+            panel.addView(TextView(this).apply {
+                text = "MISSION STATUS  •  ${missionStatus.uppercase()}"
+                textSize = 13f
+                typeface = Typeface.MONOSPACE
+                setTextColor(VyomDesignSpec.taskStatusAccent(missionStatus.lowercase()))
+                setPadding(0, dp(7), 0, dp(4))
+            })
+            val currentId = mission.opt("current_task_id")?.toString()?.takeIf { it.isNotBlank() && it != "null" }
+            val currentTitle = mission.optString("current_task_title").takeIf { it.isNotBlank() && it != "null" }
+            panel.addView(TextView(this).apply {
+                text = if (currentId == null) "Current task: none" else
+                    "Current task #$currentId" + (currentTitle?.let { " · $it" } ?: "")
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                setPadding(0, 0, 0, dp(5))
+            })
+            panel.addView(TextView(this).apply {
+                text = "Completed: ${mission.optInt("completed_count", 0).coerceAtLeast(0)}  •  " +
+                    "Backlog: ${mission.optInt("backlog_count", 0).coerceAtLeast(0)} / " +
+                    "${mission.optInt("backlog_total", 0).coerceAtLeast(0)}"
+                textSize = 11f
+                setTextColor(Color.LTGRAY)
+            })
+            if (!autopolisError.isNullOrBlank()) {
+                panel.addView(TextView(this).apply {
+                    text = autopolisError
+                    textSize = 11f
+                    setTextColor(Color.rgb(255, 170, 150))
+                    setPadding(0, dp(5), 0, dp(2))
+                })
+            }
+
+            val requirements = mission.optJSONArray("configuration_requirements") ?: JSONArray()
+            if (requirements.length() > 0) {
+                panel.addView(TextView(this).apply {
+                    text = "INBOX REQUIREMENTS"
+                    textSize = 10f
+                    setTextColor(Color.rgb(255, 205, 125))
+                    setPadding(0, dp(8), 0, dp(4))
+                })
+                for (index in 0 until minOf(requirements.length(), 8)) {
+                    val item = requirements.optJSONObject(index) ?: continue
+                    val title = item.optString("title", "Configuration required").take(180)
+                    val key = item.optString("key").take(100)
+                    val instructions = item.optString("instructions").take(260)
+                    panel.addView(TextView(this).apply {
+                        text = "• $title" +
+                            (if (key.isNotBlank()) "\n$key" else "") +
+                            (if (instructions.isNotBlank()) "\n$instructions" else "")
+                        textSize = 11f
+                        setTextColor(Color.LTGRAY)
+                        setPadding(dp(3), dp(3), 0, dp(5))
+                        setTextIsSelectable(true)
+                    })
+                }
+            }
+            val unsupported = mission.optJSONArray("unsupported_tasks")
+            if (unsupported != null && unsupported.length() > 0) {
+                panel.addView(TextView(this).apply {
+                    text = "Blocked / unsupported tasks: ${unsupported.length()}"
+                    textSize = 11f
+                    setTextColor(Color.rgb(255, 190, 120))
+                    setPadding(0, dp(3), 0, dp(3))
+                })
+            }
+        }
+
+        panel.addView(TextView(this).apply {
+            text = "AUTOPOLIS BACKLOG  •  ${autopolisTasksSnapshot.size} loaded"
+            textSize = 10f
+            setTextColor(Color.rgb(150, 190, 220))
+            setPadding(0, dp(8), 0, dp(4))
+        })
+        if (autopolisTasksSnapshot.isEmpty()) {
+            panel.addView(TextView(this).apply {
+                text = if (autopolisError == null) "No non-terminal Autopolis tasks returned." else
+                    "Backlog unavailable. Check bridge status and server configuration."
+                textSize = 11f
+                setTextColor(Color.LTGRAY)
+                setPadding(0, 0, 0, dp(5))
+            })
+        } else {
+            autopolisTasksSnapshot.take(12).forEach { task ->
+                val id = task.optInt("id", 0)
+                val title = task.optString("title", "Autopolis task #$id").take(180)
+                val state = task.optString("status", "unknown").take(40)
+                val priority = task.optString("priority").take(20)
+                val company = task.optString("company_name").take(80)
+                val team = task.optString("team_name").take(80)
+                val repository = task.optString("target_repository").take(120)
+                val bindingError = task.optString("repository_binding_error")
+                panel.addView(TextView(this).apply {
+                    text = "#$id  •  ${state.uppercase()}" +
+                        (priority.takeIf { it.isNotBlank() }?.let { "  •  $it" } ?: "") +
+                        "\n$title" +
+                        (company.takeIf { it.isNotBlank() }?.let { "\nCompany: $it" } ?: "") +
+                        (team.takeIf { it.isNotBlank() }?.let { "  •  Team: $it" } ?: "") +
+                        (repository.takeIf { it.isNotBlank() }?.let { "\nRepo: $it" } ?: "") +
+                        (bindingError.takeIf { it.isNotBlank() }?.let { "\nRepository binding: unavailable" } ?: "")
+                    textSize = 11f
+                    setTextColor(Color.WHITE)
+                    setTextIsSelectable(true)
+                    setPadding(dp(3), dp(5), 0, dp(5))
+                })
+            }
+        }
+        if (autopolisBacklogTruncated) {
+            panel.addView(TextView(this).apply {
+                text = "More tasks exist, but this bridge version exposes only the first page. No false Load More action is shown."
+                textSize = 10f
+                setTextColor(Color.rgb(255, 205, 125))
+                setPadding(0, dp(4), 0, dp(4))
+            })
+        }
+        panel.addView(Button(this).apply {
+            text = "REFRESH AUTOPOLIS"
+            setOnClickListener {
+                autopolisLastRefreshAt = 0L
+                refreshTasks()
+            }
+        }, LinearLayout.LayoutParams(-1, dp(40)))
+        taskList.addView(panel, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
     }
 
     private fun renderFiles() {
@@ -6260,6 +6439,7 @@ class MainActivity : Activity() {
         private const val REQUEST_DELETE_DOCUMENT = 705
         private const val REQUEST_INSTALL_DOCUMENT = 706
         private const val TASK_POLL_MS = 4_000L
+        private const val AUTOPOLIS_REFRESH_INTERVAL_MS = 30_000L
         private const val SESSION_EXPIRED_MESSAGE = "Session expired, dobara pair karo."
     }
 }
