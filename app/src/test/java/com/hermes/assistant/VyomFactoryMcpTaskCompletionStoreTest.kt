@@ -16,6 +16,20 @@ internal class VyomFactoryMcpTaskCompletionStoreTest {
         assertFalse(store.isCompleted(task.copy(metadata = task.metadata.copy(sourceId = "new-source"))))
     }
 
+    @Test fun startedAttemptSurvivesCrashAndBlocksAutomaticReplayUntilMarkedComplete() {
+        val prefs = MemoryPrefs()
+        val store = VyomFactoryMcpTaskCompletionStore(prefs)
+        val task = task(issue = 21)
+        assertTrue(store.markStarted(task, 1_500L))
+        assertTrue(VyomFactoryMcpTaskCompletionStore(prefs).isHandled(task))
+        assertFalse(store.isCompleted(task))
+        assertFalse(store.markStarted(task, 1_600L))
+        assertTrue(store.markCompleted(task, 2_000L))
+        assertTrue(VyomFactoryMcpTaskCompletionStore(prefs).isCompleted(task))
+        assertFalse(store.markStarted(task, 2_100L))
+        assertFalse(store.markCompleted(task, 2_200L))
+    }
+
     @Test fun completionForOneIssueDoesNotSuppressAnotherIssue() {
         val store = VyomFactoryMcpTaskCompletionStore(MemoryPrefs())
         assertTrue(store.markCompleted(task(issue = 11), 2_000L))
