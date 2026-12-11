@@ -40,8 +40,7 @@ internal class VyomGitHubMcpCodingAgent(
         }
         require(allowedPaths == VyomFactoryWorkerBindingPolicy.ALLOWED_PATHS ||
             (allowProtectedBaseBranch &&
-                allowedPaths == VyomFactoryAutopolisBindingPolicy.ALLOWED_PATHS &&
-                pathPolicy === VyomFactoryAutopolisBindingPolicy::allowsPath)) {
+                allowedPaths == VyomFactoryAutopolisBindingPolicy.ALLOWED_PATHS)) {
             "Coding agent requires one of the fixed owner-approved system path allowlists."
         }
         require(baseBranch.isNotBlank() && (baseBranch !in PROTECTED_BASE_BRANCHES || allowProtectedBaseBranch)) {
