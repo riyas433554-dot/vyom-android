@@ -9,6 +9,8 @@ on:
         default: "0.4.1"
         type: string
   push:
+    branches:
+      - "fix/restore-6f75b0e"
     tags:
       - "vyom-v*"
 
@@ -19,10 +21,11 @@ jobs:
   build:
     if: >-
       startsWith(github.ref, 'refs/tags/vyom-v') ||
+      (github.ref == 'refs/heads/fix/restore-6f75b0e' &&
+       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) ||
       (github.event_name == 'workflow_dispatch' &&
        (github.ref == 'refs/heads/feature/real-worker-model' ||
-        github.ref == 'refs/heads/feature/vyom-github-mcp-coding-agent' ||
-        github.ref == 'refs/heads/fix/restore-6f75b0e'))
+        github.ref == 'refs/heads/feature/vyom-github-mcp-coding-agent'))
     environment:
       name: vyom-release-signing
     permissions:
@@ -69,6 +72,15 @@ jobs:
           unset ENCODED
           test -s "$KEYSTORE" || { echo "Decoded keystore is empty"; exit 1; }
           keytool -list -keystore "$KEYSTORE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          ACTUAL_CERT_SHA256="$(keytool -exportcert -keystore "$KEYSTORE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" | sha256sum | cut -d ' ' -f 1 | tr '[:upper:]' '[:lower:]')"
+          EXPECTED_CERT_SHA256="$(tr -d '[:space:]' < config/release-certificate.sha256 | tr '[:upper:]' '[:lower:]')"
+          [[ "$EXPECTED_CERT_SHA256" =~ ^[a-f0-9]{64}$ ]] || { echo "Fixed release certificate identity file is invalid"; exit 1; }
+          echo "Keystore certificate SHA-256: $ACTUAL_CERT_SHA256"
+          if [[ "$ACTUAL_CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]]; then
+            echo "STOP: signing keystore certificate does not match the installed Vyom baseline; APK build was not started."
+            exit 1
+          fi
+          echo "Keystore certificate matches installed Vyom baseline; release build may proceed."
           if keytool -certreq -alias "$ANDROID_KEY_ALIAS" -file "$RUNNER_TEMP/vyom-key-check.csr" -keystore "$KEYSTORE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -keypass "$ANDROID_KEY_PASSWORD" >/dev/null 2>&1; then
             VERIFIED_KEY_PASSWORD="$ANDROID_KEY_PASSWORD"
           elif keytool -certreq -alias "$ANDROID_KEY_ALIAS" -file "$RUNNER_TEMP/vyom-key-check.csr" -keystore "$KEYSTORE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -keypass "$ANDROID_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
