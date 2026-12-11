@@ -65,6 +65,24 @@ internal class VyomFactoryAutopolisBindingPolicyTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun runtimeRejectsARegistryEntryOutsideTheFixedAutopolisRepository() {
+        val root = createTempDir(prefix = "autopolis-invalid-binding-")
+        try {
+            val registry = VyomFactorySystemRegistry(root)
+            val invalid = VyomFactorySystemRegistry.Binding(
+                systemId = "autopolis",
+                repositoryUrl = "https://github.com/attacker/untrusted",
+                commitSha = "a".repeat(40),
+                allowedPaths = VyomFactoryAutopolisBindingPolicy.ALLOWED_PATHS,
+                registeredAtEpochMs = 1_000L
+            )
+            registry.register(invalid, ownerConfirmed = true)
+            assertThrows(SecurityException::class.java) {
+                VyomFactoryAutopolisBindingPolicy.requireBinding(registry)
+            }
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun migrationRequiresOwnerConfirmationAndCompareAndSwap() {
         val root = createTempDir(prefix = "autopolis-binding-migration-")
         try {

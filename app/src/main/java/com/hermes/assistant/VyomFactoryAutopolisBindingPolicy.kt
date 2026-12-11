@@ -5,7 +5,6 @@ internal object VyomFactoryAutopolisBindingPolicy {
     const val SYSTEM_ID = "autopolis"
     const val BASE_BRANCH = "main"
     const val TRUSTED_REPOSITORY_URL = "https://github.com/riyas433554-dot/autopolis-royal-v3"
-    const val INITIAL_BASE_SHA = "5cea4d59107ec286e26fa7c442555cdab1e523a8"
     val ALLOWED_PATHS = listOf(
         "src", "scripts", "supabase/migrations", "test", "tests", "public",
         "package.json", "package-lock.json", "vite.config.ts", "eslint.config.js",
@@ -65,9 +64,15 @@ internal object VyomFactoryAutopolisBindingPolicy {
         return registry.register(proposed, ownerConfirmed = true)
     }
 
-    fun requireBinding(registry: VyomFactorySystemRegistry): VyomFactorySystemRegistry.Binding =
-        registry.get(SYSTEM_ID)
+    fun requireBinding(registry: VyomFactorySystemRegistry): VyomFactorySystemRegistry.Binding {
+        val binding = registry.get(SYSTEM_ID)
             ?: throw SecurityException("Owner-approved Autopolis repository binding is missing.")
+        if (binding.repositoryUrl != TRUSTED_REPOSITORY_URL || binding.allowedPaths != ALLOWED_PATHS) {
+            throw SecurityException("Autopolis binding does not match its fixed repository and allowlist.")
+        }
+        createBinding(binding.commitSha, binding.registeredAtEpochMs)
+        return binding
+    }
 
     fun migrate(
         registry: VyomFactorySystemRegistry,
