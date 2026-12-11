@@ -26,7 +26,8 @@ internal class VyomFactoryAutopolisBindingPolicyTest {
         for (path in listOf(
             "Dockerfile", "server.js", "api/handler.ts", "render-worker/index.js",
             ".github/workflows/ci.yml", "supabase/config.toml", "../README.md",
-            "/src/App.tsx", "src/../package.json", "src\\App.tsx", "src"
+            "/src/App.tsx", "src/../package.json", "src\\App.tsx", "src",
+            "package.json/child", "index.html/child", "tsconfig.json/child"
         )) assertFalse(path, VyomFactoryAutopolisBindingPolicy.allowsPath(path))
     }
 
