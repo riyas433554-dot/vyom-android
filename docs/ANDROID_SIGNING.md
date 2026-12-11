@@ -5,7 +5,7 @@
 - Android application ID: `com.vyom.assistant` (must not change).
 - Kotlin/Android namespace: `com.hermes.assistant` (must not change).
 - Historical base version: `0.3.0`, versionCode `3`; current uploaded baseline: `0.3.1`, versionCode `11`.
-- Final target version: `0.4.1`; release versionCode is the unique GitHub Actions run number.
+- Final target version: `0.4.1`; release versionCode is `100000 +` the unique release-workflow run number. The next release run is #38, so expected versionCode is `100038`; this exceeds previous debug-run versionCodes as well as release #33 code `33`.
 - Current pinned release certificate SHA-256 from `config/release-certificate.sha256` and verified release #33:
   `f09e7db38a8eb4d95f036d495018912a62834bfbe9a3842ba2dfb58b8da2d762`.
 - The older `7A:75…9F:0A` certificate documented in the November audit was superseded; do not use it for current releases.
@@ -63,5 +63,5 @@ Exact source SHA `36e9c5c431a59cbfcc05efb3e66baa1f48d7d551`: Full CI run `416255
 
 - Current source of truth: `config/release-certificate.sha256` = `f09e7db38a8eb4d95f036d495018912a62834bfbe9a3842ba2dfb58b8da2d762`.
 - The uploaded 0.3.1 baseline APK (versionCode 11) and signed release #33 (0.4.0, versionCode 33) both carried this same certificate identity.
-- The final 0.4.1 release uses the same pinned certificate and a versionCode from the unique workflow run number, so it is designed to update the matching baseline in place. The phone's installed certificate has not been independently read; do not uninstall pre-emptively.
+- The final 0.4.1 release uses the same pinned certificate and versionCode `100000 + release run number`, so it is designed to update both release-signed and earlier CI-debug builds in place. The phone's installed certificate has not been independently read; do not uninstall pre-emptively.
 - Current exact-head CI and signed artifact still need to pass before the final APK is ready.
