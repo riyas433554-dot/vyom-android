@@ -5,6 +5,7 @@ internal object VyomFactoryAutopolisBindingPolicy {
     const val SYSTEM_ID = "autopolis"
     const val BASE_BRANCH = "main"
     const val TRUSTED_REPOSITORY_URL = "https://github.com/riyas433554-dot/autopolis-royal-v3"
+    const val INITIAL_BASE_SHA = "5cea4d59107ec286e26fa7c442555cdab1e523a8"
     val ALLOWED_PATHS = listOf("src", "scripts", "supabase/migrations")
 
     fun createBinding(baseSha: String, registeredAtEpochMs: Long): VyomFactorySystemRegistry.Binding {
