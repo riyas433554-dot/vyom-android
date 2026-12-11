@@ -59,8 +59,8 @@ internal object VyomFactoryAutopolisBindingPolicy {
     }
 
     private fun isSafeRelativePath(path: String): Boolean {
-        if (path.isBlank() || path.startsWith("/") || path.startsWith("\\\\") ||
-            path.contains("\\\\") || path.any { it.isISOControl() }) return false
+        if (path.isBlank() || path.startsWith("/") || path.startsWith("\\") ||
+            path.contains("\\") || path.any { it.isISOControl() }) return false
         val parts = path.split("/")
         if (parts.any { it.isBlank() || it == "." || it == ".." }) return false
         if (path.matches(Regex("^[A-Za-z]:.*"))) return false
