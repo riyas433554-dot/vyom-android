@@ -1,0 +1,64 @@
+package com.hermes.assistant
+
+/** Dedicated, owner-approved binding for Autopolis tasks; never aliases the self-update worker. */
+internal object VyomFactoryAutopolisBindingPolicy {
+    const val SYSTEM_ID = "autopolis"
+    const val BASE_BRANCH = "main"
+    const val TRUSTED_REPOSITORY_URL = "https://github.com/riyas433554-dot/autopolis-royal-v3"
+    val ALLOWED_PATHS = listOf("src", "scripts", "supabase/migrations")
+
+    fun createBinding(baseSha: String, registeredAtEpochMs: Long): VyomFactorySystemRegistry.Binding {
+        require(baseSha.matches(Regex("^[a-f0-9]{40}$"))) {
+            "Autopolis base SHA must be the exact 40-character lowercase hexadecimal commit"
+        }
+        require(registeredAtEpochMs > 0L)
+        return VyomFactorySystemRegistry.Binding(
+            systemId = SYSTEM_ID,
+            repositoryUrl = TRUSTED_REPOSITORY_URL,
+            commitSha = baseSha,
+            allowedPaths = ALLOWED_PATHS,
+            registeredAtEpochMs = registeredAtEpochMs
+        )
+    }
+
+    fun allowsPath(path: String): Boolean {
+        if (!isSafeRelativePath(path)) return false
+        return ALLOWED_PATHS.any { root -> path.startsWith("$root/") }
+    }
+
+    fun requireAllowedPath(path: String) {
+        if (!allowsPath(path)) {
+            throw SecurityException("Autopolis path is outside the approved source, scripts, and migration roots")
+        }
+    }
+
+    fun register(
+        registry: VyomFactorySystemRegistry,
+        proposed: VyomFactorySystemRegistry.Binding,
+        ownerConfirmed: Boolean
+    ): VyomFactorySystemRegistry.Binding {
+        check(ownerConfirmed) { "Owner confirmation is required to bind Autopolis" }
+        require(proposed.systemId == SYSTEM_ID)
+        require(proposed.repositoryUrl == TRUSTED_REPOSITORY_URL)
+        require(proposed.allowedPaths == ALLOWED_PATHS)
+        createBinding(proposed.commitSha, proposed.registeredAtEpochMs)
+        val existing = registry.get(SYSTEM_ID)
+        if (existing != null) {
+            if (existing.repositoryUrl == proposed.repositoryUrl &&
+                existing.commitSha == proposed.commitSha &&
+                existing.allowedPaths == proposed.allowedPaths
+            ) return existing
+            throw SecurityException("Autopolis already has a different immutable binding; explicit migration is required")
+        }
+        return registry.register(proposed, ownerConfirmed = true)
+    }
+
+    private fun isSafeRelativePath(path: String): Boolean {
+        if (path.isBlank() || path.startsWith("/") || path.startsWith("\\\\") ||
+            path.contains("\\\\") || path.any { it.isISOControl() }) return false
+        val parts = path.split("/")
+        if (parts.any { it.isBlank() || it == "." || it == ".." }) return false
+        if (path.matches(Regex("^[A-Za-z]:.*"))) return false
+        return true
+    }
+}
