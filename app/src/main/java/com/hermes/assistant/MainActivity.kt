@@ -2177,7 +2177,7 @@ class MainActivity : Activity() {
         }
         content.addView(input, LinearLayout.LayoutParams(-1, -2))
         val visionToggle = CheckBox(this).apply {
-            text = "Enable visual AI — send current screenshots to NVIDIA for Canvas/timeline understanding"
+            text = "Enable visual AI — send current screenshots to Nemotron 3.5 Super VL for Canvas/timeline understanding"
             textSize = 12f
             setTextColor(Color.WHITE)
             isChecked = false
@@ -2861,7 +2861,9 @@ class MainActivity : Activity() {
                     .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", dataUri)))
                     .put(JSONObject().put("type", "text").put("text", context.toString()))
                 val body = JSONObject().put("model", UiAgentVisionPolicy.MODEL)
-                    .put("stream", false).put("temperature", 0).put("max_tokens", 240)
+                    .put("stream", false).put("temperature", 0.6).put("top_p", 0.95)
+                    .put("reasoning_effort", "none").put("max_tokens", 240)
+                    .put("response_format", JSONObject().put("type", "json_object"))
                     .put("messages", JSONArray()
                         .put(JSONObject().put("role", "system").put("content", system))
                         .put(JSONObject().put("role", "user").put("content", userParts)))
