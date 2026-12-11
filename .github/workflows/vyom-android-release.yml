@@ -94,7 +94,7 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/vyom-v* ]]; then VERSION="${GITHUB_REF_NAME#vyom-v}"; else VERSION="${INPUT_VERSION_NAME:-0.4.1}"; fi
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]] || { echo "Invalid version name"; exit 1; }
           VERSION_CODE=12
-          [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]] && (( VERSION_CODE <= 2100000000 )) || { echo "GITHUB_RUN_NUMBER is outside Android versionCode range"; exit 1; }
+          [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]] && (( VERSION_CODE <= 2100000000 )) || { echo "Android versionCode is outside the supported range"; exit 1; }
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "apk=vyom-$VERSION-${GITHUB_SHA::7}.apk" >> "$GITHUB_OUTPUT"
@@ -110,13 +110,13 @@ jobs:
           APK="output/${{ steps.meta.outputs.apk }}"
           cp app/build/outputs/apk/release/app-release.apk "$APK"
           APK_SIZE_BYTES="$(stat -c%s "$APK")"
-          MIN_APK_SIZE_BYTES=$((80 * 1024 * 1024))
+          MIN_APK_SIZE_BYTES=$80000000
           echo "Release APK size: $APK_SIZE_BYTES bytes"
           if (( APK_SIZE_BYTES < MIN_APK_SIZE_BYTES )); then
-            echo "APK size gate failed: release APK must be at least 80 MiB."
+            echo "APK size gate failed: release APK must be at least 80,000,000 bytes (80 MB)."
             exit 1
           fi
-          echo "APK size gate passed (>= 80 MiB)."
+          echo "APK size gate passed (>= 80 MB)."
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -n 1)"
           test -n "$APKSIGNER" || { echo "apksigner not found"; exit 1; }
