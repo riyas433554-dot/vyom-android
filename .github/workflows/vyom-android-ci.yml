@@ -12,6 +12,7 @@ on:
       - feature/vyom-github-mcp-coding-agent
       - feature/factory-item5-task-intelligence
       - fix/factory-five-issues
+      - fix/restore-6f75b0e
   pull_request:
     branches:
       - feature/u1-live-orbit-tasks
