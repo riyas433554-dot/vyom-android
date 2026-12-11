@@ -202,14 +202,14 @@ internal class VyomGitHubMcpCodingAgent(
                 require(files.length() in 1..MAX_FILES_PER_COMMIT) { "Commit file count is outside the allowed limit." }
                 for (index in 0 until files.length()) {
                     val path = files.optJSONObject(index)?.optString("path").orEmpty()
-                    require(isAllowedPath(path)) { "Protected or invalid repository path blocked: " + path }
+                    if (!isAllowedPath(path)) throw SecurityException("Protected or invalid repository path blocked: " + path)
                 }
             }
             "create_or_update_file" -> {
                 require(branchCreated && args.optString("branch") == branchName) {
                     "File writes are blocked until the isolated branch exists."
                 }
-                require(isAllowedPath(args.optString("path"))) { "Protected or invalid repository path blocked." }
+                if (!isAllowedPath(args.optString("path"))) throw SecurityException("Protected or invalid repository path blocked.")
             }
             "create_pull_request" -> {
                 require(branchCreated && filesWritten) { "A PR requires a created branch and at least one committed file." }
