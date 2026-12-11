@@ -239,7 +239,7 @@ internal class VyomGitHubMcpCodingAgent(
 
     private fun isAllowedPath(path: String): Boolean {
         if (path.isBlank() || path.startsWith('/') || path.contains("..") || '\\' in path) return false
-        if (allowedPaths.none { path.startsWith("$it/") }) return false
+        if (allowedPaths.none { path == it || path.startsWith("$it/") }) return false
         return pathPolicy(path)
     }
 
