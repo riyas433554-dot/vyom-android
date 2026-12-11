@@ -52,6 +52,39 @@ internal class VyomFactoryAutopolisBindingPolicyTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun runtimeRequiresAnExplicitOwnerApprovedAutopolisBinding() {
+        val root = createTempDir(prefix = "autopolis-required-binding-")
+        try {
+            val registry = VyomFactorySystemRegistry(root)
+            assertThrows(SecurityException::class.java) {
+                VyomFactoryAutopolisBindingPolicy.requireBinding(registry)
+            }
+            val proposed = VyomFactoryAutopolisBindingPolicy.createBinding("f".repeat(40), 1_000L)
+            VyomFactoryAutopolisBindingPolicy.register(registry, proposed, ownerConfirmed = true)
+            assertEquals(proposed, VyomFactoryAutopolisBindingPolicy.requireBinding(registry))
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun migrationRequiresOwnerConfirmationAndCompareAndSwap() {
+        val root = createTempDir(prefix = "autopolis-binding-migration-")
+        try {
+            val registry = VyomFactorySystemRegistry(root)
+            val original = VyomFactoryAutopolisBindingPolicy.createBinding("a".repeat(40), 1_000L)
+            VyomFactoryAutopolisBindingPolicy.register(registry, original, ownerConfirmed = true)
+            val replacement = VyomFactoryAutopolisBindingPolicy.createBinding("b".repeat(40), 2_000L)
+            assertThrows(IllegalStateException::class.java) {
+                VyomFactoryAutopolisBindingPolicy.migrate(registry, original, replacement, ownerConfirmed = false)
+            }
+            assertEquals(original, registry.get("autopolis"))
+            assertEquals(replacement, VyomFactoryAutopolisBindingPolicy.migrate(
+                registry, original, replacement, ownerConfirmed = true
+            ))
+            assertThrows(SecurityException::class.java) {
+                VyomFactoryAutopolisBindingPolicy.migrate(registry, original, replacement, ownerConfirmed = true)
+            }
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun existingWorkerBindingRemainsSeparate() {
         val root = createTempDir(prefix = "autopolis-worker-isolation-")
         try {

@@ -65,6 +65,24 @@ internal object VyomFactoryAutopolisBindingPolicy {
         return registry.register(proposed, ownerConfirmed = true)
     }
 
+    fun requireBinding(registry: VyomFactorySystemRegistry): VyomFactorySystemRegistry.Binding =
+        registry.get(SYSTEM_ID)
+            ?: throw SecurityException("Owner-approved Autopolis repository binding is missing.")
+
+    fun migrate(
+        registry: VyomFactorySystemRegistry,
+        existing: VyomFactorySystemRegistry.Binding,
+        proposed: VyomFactorySystemRegistry.Binding,
+        ownerConfirmed: Boolean
+    ): VyomFactorySystemRegistry.Binding {
+        check(ownerConfirmed) { "Owner confirmation is required to migrate Autopolis" }
+        require(existing.systemId == SYSTEM_ID)
+        require(proposed.systemId == SYSTEM_ID && proposed.repositoryUrl == TRUSTED_REPOSITORY_URL &&
+            proposed.allowedPaths == ALLOWED_PATHS)
+        createBinding(proposed.commitSha, proposed.registeredAtEpochMs)
+        return registry.migrate(proposed, expectedExisting = existing, ownerConfirmed = true)
+    }
+
     private fun isSafeRelativePath(path: String): Boolean {
         if (path.isBlank() || path.startsWith("/") || path.startsWith("\\") ||
             path.contains("\\") || path.any { it.isISOControl() }) return false

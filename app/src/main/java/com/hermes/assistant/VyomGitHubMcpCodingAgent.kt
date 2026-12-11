@@ -341,19 +341,21 @@ internal object VyomGitHubMcpCodingAgentRuntime {
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         check(prefs.getBoolean(KEY_ENABLED, false)) { "Enable Vyom GitHub MCP coding mode in Settings first." }
         val configuredRepository = prefs.getString(KEY_REPOSITORY, DEFAULT_REPOSITORY).orEmpty().trim()
-        val baseBranch = prefs.getString(KEY_BASE_BRANCH, DEFAULT_BASE_BRANCH).orEmpty().trim()
-        val systemId = VyomFactoryTaskRoutingPolicy.systemId(task.body)
-        val binding = registry.get(systemId) ?: if (systemId == VyomFactoryAutopolisBindingPolicy.SYSTEM_ID) {
-            VyomFactoryAutopolisBindingPolicy.register(
-                registry,
-                VyomFactoryAutopolisBindingPolicy.createBinding(
-                    VyomFactoryAutopolisBindingPolicy.INITIAL_BASE_SHA,
-                    System.currentTimeMillis()
-                ),
-                ownerConfirmed = true
-            )
+        val savedBaseBranch = prefs.getString(KEY_BASE_BRANCH, DEFAULT_BASE_BRANCH).orEmpty().trim()
+        val baseBranch = if (savedBaseBranch.isBlank() || savedBaseBranch == LEGACY_BASE_BRANCH) {
+            DEFAULT_BASE_BRANCH
         } else {
-            throw SecurityException("Owner-approved repository binding is missing for system: " + systemId)
+            savedBaseBranch
+        }
+        if (baseBranch != savedBaseBranch) {
+            prefs.edit().putString(KEY_BASE_BRANCH, baseBranch).apply()
+        }
+        val systemId = VyomFactoryTaskRoutingPolicy.systemId(task.body)
+        val binding = if (systemId == VyomFactoryAutopolisBindingPolicy.SYSTEM_ID) {
+            VyomFactoryAutopolisBindingPolicy.requireBinding(registry)
+        } else {
+            registry.get(systemId)
+                ?: throw SecurityException("Owner-approved repository binding is missing for system: " + systemId)
         }
         val source = VyomFactoryRepositoryIntake.parseUrl(binding.repositoryUrl)
             ?: throw SecurityException("Owner-bound repository URL is invalid.")
@@ -442,7 +444,7 @@ internal object VyomGitHubMcpCodingAgentRuntime {
 
     fun configure(prefs: SharedPreferences, repository: String, baseBranch: String, enabled: Boolean) {
         require(repository.matches(Regex("^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")))
-        require(baseBranch.isNotBlank() && baseBranch !in setOf("main", "master"))
+        require(baseBranch == DEFAULT_BASE_BRANCH) { "Worker base branch is pinned to ${DEFAULT_BASE_BRANCH}." }
         prefs.edit()
             .putString(KEY_REPOSITORY, repository)
             .putString(KEY_BASE_BRANCH, baseBranch)
@@ -455,5 +457,6 @@ internal object VyomGitHubMcpCodingAgentRuntime {
     const val KEY_BASE_BRANCH = "base_branch"
     const val KEY_ENABLED = "enabled"
     const val DEFAULT_REPOSITORY = "riyas433554-dot/vyom-android"
-    const val DEFAULT_BASE_BRANCH = "feature/real-worker-model"
+    const val DEFAULT_BASE_BRANCH = VyomFactoryWorkerBindingPolicy.BASE_BRANCH
+    const val LEGACY_BASE_BRANCH = "feature/real-worker-model"
 }

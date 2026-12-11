@@ -53,8 +53,8 @@ internal class VyomFactoryWorkerDispatchWorker(
             ) return Result.failure(
                 androidx.work.workDataOf("reason" to "TASK_REGISTRY_ISSUES_PERMISSION_OR_BINDING_MISSING")
             )
-            if (registry.get(VyomFactoryWorkerBindingPolicy.SYSTEM_ID) == null) return Result.failure(
-                androidx.work.workDataOf("reason" to "WORKER_REPOSITORY_NOT_BOUND")
+            if (registry.get(VyomFactoryAutopolisBindingPolicy.SYSTEM_ID) == null) return Result.failure(
+                androidx.work.workDataOf("reason" to "AUTOPOLIS_REPOSITORY_NOT_BOUND")
             )
 
             val codingPrefs = context.getSharedPreferences(
