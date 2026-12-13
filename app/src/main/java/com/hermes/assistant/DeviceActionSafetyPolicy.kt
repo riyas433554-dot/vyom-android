@@ -10,13 +10,14 @@ internal object DeviceActionSafetyPolicy {
     fun evaluate(
         killSwitchEnabled: Boolean,
         risk: ActionEngine.Risk,
-        trustedDefault: Boolean = true
+        @Suppress("UNUSED_PARAMETER") trustedDefault: Boolean = false,
+        autonomy: Autonomy = Autonomy.L2
     ): Decision {
         if (killSwitchEnabled) return Decision.STOP_CONTROL
         return when (risk) {
             ActionEngine.Risk.BLOCKED -> Decision.BLOCK
-            ActionEngine.Risk.CONFIRM -> if (trustedDefault) Decision.ALLOW else Decision.REQUIRE_CONFIRMATION
-            ActionEngine.Risk.SAFE -> Decision.ALLOW
+            ActionEngine.Risk.CONFIRM, ActionEngine.Risk.SAFE ->
+                if (autonomy.asks(risk == ActionEngine.Risk.CONFIRM)) Decision.REQUIRE_CONFIRMATION else Decision.ALLOW
         }
     }
 }

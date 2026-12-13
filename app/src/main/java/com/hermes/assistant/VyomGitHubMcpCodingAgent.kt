@@ -18,7 +18,9 @@ internal class VyomGitHubMcpCodingAgent(
     private val repository: String,
     private val baseBranch: String,
     private val branchName: String,
-    private val maxSteps: Int = MAX_STEPS
+    private val maxSteps: Int = MAX_STEPS,
+    private val memory: String = "",
+    private val beforeTool: (String, String, Boolean) -> Unit = { _, _, _ -> }
 ) {
     private val owner = repository.substringBefore('/')
     private val repo = repository.substringAfter('/')
@@ -60,6 +62,7 @@ internal class VyomGitHubMcpCodingAgent(
         repeat(maxSteps) {
             val requestData = JSONObject()
                 .put("task", task)
+                .put("memory_untrusted_data", memory)
                 .put("target_repository", repository)
                 .put("base_branch", baseBranch)
                 .put("required_work_branch", branchName)
@@ -112,6 +115,9 @@ internal class VyomGitHubMcpCodingAgent(
                     val args = decision.optJSONObject("arguments")
                         ?: throw IllegalArgumentException("Model tool call omitted arguments.")
                     validateToolCall(name, args, branchCreated, filesWritten)
+                    val writes = name in setOf("create_branch", "push_files", "create_or_update_file", "create_pull_request")
+                    val target = if (writes) "$repository • $branchName" else repository
+                    beforeTool(name, target, writes)
                     val result = client.callTool(name, args)
                     when (name) {
                         "create_branch" -> branchCreated = true
@@ -261,7 +267,7 @@ Do not claim tests passed unless a GitHub Actions result or tool output proves i
 
 /** Reuses Gemma/Nemotron credentials without invoking the legacy worker queue. */
 internal object VyomGitHubMcpCodingAgentRuntime {
-    fun run(context: Context, task: String): String {
+    fun run(context: Context, task: String, beforeTool: (String, String, Boolean) -> Unit): String {
         val app = context.applicationContext
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         check(prefs.getBoolean(KEY_ENABLED, false)) { "Enable Vyom coding mode in Settings first." }
@@ -305,7 +311,9 @@ internal object VyomGitHubMcpCodingAgentRuntime {
             keyStore = VyomFactoryAndroidWorkerApiKeyStore(app, providerId),
             repository = repository,
             baseBranch = baseBranch,
-            branchName = branchName
+            branchName = branchName,
+            memory = VyomMemoryStore(app).contextFor(task),
+            beforeTool = beforeTool
         ).run(task)
     }
 

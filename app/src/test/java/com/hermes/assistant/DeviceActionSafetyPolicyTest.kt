@@ -21,8 +21,8 @@ class DeviceActionSafetyPolicyTest {
             DeviceActionSafetyPolicy.evaluate(killSwitchEnabled = false, risk = ActionEngine.Risk.CONFIRM, trustedDefault = false))
     }
 
-    @Test fun trustedDefaultAllowsOwnerRequestedConfirmClassActionsWithoutSecondPrompt() {
-        assertEquals(DeviceActionSafetyPolicy.Decision.ALLOW,
+    @Test fun defaultRequiresConfirmation() {
+        assertEquals(DeviceActionSafetyPolicy.Decision.REQUIRE_CONFIRMATION,
             DeviceActionSafetyPolicy.evaluate(killSwitchEnabled = false, risk = ActionEngine.Risk.CONFIRM))
     }
 

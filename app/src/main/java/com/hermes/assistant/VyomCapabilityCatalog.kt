@@ -52,6 +52,7 @@ internal object VyomCapabilityCatalog {
     )
 
     fun memoryFacts(): List<String> = listOf(
+        "Vyom abilities: /device for UI tasks, /github owner/repo for public metadata, /web for browser search, /read and /write for private notes, /termux for scoped commands. Permission and tool availability must be verified.",
         "Vyom capability status: GitHub MCP is integrated in the current coding-agent branch for repository inspection, isolated branch commits and pull requests; Android-device execution and live end-to-end operation are not verified.",
         "Vyom planned skill packs: Superpowers, Anthropic skills, Karpathy skills, Everything Claude Code, Ponytail, Caveman, Graphify, Claude-mem, Planning-with-files, Taste skill, UI/UX Pro Max, Matt Pocock skills, Wshobson agents and Claude plugins. These are not installed yet.",
         "Vyom planned tools: Repomix, Context7, Serena, Firecrawl, Beads, Vibe Kanban, Playwright MCP, Claude Code Router, CC Switch, Claude HUD, RTK and Headroom. They are not installed or configured yet; each needs compatibility, runtime, license and credential review.",

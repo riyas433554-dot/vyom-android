@@ -10,7 +10,15 @@ internal object UiAgentPolicy {
     enum class Kind { OPEN_APP, TAP_TEXT, TAP_OCR, LONG_PRESS_OCR, SWIPE_OCR, DRAG_OCR, TAP_NODE, LONG_PRESS_NODE, SWIPE_NODE, DRAG_NODE, VISION_TAP, VISION_LONG_PRESS, VISION_SWIPE, VISION_DRAG, SCROLL, SCROLL_UNTIL_FOUND, TYPE_TEXT, BACK, HOME, RECENTS, NOTIFICATIONS, QUICK_SETTINGS, WAIT, DONE }
     enum class Verdict { ALLOW, CONFIRM, REJECT }
     enum class ConfirmationMode { TRUSTED, ALWAYS_ASK, RISKY_ASK, SESSION_GRANT, USER_REQUESTED_INSTALL }
-    fun defaultConfirmationMode(): ConfirmationMode = ConfirmationMode.TRUSTED
+    fun defaultConfirmationMode(): ConfirmationMode = ConfirmationMode.RISKY_ASK
+    // Never promote a policy rejection, even in owner-authorized L3.
+    fun ownerVerdict(validated: Verdict, kind: Kind, level: Autonomy): Verdict = when {
+        validated == Verdict.REJECT || kind == Kind.DONE -> validated
+        level == Autonomy.L1 -> Verdict.CONFIRM
+        level == Autonomy.L3 -> Verdict.ALLOW
+        else -> validated
+    }
+
     data class Action(
         val kind: Kind,
         val target: String = "",
@@ -163,7 +171,7 @@ internal object UiAgentPolicy {
                 else if (action.kind == Kind.TAP_OCR && isExplicitRequestedInstallTap(action, visibleLabels, userGoal, visibleNodes, visibleOcr, confirmationMode)) Verdict.ALLOW
                 else if (action.kind == Kind.TAP_OCR && isRequestedInstallNavigation(action, action.target, userGoal, confirmationMode)) Verdict.ALLOW
                 else if (confirmationMode == ConfirmationMode.TRUSTED ||
-                    sessionGrantAllows(confirmationMode, userGoal, action.target)) Verdict.ALLOW
+                    (confirmationMode == ConfirmationMode.SESSION_GRANT && sessionGrantAllows(confirmationMode, userGoal, action.target))) Verdict.ALLOW
                 else Verdict.CONFIRM
             }
             Kind.SWIPE_OCR -> {
@@ -439,7 +447,7 @@ internal object UiAgentPolicy {
     }
 
     private fun sessionGrantAllows(mode: ConfirmationMode, userGoal: String, targetLabel: String): Boolean =
-        mode == ConfirmationMode.SESSION_GRANT &&
+        (mode == ConfirmationMode.SESSION_GRANT || (mode == ConfirmationMode.RISKY_ASK && targetLabel.isNotBlank())) &&
             !consequential.containsMatchIn(userGoal) && !consequential.containsMatchIn(targetLabel)
 
     fun isFreshScreen(observedRevision: Long, currentRevision: Long, observedPackage: String, currentPackage: String): Boolean =
