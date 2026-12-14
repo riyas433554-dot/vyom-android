@@ -1,0 +1,51 @@
+package com.hermes.assistant
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class AgentPlannerTest {
+    private val screen = AgentScreen("pkg:1", mapOf(1 to "Keep", 2 to "Remove", 3 to "Old"), 1)
+
+    @Test fun onlyChangesForSameWindow() {
+        val next = AgentScreen("pkg:1", mapOf(1 to "Keep", 3 to "New", 4 to "Add"), 1)
+        val diff = ScreenReflector.diff(screen, next)
+        assertFalse(diff.contains("Keep"))
+        assertTrue(diff.contains("CHANGED [3] New"))
+        assertTrue(diff.contains("ADDED [4] Add"))
+        assertTrue(diff.contains("REMOVED [2]"))
+        assertTrue(ScreenReflector.diff(screen, next.copy(window = "pkg:2")).contains("Keep"))
+    }
+
+    @Test fun identicalScreenBlocksBothActionAndCoordinatesAndDenialEndsTask() {
+        val p = AgentPlanner("Open YouTube")
+        p.observe(screen)
+        assertTrue(p.begin(setOf("tap", "point:5:6")))
+        val state = p.observe(screen)
+        assertEquals(1, state.getJSONArray("failed_attempts").length())
+        assertFalse(p.begin(setOf("tap")))
+        assertFalse(p.begin(setOf("other", "point:5:6")))
+        assertTrue(p.begin(setOf("scroll")))
+        p.deny()
+        assertFalse(p.begin(setOf("other tool")))
+        assertFalse(p.canReplan())
+    }
+
+    @Test fun pruneMergesWithoutLeakingGeometry() {
+        val tree = JSONArray("""[{"index":0},{"index":1,"parent":0,"clickable":true,"class":"android.widget.Button","bounds":{"left":100}},{"index":2,"parent":1,"text":"Pay"}]""")
+        val current = AgentScreen.prune("pkg", tree)
+        assertEquals(setOf(1), current.nodes.keys)
+        assertTrue(current.nodes.getValue(1).contains("Pay"))
+        assertFalse(current.nodes.toString().contains("bounds"))
+    }
+
+    @Test fun onlyVerifierMayProposeCompletion() {
+        fun response(name: String, args: String) = JSONObject().put("choices", JSONArray().put(JSONObject()
+            .put("finish_reason", "tool_calls").put("message", JSONObject().put("tool_calls", JSONArray().put(JSONObject()
+                .put("type", "function").put("function", JSONObject().put("name", name).put("arguments", args))))))
+        assertTrue(runCatching { AgentDecider.parse(response("act", """{"action":"done"}""")) }.isFailure)
+        assertEquals("verify_outcome", AgentDecider.parse(response("verify_outcome", "{}")).getString("action"))
+        assertFalse(AgentPlanner("Search YouTube for news").verifyOutcome("other", emptyList(), listOf("Done")))
+    }
+}

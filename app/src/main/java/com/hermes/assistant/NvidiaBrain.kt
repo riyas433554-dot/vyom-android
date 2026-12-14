@@ -41,6 +41,16 @@ internal class NvidiaBrain(private val key: String) {
         return Reply(answer)
     }
 
+    fun decide(context: JSONObject, image: String?): JSONObject {
+        val model = if (image != null) BrainPolicy.SUPER else BrainPolicy.ULTRA
+        val content: Any = if (image == null) context.toString() else JSONArray()
+            .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", image)))
+            .put(JSONObject().put("type", "text").put("text", context.toString()))
+        val body = payload(model, JSONArray().put(message("system", AgentDecider.PREFIX)).put(message("user", content)))
+            .put("tools", AgentDecider.tools()).put("tool_choice", "required")
+        return AgentDecider.parse(post(body))
+    }
+
     private fun message(role: String, content: Any) = JSONObject().put("role", role).put("content", content)
     private fun payload(model: String, messages: JSONArray) = JSONObject().put("model", model)
         .put("stream", false).put("messages", messages).put("max_tokens", 4096)
