@@ -3746,7 +3746,7 @@ class MainActivity : Activity() {
             .setPositiveButton("CONTINUE") { _, _ -> checked() }.show()
     }
 
-    private fun executeBrainTool(item: ChatMessage, request: BrainPolicy.Request, generation: Int) {
+    private fun executeBrainTool(item: ChatMessage, request: BrainPolicy.Request, generation: Int, brain: NvidiaBrain) {
         fun result(message: String) {
             item.state = "done"
             item.reply = message
@@ -3755,7 +3755,7 @@ class MainActivity : Activity() {
             status.text = "VYOM • READY"
         }
         if (generation != uiAgentGeneration || stopped || !hasWindowFocus() || chatPanel.visibility != View.VISIBLE ||
-            request != BrainPolicy.request(item.text)) return result("Control state changed. Nothing executed.")
+            request != ToolSearch.ownerRequest(item.text)) return result("Control state changed. Nothing executed.")
         observeSend(item.id, request.tool.name)
         if (request.tool == BrainPolicy.Tool.NATIVE) {
             val action = BrainPolicy.nativeAction(request.target) ?: return result("Unsupported device command.")
@@ -3782,7 +3782,13 @@ class MainActivity : Activity() {
             io.execute {
                 val reply = try {
                     check(!stopped && generation == uiAgentGeneration && !isDestroyed) { "Control stopped or changed." }
-                    BrainTools.run(this, request)
+                    val output = BrainTools.run(this, request)
+                    if (request.tool !in setOf(BrainPolicy.Tool.TERMUX, BrainPolicy.Tool.WEB) || stopped ||
+                        generation != uiAgentGeneration || MemoryCapturePolicy.isSensitive(output)) output
+                    else try {
+                        val summary = brain.summarize(item.text, memoryStore.contextFor(item.text), output)
+                        if (request.tool == BrainPolicy.Tool.TERMUX) "$output\n\n$summary" else summary
+                    } catch (_: Exception) { output }
                 } catch (e: Exception) { "Tool failed: ${e.message ?: e.javaClass.simpleName}" }
                 runOnUiThread { if (!isDestroyed) result(reply) }
             }
@@ -4046,13 +4052,13 @@ class MainActivity : Activity() {
                 renderChatMessages()
             }
             try {
-                val response = NvidiaBrain(secureVoicePrefs().getString("nvidia_api_key", "").orEmpty())
-                    .answer(item.text, prompt, tools)
+                val brain = NvidiaBrain(secureVoicePrefs().getString("nvidia_api_key", "").orEmpty())
+                val response = brain.answer(item.text, prompt, tools)
                 val reply = response.text
                 runOnUiThread {
                     if (isDestroyed || isFinishing) return@runOnUiThread
                     if (response.request != null) {
-                        executeBrainTool(item, response.request, generation)
+                        executeBrainTool(item, response.request, generation, brain)
                         return@runOnUiThread
                     }
                     item.state = "done"

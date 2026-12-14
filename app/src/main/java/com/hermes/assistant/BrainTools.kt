@@ -2,7 +2,6 @@ package com.hermes.assistant
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.util.AtomicFile
 import org.json.JSONObject
 import java.io.File
@@ -12,7 +11,7 @@ import java.net.URL
 /** Only accepts validated owner arguments. No shell interpolation, arbitrary paths or network hosts. */
 internal object BrainTools {
     const val TERMUX_PERMISSION = "com.termux.permission.RUN_COMMAND"
-    const val HELP = "/device <goal> • /web <search> • /github owner/repo (public)\n/read name • /write name text (Vyom private files)\n/termux pwd, date, ls, df -h, mkdir name, rm filename (Termux home)"
+    const val HELP = "Try: Search the web for Kolkata • Run date in Termux • Read note todo.txt. Termux output may be summarized by NVIDIA.\n/device <goal> • /web <search> • /github owner/repo (public)\n/read name • /write name text (Vyom private files)\n/termux pwd, date, ls, df -h, mkdir name, rm filename (Termux home)"
 
     fun run(context: Context, request: BrainPolicy.Request): String {
         val target = request.target
@@ -46,10 +45,7 @@ internal object BrainTools {
                     "Saved and verified $target (${data.size} bytes)."
                 }
             }
-            BrainPolicy.Tool.WEB -> {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(target))))
-                "Browser search requested; results unverified."
-            }
+            BrainPolicy.Tool.WEB -> WebReader.read(target)
             BrainPolicy.Tool.TERMUX -> {
                 val args = target.split(' ')
                 val prefix = "/data/data/com.termux/files"
@@ -57,9 +53,8 @@ internal object BrainTools {
                     .putExtra("com.termux.RUN_COMMAND_PATH", "$prefix/usr/bin/${args.first()}")
                     .putExtra("com.termux.RUN_COMMAND_ARGUMENTS", args.drop(1).toTypedArray())
                     .putExtra("com.termux.RUN_COMMAND_WORKDIR", "$prefix/home")
-                    .putExtra("com.termux.RUN_COMMAND_BACKGROUND", false)
-                check(context.startService(command) != null) { "Termux command service unavailable" }
-                "Dispatched to Termux; check its terminal for output. Result unverified."
+                    .putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
+                TermuxResultReceiver.run(context, command)
             }
             BrainPolicy.Tool.NATIVE, BrainPolicy.Tool.DEVICE -> error("Use the device executor")
         }

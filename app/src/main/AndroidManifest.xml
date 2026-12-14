@@ -66,6 +66,7 @@
         </service>
         <service android:name=".VoiceForegroundService" android:exported="false" android:foregroundServiceType="microphone" />
 
+        <receiver android:name=".TermuxResultReceiver" android:exported="false" />
         <receiver
             android:name=".VyomApkInstallStatusReceiver"
             android:enabled="true"
