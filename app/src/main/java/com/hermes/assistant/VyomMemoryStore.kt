@@ -47,6 +47,9 @@ internal class VyomMemoryStore(context: Context) {
         } catch (_: Exception) { emptyList() }
     }
 
+    fun contextFor(query: String): String =
+        MemoryCapturePolicy.relevantFacts(facts(), query, 10).joinToString("\n").take(2000)
+
     fun learnFrom(message: String) {
         if (!isEnabled()) return
         val extracted = MemoryCapturePolicy.extract(message)

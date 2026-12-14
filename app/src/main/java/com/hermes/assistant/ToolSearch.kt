@@ -1,0 +1,62 @@
+package com.hermes.assistant
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Discovery never authorizes execution. Only a request derived from the original owner text can run. */
+internal object ToolSearch {
+    private val descriptions = mapOf(
+        BrainPolicy.Tool.DEVICE to "Navigate phone UI, tap, scroll or search an app",
+        BrainPolicy.Tool.NATIVE to "Control volume, settings, torch, timer or alarm",
+        BrainPolicy.Tool.WEB to "Search the web and read result pages",
+        BrainPolicy.Tool.GITHUB to "Look up a public GitHub repository owner/repo",
+        BrainPolicy.Tool.READ to "Read a private note file",
+        BrainPolicy.Tool.WRITE to "Write or save text to a private note file",
+        BrainPolicy.Tool.TERMUX to "Run a supported Termux command and return stdout"
+    )
+    private val tokens = Regex("""[\p{L}\p{N}]+""")
+    fun ranked(query: String, preferred: BrainPolicy.Tool?): List<BrainPolicy.Tool> {
+        val terms = tokens.findAll(query.lowercase()).map { it.value }.filter { it.length > 2 }.toSet()
+        return descriptions.keys.sortedByDescending { tool ->
+            val description = descriptions.getValue(tool).lowercase()
+            if (tool == preferred) Int.MAX_VALUE else terms.count { it in description }
+        }.take(4)
+    }
+
+    fun schemas(ranked: List<BrainPolicy.Tool>, search: Boolean): JSONArray {
+        val tools = JSONArray()
+        fun add(name: String, description: String, params: JSONObject = JSONObject()) {
+            val schema = JSONObject().put("type", "object").put("properties", params).put("additionalProperties", false)
+            if (params.has("query")) schema.put("required", JSONArray().put("query"))
+            tools.put(JSONObject().put("type", "function").put("function", JSONObject().put("name", name)
+                .put("description", description).put("parameters", schema)))
+        }
+        if (search) add("search_tools", "Find the most relevant tools for a task", JSONObject().put("query", JSONObject().put("type", "string")))
+        for (tool in ranked) add(tool.name.lowercase(), descriptions.getValue(tool))
+        return tools
+    }
+
+    // Anchored owner forms keep quotations, requests to draft text and model-provided arguments inert.
+    private val forms = listOf(
+        "(?:search (?:the )?web for|look up online|research online|web search|web par khojo) (.+)" to "web",
+        "(?:show|inspect|check|look up|open) (?:the )?github (?:repo(?:sitory)? )?(.+)" to "github",
+        "(?:read|show) (?:my |the )?(?:note|file) (.+)" to "read",
+        "(?:write|save) (?:my |the )?(?:file|note) ([^ :]+)[: ]+(.+)" to "write",
+        "(?:run in termux|run on termux|termux(?: mein)?(?: run)?) (.+)" to "termux",
+        "run (.+) (?:in|on) termux" to "termux",
+        "(?:on my phone|using my phone|phone par)[,:]? (.+)" to "device"
+    ).map { Regex(it.first, RegexOption.IGNORE_CASE) to it.second }
+
+    fun ownerRequest(prompt: String): BrainPolicy.Request? {
+        val text = prompt.trim().replaceFirst(Regex("(?i)^please +"), "")
+        BrainPolicy.request(text)?.let { return it }
+        for ((pattern, tool) in forms) {
+            val match = pattern.matchEntire(text) ?: continue
+            return BrainPolicy.request("/$tool " + match.groupValues.drop(1).joinToString(" "))
+        }
+        if (Regex("(?i)(?:scroll (?:up|down)|tap .+|swipe (?:left|right|up|down)|open .+ and .+)").matches(text)) {
+            return BrainPolicy.Request(BrainPolicy.Tool.DEVICE, text)
+        }
+        return null
+    }
+}

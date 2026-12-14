@@ -1,0 +1,93 @@
+package com.hermes.assistant
+
+/** A model can select a capability but never supply its own permissions or arguments. */
+internal enum class Autonomy {
+    L1, L2, L3;
+
+    fun asks(irreversible: Boolean) = this == L1 || (this == L2 && irreversible)
+
+    companion object {
+        fun restore(value: String?) = entries.singleOrNull { it.name == value } ?: L2
+    }
+}
+
+internal object BrainPolicy {
+    const val ULTRA = "nvidia/nemotron-3-ultra-550b-a55b"
+    const val SUPER = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    private val open = Regex("""(?i)open ([\p{L}\p{N}]+(?: [\p{L}\p{N}]+){0,3})""")
+    private val complex = Regex("""(?i)\b(debug|architect|implement|compare|analyze|analyse|design|prove|plan|refactor|reason|code|step by step)\b""")
+    fun model(prompt: String) = if (prompt.length > 600 || complex.containsMatchIn(prompt)) ULTRA else SUPER
+
+    fun fastPackage(prompt: String, allowed: List<Pair<String, String>>): String? {
+        val name = open.matchEntire(prompt.trim())?.groupValues?.get(1) ?: return null
+        return allowed.filter { it.second.equals(name, true) }.map { it.first }.distinct().singleOrNull()
+    }
+
+    enum class Tool { NATIVE, DEVICE, WEB, GITHUB, READ, WRITE, TERMUX }
+    data class Request(val tool: Tool, val target: String, val body: String = "") {
+        val irreversible get() = tool == Tool.WRITE || (tool == Tool.TERMUX && target.startsWith("rm "))
+    }
+    private val file = Regex("""[A-Za-z0-9][A-Za-z0-9_.-]{0,79}""")
+    private val repo = Regex("""[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}""")
+    private val navigation = Regex("""(?i)(?:open [\p{L}\p{N} ]{1,60} and search for|search (?:youtube|maps) for) .+""")
+    private val shell = Regex("""(?:pwd|date|ls|df -h|mkdir [A-Za-z0-9_-]{1,48}|rm [A-Za-z0-9][A-Za-z0-9_.-]{0,79})""")
+
+    // Exact native operations only. Legacy substring matching never sees conversation text.
+    fun nativeAction(prompt: String): ActionEngine.Intent? {
+        if (!nativeCommand.matches(prompt)) return null
+        return ActionEngine.classify(prompt)?.takeIf { it.operation in setOf(
+            ActionEngine.Operation.VOLUME_DELTA, ActionEngine.Operation.VOLUME_MUTE, ActionEngine.Operation.VOLUME_UNMUTE,
+            ActionEngine.Operation.TORCH, ActionEngine.Operation.SET_TIMER, ActionEngine.Operation.SET_ALARM,
+            ActionEngine.Operation.OPEN_SETTINGS
+        ) }
+    }
+
+    private val nativeCommand = Regex(
+        """(?i)(?:volume (?:up|down)|mute|unmute|turn (?:on|off) (?:torch|flashlight)|open (?:wi-fi |display |bluetooth )?settings|set (?:a )?timer for [1-9]\d{0,3} (?:seconds?|minutes?|hours?)|set (?:an )?alarm for \d{1,2}:\d{2})"""
+    )
+
+    // Restrict side effects to explicit owner requests. Questions, quotes and drafts have no tools.
+    fun request(prompt: String): Request? {
+        val verb = prompt.substringBefore(' ').lowercase()
+        val target = prompt.substringAfter(' ', "").trim()
+        if (target.isEmpty()) return null
+        return when (verb) {
+            "/device" -> Request(Tool.DEVICE, target)
+            "/web" -> Request(Tool.WEB, target).takeIf { target.length <= 500 }
+            "/github" -> Request(Tool.GITHUB, target).takeIf { repo.matches(target) }
+            "/read" -> Request(Tool.READ, target).takeIf { file.matches(target) }
+            "/write" -> {
+                val name = target.substringBefore(' ')
+                val body = target.substringAfter(' ', "")
+                if (file.matches(name) && body.length in 1..32768) Request(Tool.WRITE, name, body) else null
+            }
+            "/termux" -> Request(Tool.TERMUX, target).takeIf { shell.matches(target) }
+            else -> when {
+                navigation.matches(prompt) -> Request(Tool.DEVICE, prompt)
+                nativeAction(prompt) != null -> Request(Tool.NATIVE, prompt)
+                else -> null
+            }
+        }
+    }
+}
+
+/** Re-observation alone never proves completion. Keep a per-task budget, not a global counter. */
+internal class GoalVerifier {
+    private val attempts = mutableMapOf<Any, Int>()
+    fun permitStep(signature: Any, repeatable: Boolean): Boolean {
+        val count = attempts.getOrDefault(signature, 0)
+        if (count >= (if (repeatable) 4 else 1)) return false
+        attempts[signature] = count + 1
+        return true
+    }
+
+    fun matches(goal: String, foreground: String, apps: List<Pair<String, String>>, labels: List<String>): Boolean {
+        if (foreground.isBlank()) return false
+        if (BrainPolicy.fastPackage(goal, apps) == foreground) return true
+        val match = Regex("""(?i)(?:open (.+?) and search|search (.+?)) for (.+)""").matchEntire(goal) ?: return false
+        val app = match.groupValues[1].ifBlank { match.groupValues[2] }
+        if (BrainPolicy.fastPackage("open $app", apps) != foreground) return false
+        val query = match.groupValues[3].trim()
+        return labels.any { it.trim().equals("Search results for $query", true) || it.trim().equals("Results for $query", true) }
+    }
+}

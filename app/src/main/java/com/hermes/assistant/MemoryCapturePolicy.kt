@@ -58,6 +58,7 @@ internal object MemoryCapturePolicy {
         val text = message.trim()
         if (text.isBlank() || text.length > MAX_INPUT_CHARS || isSensitive(text)) return emptyList()
         val explicit = listOf(
+            Regex("""(?i)^(autopolis\s*[:—-]\s*.+)$"""),
             Regex("(?i)^(?:please\\s+)?remember\\s+(?:that\\s+)?(.+)$"),
             Regex("(?i)^yaad\\s+rakhna\\s+ki\\s+(.+)$"),
             Regex("(?i)^yaad\\s+rakhna\\s*[:,-]?\\s*(.+)$"),

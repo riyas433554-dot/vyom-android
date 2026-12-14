@@ -90,7 +90,7 @@ class UiAgentPolicyTest {
 
     @Test fun rejectsPaymentSecurityAndUninstallTargetsWithoutConfirmation() {
         assertEquals(UiAgentPolicy.Verdict.REJECT, UiAgentPolicy.validate(UiAgentPolicy.Action(UiAgentPolicy.Kind.TAP_TEXT, target = "Security"), listOf("Security"), "Open settings"))
-        assertEquals(UiAgentPolicy.Verdict.ALLOW, UiAgentPolicy.validate(UiAgentPolicy.Action(UiAgentPolicy.Kind.TAP_TEXT, target = "Uninstall"), listOf("Uninstall"), "Uninstall this app"))
+        assertEquals(UiAgentPolicy.Verdict.CONFIRM, UiAgentPolicy.validate(UiAgentPolicy.Action(UiAgentPolicy.Kind.TAP_TEXT, target = "Uninstall"), listOf("Uninstall"), "Uninstall this app"))
         val ocr = UiAgentPolicy.VisibleOcr(1, "UPI", "UPI|0|0|20|20", true)
         val ocrAction = UiAgentPolicy.Action(UiAgentPolicy.Kind.TAP_OCR, target = "UPI", ocrIndex = 1, ocrFingerprint = ocr.fingerprint)
         assertEquals(UiAgentPolicy.Verdict.REJECT, UiAgentPolicy.validate(ocrAction, emptyList(), "Pay", visibleOcr = listOf(ocr)))
@@ -292,24 +292,24 @@ class UiAgentPolicyTest {
             visibleOcr = listOf(observed), confirmationMode = UiAgentPolicy.ConfirmationMode.SESSION_GRANT))
     }
 
-    @Test fun trustedIsTheDeclaredDefaultMode() {
-        assertEquals(UiAgentPolicy.ConfirmationMode.TRUSTED, UiAgentPolicy.defaultConfirmationMode())
+    @Test fun riskyAskIsTheDeclaredDefaultMode() {
+        assertEquals(UiAgentPolicy.ConfirmationMode.RISKY_ASK, UiAgentPolicy.defaultConfirmationMode())
     }
 
-    @Test fun trustedDefaultExecutesOwnerRequestedVisibleActionsWithoutExtraConfirmation() {
-        assertEquals(UiAgentPolicy.Verdict.ALLOW,
+    @Test fun defaultConfirmsConsequentialTaps() {
+        assertEquals(UiAgentPolicy.Verdict.CONFIRM,
             UiAgentPolicy.validate(UiAgentPolicy.Action(UiAgentPolicy.Kind.TAP_TEXT, target = "Send"),
                 listOf("Send"), "Send this photo"))
-        assertEquals(UiAgentPolicy.Verdict.ALLOW,
+        assertEquals(UiAgentPolicy.Verdict.CONFIRM,
             UiAgentPolicy.validate(UiAgentPolicy.Action(UiAgentPolicy.Kind.TAP_TEXT, target = "Delete"),
                 listOf("Delete"), "Delete this draft"))
     }
 
-    @Test fun trustedDefaultAllowsFreshGesturesWithoutExtraConfirmation() {
+    @Test fun defaultAsksForOcrSwipeButAllowsSafeLabeledTap() {
         val observed = UiAgentPolicy.VisibleOcr(4, "Timeline", "Timeline|10|20|110|70", true)
         val swipe = UiAgentPolicy.Action(UiAgentPolicy.Kind.SWIPE_OCR, target = "Timeline",
             direction = "left", ocrIndex = 4, ocrFingerprint = observed.fingerprint)
-        assertEquals(UiAgentPolicy.Verdict.ALLOW,
+        assertEquals(UiAgentPolicy.Verdict.CONFIRM,
             UiAgentPolicy.validate(swipe, emptyList(), "Swipe timeline left", visibleOcr = listOf(observed)))
         val node = UiAgentPolicy.VisibleNode(5, true, false, false, false, "timeline-node", true, "Timeline")
         val tap = UiAgentPolicy.Action(UiAgentPolicy.Kind.TAP_NODE, nodeIndex = 5, nodeFingerprint = "timeline-node")
@@ -317,11 +317,11 @@ class UiAgentPolicyTest {
             UiAgentPolicy.validate(tap, emptyList(), "Open timeline", visibleNodes = listOf(node)))
     }
 
-    @Test fun trustedDefaultAllowsAllowlistedQuickSettingsButKeepsHardBlocks() {
+    @Test fun defaultConfirmsQuickSettingsAndKeepsHardBlocks() {
         val node = UiAgentPolicy.VisibleNode(3, true, false, false, false, "wifi-tile", true, "Wi-Fi")
         val action = UiAgentPolicy.Action(UiAgentPolicy.Kind.TAP_NODE, nodeIndex = 3,
             nodeFingerprint = "wifi-tile", screenPackage = AppAccessPolicy.SYSTEM_UI_PACKAGE)
-        assertEquals(UiAgentPolicy.Verdict.ALLOW,
+        assertEquals(UiAgentPolicy.Verdict.CONFIRM,
             UiAgentPolicy.validate(action, listOf("Wi-Fi"), "Turn on Wi-Fi", visibleNodes = listOf(node)))
         listOf("Pay", "Banking", "Authenticator", "Security", "OTP").forEach { target ->
             assertEquals("Blocked target: $target", UiAgentPolicy.Verdict.REJECT,
@@ -589,7 +589,7 @@ class UiAgentPolicyTest {
             UiAgentPolicy.Kind.DRAG_NODE, nodeIndex = 5, nodeFingerprint = "brightness-fp",
             screenPackage = AppAccessPolicy.SYSTEM_UI_PACKAGE, fromAnchor = "left", toAnchor = "right"
         )
-        assertEquals(UiAgentPolicy.Verdict.ALLOW,
+        assertEquals(UiAgentPolicy.Verdict.CONFIRM,
             UiAgentPolicy.validate(action, listOf("Brightness"), "Make the screen brighter",
                 visibleNodes = listOf(node)))
         val wrongDirection = action.copy(fromAnchor = "right", toAnchor = "left")
