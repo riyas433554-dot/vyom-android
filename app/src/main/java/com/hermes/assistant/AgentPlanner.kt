@@ -101,7 +101,7 @@ internal class AgentPlanner(val goal: String) {
         return JSONObject().put("goal", goal).put("completed_steps", JSONArray(completed.takeLast(8)))
             .put("failed_attempts", JSONArray(failures.takeLast(6)))
             .put("verification_criteria", "verify_outcome: fresh evidence must establish the original goal: $goal")
-            .put("blocked", JSONArray(blocked.filter { it.first == screen.hash }.map { it.second }.filterNot { it.startsWith("point:") }))
+            .put("blocked", JSONArray(blocked.filter { it.first == screen.hash }.map { it.second }.filterNot { it.startsWith("point:") || it.startsWith("local:") }))
             .put("before_hash", before?.hash.orEmpty()).put("after_hash", screen.hash)
             .put("window", screen.window).put("screen_delta", diff.take(7500))
     }

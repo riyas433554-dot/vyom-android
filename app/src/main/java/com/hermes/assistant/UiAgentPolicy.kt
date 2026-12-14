@@ -19,6 +19,23 @@ internal object UiAgentPolicy {
         else -> validated
     }
 
+    // Reduce prompts only for locally identified reversible operations. Unknown impact is not assumed safe.
+    fun forOwner(validated: Verdict, action: Action, level: Autonomy, nodes: List<VisibleNode>, goal: String): Verdict {
+        val base = ownerVerdict(validated, action.kind, level)
+        if (level != Autonomy.L2 || base == Verdict.REJECT) return base
+        val label = when (action.kind) {
+            Kind.TAP_NODE, Kind.LONG_PRESS_NODE, Kind.SWIPE_NODE, Kind.DRAG_NODE -> nodes.firstOrNull { it.index == action.nodeIndex }?.label
+            Kind.TAP_OCR, Kind.LONG_PRESS_OCR, Kind.SWIPE_OCR, Kind.DRAG_OCR, Kind.TAP_TEXT -> action.target
+            else -> null
+        }
+        if (!label.isNullOrBlank()) {
+            if (consequential.containsMatchIn(label)) return Verdict.CONFIRM
+            if (action.kind in setOf(Kind.TAP_NODE, Kind.TAP_OCR, Kind.TAP_TEXT) &&
+                !consequential.containsMatchIn(goal) && navigation.matches(label.trim())) return Verdict.ALLOW
+        }
+        return base
+    }
+
     data class Action(
         val kind: Kind,
         val target: String = "",
@@ -85,8 +102,9 @@ internal object UiAgentPolicy {
         RegexOption.IGNORE_CASE
     )
 
+    private val navigation = Regex("(?i)back|next|previous|home|search|menu|more options|view details|show more")
     private val consequential = Regex(
-        """\b(pay|purchase|buy|delete|remove|send|share|post|publish|export|install|uninstall|subscribe|transfer|confirm|approve|allow|grant|order|checkout|payment|place order)\b""",
+        """\b(pay|purchase|buy|delete|remove|send|share|post|publish|export|install|uninstall|subscribe|transfer|confirm|approve|allow|grant|order|checkout|payment|place order|submit|erase|destroy|discard|overwrite|replace|reset|upload|call|unsubscribe|block|report)\b""",
         RegexOption.IGNORE_CASE
     )
 

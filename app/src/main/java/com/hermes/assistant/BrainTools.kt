@@ -13,7 +13,7 @@ internal object BrainTools {
     const val TERMUX_PERMISSION = "com.termux.permission.RUN_COMMAND"
     const val HELP = "Try: Search the web for Kolkata • Run date in Termux • Read note todo.txt. Termux output may be summarized by NVIDIA.\n/device <goal> • /web <search> • /github owner/repo (public)\n/read name • /write name text (Vyom private files)\n/termux pwd, date, ls, df -h, mkdir name, rm filename (Termux home)"
 
-    fun run(context: Context, request: BrainPolicy.Request): String {
+    fun run(context: Context, request: BrainPolicy.Request, overwrite: Boolean): String {
         val target = request.target
         return when (request.tool) {
             BrainPolicy.Tool.GITHUB -> {
@@ -37,6 +37,7 @@ internal object BrainTools {
                     check(file.length() <= 131072) { "File too large" }
                     note.readFully().decodeToString()
                 } else {
+                    check(overwrite || !file.exists()) { "File appeared after authorization. Retry to approve replacing it." }
                     val data = request.body.toByteArray()
                     val stream = note.startWrite()
                     try { stream.write(data); note.finishWrite(stream) }

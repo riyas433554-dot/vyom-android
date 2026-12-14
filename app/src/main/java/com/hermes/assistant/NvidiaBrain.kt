@@ -9,7 +9,15 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
-internal class NvidiaBrain(private val key: String) {
+internal class NvidiaBrain(
+    private val key: String,
+    private val config: NvidiaConfig,
+    private val budget: CallBudget = CallBudget(config),
+    private val active: () -> Boolean = { true },
+    private val onLimit: () -> Unit = {}
+) {
+    fun forAgent(valid: () -> Boolean, notify: () -> Unit) = NvidiaBrain(key, config, budget, valid, notify)
+
     data class Reply(val text: String, val request: BrainPolicy.Request? = null)
 
     fun answer(prompt: String, context: String, allowTools: Boolean): Reply {
@@ -17,22 +25,27 @@ internal class NvidiaBrain(private val key: String) {
         val messages = JSONArray().put(message("system", CHAT_PREFIX)).put(message("user", context))
         var ranked = ToolSearch.ranked(prompt, request?.tool)
         repeat(2) { turn ->
-            val body = payload(BrainPolicy.model(prompt), messages)
-            if (allowTools) body.put("tools", ToolSearch.schemas(ranked, turn == 0)).put("tool_choice", "auto")
+            val model = BrainPolicy.model(prompt)
+            val tools = if (allowTools) ToolSearch.schemas(if (model == BrainPolicy.ULTRA) ranked.take(3) else ranked, turn == 0) else JSONArray()
+            if (model == BrainPolicy.ULTRA) tools.put(answerTool())
+            val body = payload(model, messages, tools)
             val choice = post(body).getJSONArray("choices").getJSONObject(0)
             val result = choice.getJSONObject("message")
             val calls = result.optJSONArray("tool_calls")
             if (calls == null || calls.length() == 0) {
+                check(model != BrainPolicy.ULTRA) { "Ultra did not return a tool call." }
                 val answer = (result.opt("content") as? String)?.trim().orEmpty()
                 check(answer.isNotEmpty()) { "No NVIDIA answer; nothing executed." }
                 return Reply(answer)
             }
-            check(allowTools && calls.length() == 1 && choice.optString("finish_reason") == "tool_calls")
+            check(calls.length() == 1 && choice.optString("finish_reason") == "tool_calls")
             val call = calls.getJSONObject(0)
             check(call.getString("type") == "function")
             val fn = call.getJSONObject("function")
             val args = JSONObject(fn.getString("arguments"))
             val name = fn.getString("name")
+            if (model == BrainPolicy.ULTRA && name == "respond") return Reply(args.getString("answer"))
+            check(allowTools)
             if (name == "search_tools" && turn == 0) {
                 ranked = ToolSearch.ranked(args.getString("query").take(300), request?.tool)
                 messages.put(result).put(message("tool", ranked.joinToString { it.name.lowercase() })
@@ -57,21 +70,48 @@ internal class NvidiaBrain(private val key: String) {
     }
 
     fun decide(context: JSONObject, image: String?): JSONObject {
-        val model = if (image != null) BrainPolicy.SUPER else BrainPolicy.ULTRA
+        val goal = context.getString("goal")
+        val deep = BrainPolicy.model(goal) == BrainPolicy.ULTRA || Regex("(?i)\\b(and|then|after|phir)\\b").containsMatchIn(goal)
+        val model = if (image == null && deep) BrainPolicy.ULTRA else BrainPolicy.SUPER
+        config.fit(context)
         val content: Any = if (image == null) context.toString() else JSONArray()
             .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", image)))
             .put(JSONObject().put("type", "text").put("text", context.toString()))
-        val body = payload(model, JSONArray().put(message("system", AgentDecider.PREFIX)).put(message("user", content)))
-            .put("tools", AgentDecider.tools()).put("tool_choice", "required")
+        val body = payload(model, JSONArray().put(message("system", AgentDecider.PREFIX)).put(message("user", content)),
+            AgentDecider.tools(), image != null, deep, true)
         return AgentDecider.parse(post(body))
     }
 
     private fun message(role: String, content: Any) = JSONObject().put("role", role).put("content", content)
-    private fun payload(model: String, messages: JSONArray) = JSONObject().put("model", model)
-        .put("stream", false).put("messages", messages).put("max_tokens", 4096)
+    private fun answerTool() = JSONObject().put("type", "function").put("function", JSONObject()
+        .put("name", "respond").put("description", "Return a conversational answer without any action")
+        .put("parameters", JSONObject().put("type", "object").put("required", JSONArray().put("answer"))
+            .put("properties", JSONObject().put("answer", JSONObject().put("type", "string")))))
+
+    private fun payload(model: String, messages: JSONArray, tools: JSONArray = JSONArray(), vision: Boolean = false,
+                        deep: Boolean = false, required: Boolean = false): JSONObject {
+        val body = JSONObject().put("model", model).put("stream", false).put("max_tokens", config.output)
+        if (tools.length() > 0) {
+            body.put("tools", tools).put("tool_choice", if (required || model == BrainPolicy.ULTRA) "required" else "auto")
+            if (model == BrainPolicy.SUPER) body.put("parallel_tool_calls", false)
+        }
+        val inputChars = messages.toString().length - if (vision) messages.optJSONObject(1)?.optJSONArray("content")
+            ?.optJSONObject(0)?.optJSONObject("image_url")?.optString("url")?.length ?: 0 else 0
+        require(inputChars <= (config.context - config.output) * 3) { "Request exceeds configured context budget." }
+        return config.configure(body, vision, deep).put("messages", messages)
+    }
 
     private fun post(body: JSONObject, status: (Int) -> Unit = {}): JSONObject {
         check(key.isNotBlank()) { "Save NVIDIA API key in Profile → Save voice settings." }
+        NvidiaConfig.validate(body)
+        return budget.run(active, onLimit) {
+            NvidiaPacing.await(config.rpm)
+            check(active()) { "Task cancelled" }
+            send(body, status)
+        }
+    }
+
+    private fun send(body: JSONObject, status: (Int) -> Unit): JSONObject {
         val connection = URL(ENDPOINT).openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
@@ -84,6 +124,8 @@ internal class NvidiaBrain(private val key: String) {
             connection.outputStream.use { it.write(body.toString().toByteArray()) }
             val code = connection.responseCode
             status(code)
+            if (code == 429) throw TooManyRequests((connection.getHeaderField("Retry-After")?.toLongOrNull() ?: 0L)
+                .coerceIn(0L, 3600L) * 1000L)
             check(code in 200..299) { "NVIDIA HTTP $code" }
             return JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
         } finally { connection.disconnect() }
@@ -104,11 +146,18 @@ internal class NvidiaBrain(private val key: String) {
                 JSONArray().put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", url)))
                     .put(JSONObject().put("type", "text").put("text", "Name the solid color in English, one word only."))
             }
-            val response = post(payload(model, JSONArray().put(message("user", content)))) { status = "HTTP $it" }
-            val answer = response.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+            val tools = if (model == BrainPolicy.ULTRA) JSONArray().put(answerTool()) else JSONArray()
+            val response = post(payload(model, JSONArray().put(message("user", content)), tools, vision)) { status = "HTTP $it" }
+            val reply = response.getJSONArray("choices").getJSONObject(0).getJSONObject("message")
+            val answer = if (model == BrainPolicy.ULTRA) {
+                val fn = reply.getJSONArray("tool_calls").getJSONObject(0).getJSONObject("function")
+                check(fn.getString("name") == "respond")
+                JSONObject(fn.getString("arguments")).getString("answer")
+            } else reply.getString("content")
             val match = answer.trim().trimEnd('.').equals(expected, true) && response.optString("model").equals(model, true)
             "$model • $status • ${if (match) "PASS" else "FAIL: model or reply mismatch"}"
-        } catch (e: Exception) { "$model • $status • FAIL: ${e.javaClass.simpleName}" }
+        } catch (e: NvidiaLimit) { "$model • $status • FAIL: ${e.message}" }
+        catch (e: Exception) { "$model • $status • FAIL: ${e.javaClass.simpleName}" }
     }
 
     companion object {

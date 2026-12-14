@@ -1,0 +1,15 @@
+{
+  "superEffortField": "reasoning_effort",
+  "fastEffort": "none",
+  "visionEffort": "low",
+  "deepEffort": "high",
+  "ultraEffortField": "",
+  "ultraEffort": "",
+  "contextTokens": 262144,
+  "stepTokens": 3500,
+  "outputTokens": 4096,
+  "callsPerTask": 12,
+  "requestsPerMinute": 40,
+  "backoffMs": 1500,
+  "max429Retries": 2
+}

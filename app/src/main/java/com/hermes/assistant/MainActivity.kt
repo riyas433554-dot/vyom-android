@@ -2220,7 +2220,9 @@ class MainActivity : Activity() {
             }
     }
 
-    private fun startUiAgentTask(goal: String, confirmationMode: UiAgentPolicy.ConfirmationMode, visionEnabled: Boolean = false, onOutcome: (String) -> Unit = {}) {
+    private val nvidiaConfig by lazy { NvidiaConfig.load(this) }
+
+    private fun startUiAgentTask(goal: String, confirmationMode: UiAgentPolicy.ConfirmationMode, visionEnabled: Boolean = false, onOutcome: (String) -> Unit = {}, taskBrain: NvidiaBrain? = null) {
         val generation = ++uiAgentGeneration
         val sessionGrantExpiresAt: Long? = System.currentTimeMillis() + 5 * 60 * 1000L
         logControlAction("UI Agent task", "started; mode=${confirmationMode.name}", "ui-agent")
@@ -2285,6 +2287,13 @@ class MainActivity : Activity() {
         }
 
         val planner = AgentPlanner(goal)
+        val client = taskBrain ?: NvidiaBrain(secureVoicePrefs().getString("nvidia_api_key", "").orEmpty(), nvidiaConfig)
+        val decider = client.forAgent({
+            generation == uiAgentGeneration && !stopped && !isDestroyed && !isFinishing &&
+                UiAgentPolicy.mayExecute(true, false, System.currentTimeMillis(), sessionGrantExpiresAt)
+        }, {
+            runOnUiThread { updateProgress("NVIDIA limit reached • backing off") }
+        })
         var completedSteps = 0
         val scrollAttemptsByTarget = mutableMapOf<String, Int>()
         if (!initialService.showAgentProgress("UI Agent starting…", ::stopAgent)) {
@@ -2315,6 +2324,10 @@ class MainActivity : Activity() {
             val planningObservation = service.screenObservation()
             val isSystemUi = planningObservation.foregroundPackage == AppAccessPolicy.SYSTEM_UI_PACKAGE
             val rawTree = service.describeVisibleTree(180)
+            if (Perception.modal(planningObservation.foregroundPackage, rawTree)) {
+                finish("System dialog detected. Resolve it manually, then start a new task.")
+                return
+            }
             val ownScreen = planningObservation.foregroundPackage == packageName
             // The chat transcript and owner settings are not a tool surface. Only launch an allowed app here.
             val tree = when {
@@ -2343,12 +2356,17 @@ class MainActivity : Activity() {
                 return
             }
             updateProgress("Observing screen • step " + (completedSteps + 1) + "/40")
-            service.captureVisibleOcr { rawOcrTargets, ocrError ->
-                if (generation != uiAgentGeneration) return@captureVisibleOcr
+            val screen = AgentScreen.prune("${planningObservation.foregroundPackage}:${planningObservation.foregroundEpoch}", tree)
+            val state = planner.observe(screen)
+            val exception = Perception.needsVision(screen, planner.unchanged) && !ownScreen && !isSystemUi &&
+                (0 until tree.length()).none { tree.getJSONObject(it).let { n -> n.optBoolean("password") || n.optBoolean("editable") } }
+            fun planObserved(rawOcrTargets: List<VyomAccessibilityService.OcrItem>, ocrError: String?) {
+                if (generation != uiAgentGeneration) return
                 val visibleNodes = mutableListOf<UiAgentPolicy.VisibleNode>()
                 val labels = mutableListOf<String>()
                 for (i in 0 until tree.length()) {
                     val node = tree.optJSONObject(i) ?: continue
+                    node.optString("hint").takeIf { it.isNotBlank() }?.let(labels::add)
                     node.optString("text").takeIf { it.isNotBlank() }?.let(labels::add)
                     node.optString("description").takeIf { it.isNotBlank() && !it.startsWith("[REDACTED") }?.let(labels::add)
                     visibleNodes.add(UiAgentPolicy.VisibleNode(
@@ -2357,7 +2375,7 @@ class MainActivity : Activity() {
                         node.optBoolean("editable"), node.optString("fingerprint"),
                         isSafeUiGestureBounds(node.optJSONObject("bounds")),
                         if (node.optBoolean("editable")) node.optString("hint")
-                        else node.optString("text").ifBlank { node.optString("description") }
+                        else screen.nodes[node.optInt("index", -1)]?.substringAfter('"')?.dropLast(1).orEmpty()
                     ))
                 }
                 val hasEditableField = visibleNodes.any { it.editable }
@@ -2368,27 +2386,29 @@ class MainActivity : Activity() {
                 if (sensitiveContent) {
                     logControlAction("UI Agent preflight", "sensitive-screen-blocked-before-planning", "ui-agent")
                     finish("Sensitive or credential-like screen detected. Vyom did not send screen content to the planner and took no action.")
-                    return@captureVisibleOcr
+                    return
                 }
                 if (!ocrError.isNullOrBlank()) updateProgress("OCR unavailable; using accessibility tree • " + ocrError.take(90))
                 if (hasEditableField && visionEnabled) updateProgress("Text input is open • screenshot/OCR sharing disabled; using accessibility controls.")
                 val allowedApps = uiAgentAllowedApps().filterNot { it.first == packageName }
                 val foreground = planningObservation.foregroundPackage
-                if (service.screenObservation() != planningObservation || stopped) {
+                if (service.screenObservation() != planningObservation || stopped || !AppAccessPolicy.isAllowed(this, foreground)) {
                     finish("Stale observation or STOP; no action taken.")
-                    return@captureVisibleOcr
+                    return
                 }
-                val screen = AgentScreen.prune("$foreground:${planningObservation.foregroundEpoch}", tree)
-                val state = planner.observe(screen)
                 state.put("memory_untrusted_data", memoryStore.contextFor(goal).take(900))
-                    .put("allowed_apps", JSONArray(allowedApps.map { "${it.second}: ${it.first}" }))
+                    .put("allowed_apps", JSONArray(allowedApps.sortedByDescending { goal.contains(it.second, true) }
+                        .take(24).map { "${it.second.take(50)}: ${it.first}" }))
                     .put("ocr_targets", JSONArray(ocrTargets.take(15).map { "[${it.index}] ${it.text.take(80)}" }))
-                val canUseVision = visionEnabled && !ownScreen && !isSystemUi && !hasEditableField
+                val canUseVision = exception && visionEnabled && !hasEditableField && ocrError.isNullOrBlank()
                 val planWithFile: (File?, android.graphics.Rect?) -> Unit = { screenshotFile, screenshotBounds ->
                     io.execute {
                         val action = try {
                             if (generation != uiAgentGeneration || stopped) null
-                            else requestUiAgentAction(state, screenshotFile, screenshotBounds)
+                            else requestUiAgentAction(decider, state, screenshotFile, screenshotBounds)
+                        } catch (limit: NvidiaLimit) {
+                            runOnUiThread { finish(limit.message.orEmpty()) }
+                            return@execute
                         } catch (_: Exception) { null } finally {
                             screenshotFile?.delete()
                         }
@@ -2399,7 +2419,7 @@ class MainActivity : Activity() {
                             return@runOnUiThread
                         }
                         val currentObservation = service.screenObservation()
-                        if (currentObservation != planningObservation || stopped || !UiAgentPolicy.isPlannerResponseFresh(
+                        if (!AppAccessPolicy.isAllowed(this@MainActivity, foreground) || currentObservation != planningObservation || stopped || !UiAgentPolicy.isPlannerResponseFresh(
                                 planningObservation.revision, currentObservation.revision,
                                 planningObservation.foregroundPackage, currentObservation.foregroundPackage
                             )) {
@@ -2445,7 +2465,7 @@ class MainActivity : Activity() {
                                 labels + ocrTargets.map { it.text }, visibleNodes.any { it.password || it.editable }
                             )
                         )
-                        val verdict = UiAgentPolicy.ownerVerdict(validated, preparedAction.kind, autonomy)
+                        val verdict = UiAgentPolicy.forOwner(validated, preparedAction, autonomy, visibleNodes, goal)
                         val repeatable = preparedAction.kind in setOf(UiAgentPolicy.Kind.SCROLL, UiAgentPolicy.Kind.SCROLL_UNTIL_FOUND,
                             UiAgentPolicy.Kind.WAIT, UiAgentPolicy.Kind.OPEN_APP)
                         val signature = when (preparedAction.kind) {
@@ -2458,8 +2478,13 @@ class MainActivity : Activity() {
                             else -> preparedAction.copy(screenRevision = 0, foregroundEpoch = 0).toString()
                         }
                         if (verdict != UiAgentPolicy.Verdict.REJECT) {
-                            val keys = linkedSetOf("${action.kind}:${action.nodeIndex}:${action.ocrIndex}:${action.direction}:${action.target.take(50)}")
-                            if (signature.startsWith("tap:")) keys.add(signature)
+                            val keys = linkedSetOf(when {
+                                action.x1 >= 0 -> "${action.kind}:visual #${completedSteps + 1}"
+                                action.nodeIndex >= 0 -> "${action.kind} [${action.nodeIndex}] ${action.direction}"
+                                action.ocrIndex >= 0 -> "${action.kind} OCR [${action.ocrIndex}] ${action.direction}"
+                                else -> "${action.kind} ${action.direction} ${action.target.take(50)}"
+                            })
+                            if (signature.startsWith("tap:")) keys.add("local:$signature")
                             if (action.x1 >= 0) keys.add("point:${action.x1}:${action.y1}")
                             if (!planner.begin(keys)) {
                                 if (planner.canReplan()) mainHandler.post { nextStep() }
@@ -2544,8 +2569,9 @@ class MainActivity : Activity() {
                 }
                 if (canUseVision) {
                     service.captureLocalScreenshot { screenshotFile, screenshotBounds, screenshotError ->
-                        if (generation != uiAgentGeneration) {
+                        if (generation != uiAgentGeneration || stopped || service.screenObservation() != planningObservation) {
                             screenshotFile?.delete()
+                            finish("Screen changed before visual analysis; stopped.")
                             return@captureLocalScreenshot
                         }
                         if (screenshotFile == null) {
@@ -2559,6 +2585,7 @@ class MainActivity : Activity() {
                     planWithFile(null, null)
                 }
             }
+            if (exception) service.captureVisibleOcr(::planObserved) else planObserved(emptyList(), null)
         }
         nextStep()
     }
@@ -2804,7 +2831,7 @@ class MainActivity : Activity() {
                 source.recycle()
                 return null
             }
-            val scale = minOf(1f, 1280f / maxOf(source.width, source.height).toFloat())
+            val scale = minOf(1f, 1280f / maxOf(source.width, source.height), 720f / minOf(source.width, source.height))
             if (scale < 1f) Bitmap.createScaledBitmap(
                 source, (source.width * scale).toInt().coerceAtLeast(1),
                 (source.height * scale).toInt().coerceAtLeast(1), true
@@ -2815,7 +2842,7 @@ class MainActivity : Activity() {
         }
         return try {
             val bytes = ByteArrayOutputStream().use { output ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 76, output)
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 70, output)
                 output.toByteArray()
             }
             if (bytes.isEmpty() || bytes.size > 3 * 1024 * 1024) return null
@@ -2826,11 +2853,11 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun requestUiAgentAction(state: JSONObject, file: File?, bounds: android.graphics.Rect?): UiAgentPolicy.Action? {
+    private fun requestUiAgentAction(decider: NvidiaBrain, state: JSONObject, file: File?, bounds: android.graphics.Rect?): UiAgentPolicy.Action? {
         val metrics = resources.displayMetrics
         val targetBounds = bounds ?: android.graphics.Rect(0, 0, metrics.widthPixels, metrics.heightPixels)
         val image = file?.let { encodeAgentImage(it, targetBounds) }
-        val json = NvidiaBrain(secureVoicePrefs().getString("nvidia_api_key", "").orEmpty()).decide(state, image)
+        val json = decider.decide(state, image)
         val point = when (json.optString("action")) {
             "tap_point" -> UiAgentPolicy.Kind.VISION_TAP
             "long_press_point" -> UiAgentPolicy.Kind.VISION_LONG_PRESS
@@ -3686,7 +3713,7 @@ class MainActivity : Activity() {
             text = "TEST NVIDIA • TEXT + TEST IMAGE"
             setOnClickListener {
                 isEnabled = false
-                val client = NvidiaBrain(nvidiaApiKeyInput.text.toString().trim())
+                val client = NvidiaBrain(nvidiaApiKeyInput.text.toString().trim(), nvidiaConfig)
                 io.execute {
                     val report = client.probe(BrainPolicy.ULTRA, false) + "\n" + client.probe(BrainPolicy.SUPER, true)
                     runOnUiThread {
@@ -3767,7 +3794,7 @@ class MainActivity : Activity() {
                 return result("UI agent disabled or goal exceeds 500 characters.")
             }
             result("UI agent requested; outcome pending verification.")
-            startUiAgentTask(request.target, ownerMode(), settingsPrefs.getBoolean("chat_vision", false), ::result)
+            startUiAgentTask(request.target, ownerMode(), settingsPrefs.getBoolean("chat_vision", false), ::result, brain)
             return
         }
         if (request.tool == BrainPolicy.Tool.TERMUX && !AppAccessPolicy.isAllowed(this, "com.termux")) {
@@ -3777,18 +3804,21 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(BrainTools.TERMUX_PERMISSION), 8463)
             return result("Grant Termux RUN_COMMAND and enable allow-external-apps in Termux settings. Retry explicitly.")
         }
-        authorize("${request.tool}: ${request.target}", request.irreversible, ::result) {
+        val overwrite = request.tool == BrainPolicy.Tool.WRITE && File(filesDir, "owner-notes/${request.target}").exists()
+        val irreversible = if (request.tool == BrainPolicy.Tool.WRITE) overwrite else request.irreversible
+        authorize("${request.tool}: ${request.target}", irreversible, ::result) {
             item.state = "running"
             io.execute {
                 val reply = try {
                     check(!stopped && generation == uiAgentGeneration && !isDestroyed) { "Control stopped or changed." }
-                    val output = BrainTools.run(this, request)
+                    val output = BrainTools.run(this, request, overwrite)
                     if (request.tool !in setOf(BrainPolicy.Tool.TERMUX, BrainPolicy.Tool.WEB) || stopped ||
                         generation != uiAgentGeneration || MemoryCapturePolicy.isSensitive(output)) output
                     else try {
                         val summary = brain.summarize(item.text, memoryStore.contextFor(item.text), output)
                         if (request.tool == BrainPolicy.Tool.TERMUX) "$output\n\n$summary" else summary
-                    } catch (_: Exception) { output }
+                    } catch (limit: NvidiaLimit) { "${limit.message}\n$output" }
+                    catch (_: Exception) { output }
                 } catch (e: Exception) { "Tool failed: ${e.message ?: e.javaClass.simpleName}" }
                 runOnUiThread { if (!isDestroyed) result(reply) }
             }
@@ -4052,8 +4082,11 @@ class MainActivity : Activity() {
                 renderChatMessages()
             }
             try {
-                val brain = NvidiaBrain(secureVoicePrefs().getString("nvidia_api_key", "").orEmpty())
-                val response = brain.answer(item.text, prompt, tools)
+                val brain = NvidiaBrain(secureVoicePrefs().getString("nvidia_api_key", "").orEmpty(), nvidiaConfig,
+                    active = { !isDestroyed && (!tools || (generation == uiAgentGeneration && !stopped)) },
+                    onLimit = { runOnUiThread { status.text = "NVIDIA limit reached • backing off" } })
+                val response = try { brain.answer(item.text, prompt, tools) }
+                catch (limit: NvidiaLimit) { NvidiaBrain.Reply(limit.message.orEmpty()) }
                 val reply = response.text
                 runOnUiThread {
                     if (isDestroyed || isFinishing) return@runOnUiThread
@@ -4107,9 +4140,9 @@ class MainActivity : Activity() {
                             else {
                                 val dialog = AlertDialog.Builder(this).setTitle("GitHub • $name")
                                     .setMessage(target)
-                                    .setNegativeButton("CANCEL") { _, _ -> approval.complete(false) }
+                                    .setNegativeButton("CANCEL") { _, _ -> if (approval.complete(false)) uiAgentGeneration++ }
                                     .setPositiveButton("ALLOW ONCE") { _, _ -> approval.complete(true) }
-                                    .setOnDismissListener { approval.complete(false) }.show()
+                                    .setOnDismissListener { if (approval.complete(false)) uiAgentGeneration++ }.show()
                                 mainHandler.postDelayed({ if (dialog.isShowing) dialog.dismiss() }, 60000L)
                             }
                         }
@@ -4154,11 +4187,14 @@ class MainActivity : Activity() {
                     value.optString("id", UUID.randomUUID().toString()),
                     value.optString("text"),
                     when (savedState) {
-                        "running" -> "queued"
-                        "awaiting-approval" -> "error"
+                        "running", "queued", "awaiting-approval" -> "error"
                         else -> savedState
                     },
-                    if (savedState == "awaiting-approval") "Approval expired. Retry explicitly." else value.optString("reply"),
+                    when (savedState) {
+                        "awaiting-approval" -> "Approval expired. Retry explicitly."
+                        "running", "queued" -> "Interrupted. Outcome unverified; check before requesting again."
+                        else -> value.optString("reply")
+                    },
                     value.optLong("createdAt", System.currentTimeMillis()),
                     value.optString("source", "vyom_chat"),
                     value.optString("sourceId").takeIf { it.isNotBlank() }
@@ -6439,12 +6475,14 @@ class MainActivity : Activity() {
             onResult("Blocked by Vyom safety policy. Banking/payment apps, passwords/OTPs, uninstall and security settings are never controlled."); return
         }
         if (safetyDecision == DeviceActionSafetyPolicy.Decision.REQUIRE_CONFIRMATION) {
+            val generation = uiAgentGeneration
             logControlAction(action.name, "awaiting-explicit-screen-confirmation", source)
             AlertDialog.Builder(this).setTitle("Confirm device action")
                 .setMessage("Vyom wants to: " + action.name + ". This requires your explicit screen tap. Voice alone cannot approve it.")
                 .setNegativeButton("CANCEL") { _, _ -> uiAgentGeneration++; logControlAction(action.name, "cancelled", source); onResult("Cancelled. Nothing was sent or changed.") }
+                .setOnCancelListener { uiAgentGeneration++; onResult("Cancelled. Nothing was sent or changed.") }
                 .setPositiveButton("CONFIRM & CONTINUE") { _, _ ->
-                    if (controlKillSwitch || controlPrefs.getBoolean("kill_switch", false)) {
+                    if (generation != uiAgentGeneration || stopped) {
                         logControlAction(action.name, "blocked-by-kill-switch", source); onResult("STOP CONTROL is ON. Device action blocked.")
                     } else if (action.operation == ActionEngine.Operation.INSTALL && Regex("""\b(update|vyom)\b""", RegexOption.IGNORE_CASE).containsMatchIn(action.target)) {
                         logControlAction(action.name, "verified-update-flow-opened", source)
