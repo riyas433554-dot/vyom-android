@@ -41,9 +41,13 @@ class AgentPlannerTest {
     }
 
     @Test fun onlyVerifierMayProposeCompletion() {
-        fun response(name: String, args: String) = JSONObject().put("choices", JSONArray().put(JSONObject()
-            .put("finish_reason", "tool_calls").put("message", JSONObject().put("tool_calls", JSONArray().put(JSONObject()
-                .put("type", "function").put("function", JSONObject().put("name", name).put("arguments", args))))))
+        fun response(name: String, args: String): JSONObject {
+            val function = JSONObject().put("name", name).put("arguments", args)
+            val call = JSONObject().put("type", "function").put("function", function)
+            val message = JSONObject().put("tool_calls", JSONArray().put(call))
+            val choice = JSONObject().put("finish_reason", "tool_calls").put("message", message)
+            return JSONObject().put("choices", JSONArray().put(choice))
+        }
         assertTrue(runCatching { AgentDecider.parse(response("act", """{"action":"done"}""")) }.isFailure)
         assertEquals("verify_outcome", AgentDecider.parse(response("verify_outcome", "{}")).getString("action"))
         assertFalse(AgentPlanner("Search YouTube for news").verifyOutcome("other", emptyList(), listOf("Done")))
