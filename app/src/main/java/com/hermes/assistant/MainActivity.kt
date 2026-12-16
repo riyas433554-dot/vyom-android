@@ -2009,6 +2009,8 @@ class MainActivity : Activity() {
             "permissions" -> showAppAccessPanel()
             "connections", "settings" -> showTab(false, true)
             "memory" -> showMemoryManager()
+            "autonomy" -> showAutonomyScreen()
+            "diagnostics" -> showDiagnosticsScreen()
             "instructions" -> showInstructions()
             "voice" -> showTab(false, true)
             "system" -> showVoiceDiagnostics()
@@ -3677,21 +3679,7 @@ class MainActivity : Activity() {
     private fun addBrainSettings() {
         autonomyButton = Button(this).apply {
             text = "AUTONOMY • ${autonomy.name}"
-            setOnClickListener {
-                AlertDialog.Builder(this@MainActivity).setTitle("Owner autonomy")
-                    .setItems(arrayOf("L1 • Ask for every action", "L2 • Ask for consequential actions (default)", "L3 • No action prompts • STOP still applies")) { _, index ->
-                        val level = Autonomy.entries[index]
-                        if (level != Autonomy.L3) setAutonomy(level) else {
-                            val lock = getSystemService(android.app.KeyguardManager::class.java)
-                            val intent = lock?.createConfirmDeviceCredentialIntent("Enable L3", "Actions including overwrites will run without prompts. STOP and access limits remain active.")
-                            if (intent == null) showBrainReport("Set a device lock before enabling L3.")
-                            else {
-                                pendingOwnerAuth = true
-                                startActivityForResult(intent, ownerAuthRequest)
-                            }
-                        }
-                    }.show()
-            }
+            setOnClickListener { showAutonomyScreen() }
         }
         settingsContent.addView(autonomyButton)
         settingsContent.addView(CheckBox(this).apply {
@@ -3707,22 +3695,38 @@ class MainActivity : Activity() {
         })
         settingsContent.addView(Button(this).apply {
             text = "SEND TRACE • TOOL HELP"
-            setOnClickListener { showBrainReport(BrainTools.HELP + "\n\n" + sendTrace.joinToString("\n")) }
+            setOnClickListener { showDiagnosticsScreen() }
         })
         settingsContent.addView(Button(this).apply {
             text = "TEST NVIDIA • TEXT + TEST IMAGE"
-            setOnClickListener {
-                isEnabled = false
-                val client = NvidiaBrain(nvidiaApiKeyInput.text.toString().trim(), nvidiaConfig)
-                io.execute {
-                    val report = client.probe(BrainPolicy.ULTRA, false) + "\n" + client.probe(BrainPolicy.SUPER, true)
-                    runOnUiThread {
-                        isEnabled = true
-                        if (!isDestroyed && !isFinishing) showBrainReport(report)
-                    }
+            setOnClickListener { showDiagnosticsScreen() }
+        })
+    }
+
+    private fun showAutonomyScreen() {
+        VyomAutonomyScreen(this, { autonomy }, { level ->
+            if (level != Autonomy.L3) setAutonomy(level) else {
+                val lock = getSystemService(android.app.KeyguardManager::class.java)
+                val intent = lock?.createConfirmDeviceCredentialIntent("Enable L3", "Actions including overwrites will run without prompts. STOP and access limits remain active.")
+                if (intent == null) showBrainReport("Set a device lock before enabling L3.")
+                else {
+                    pendingOwnerAuth = true
+                    startActivityForResult(intent, ownerAuthRequest)
                 }
             }
-        })
+        }).show()
+    }
+
+    private fun showDiagnosticsScreen() {
+        VyomDiagnosticsScreen(this, { sendTrace.toList() }, BrainTools.HELP) { done ->
+            val client = NvidiaBrain(nvidiaApiKeyInput.text.toString().trim(), nvidiaConfig)
+            io.execute {
+                val report = client.probe(BrainPolicy.ULTRA, false) + "\n" + client.probe(BrainPolicy.SUPER, true)
+                runOnUiThread {
+                    if (!isDestroyed && !isFinishing) done(report)
+                }
+            }
+        }.show()
     }
 
     private fun showBrainReport(report: String) {

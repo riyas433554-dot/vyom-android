@@ -15,6 +15,7 @@ internal object VyomDesignSpec {
     const val ROSE = 0xFFF43F5E.toInt()
     const val TEXT_PRIMARY = 0xFFE6F1FF.toInt()
     const val TEXT_SECONDARY = 0xFF8FA3BF.toInt()
+    const val CARD = 0xC7182846.toInt()
 
     data class NavItem(
         val id: String,
@@ -76,6 +77,8 @@ internal object VyomDesignSpec {
         NavItem("instructions", "Instructions", "Brain"),
         NavItem("voice", "Voice", "Brain"),
         NavItem("system", "System", "System"),
+        NavItem("autonomy", "Autonomy", "System"),
+        NavItem("diagnostics", "Diagnostics", "System"),
         NavItem("icons", "Icons", "System", false),
         NavItem("settings", "Settings", "System")
     )
