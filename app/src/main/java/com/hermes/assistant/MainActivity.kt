@@ -2011,6 +2011,7 @@ class MainActivity : Activity() {
             "memory" -> showMemoryManager()
             "autonomy" -> showAutonomyScreen()
             "diagnostics" -> showDiagnosticsScreen()
+            "capabilities" -> showCapabilitiesScreen()
             "instructions" -> showInstructions()
             "voice" -> showTab(false, true)
             "system" -> showVoiceDiagnostics()
@@ -3727,6 +3728,10 @@ class MainActivity : Activity() {
                 }
             }
         }.show()
+    }
+
+    private fun showCapabilitiesScreen() {
+        VyomCapabilitiesScreen(this, ::navigateDrawerItem).show()
     }
 
     private fun showBrainReport(report: String) {

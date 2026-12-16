@@ -76,6 +76,7 @@ internal object VyomDesignSpec {
         NavItem("memory", "Memory", "Brain"),
         NavItem("instructions", "Instructions", "Brain"),
         NavItem("voice", "Voice", "Brain"),
+        NavItem("capabilities", "Capabilities", "Brain"),
         NavItem("system", "System", "System"),
         NavItem("autonomy", "Autonomy", "System"),
         NavItem("diagnostics", "Diagnostics", "System"),
