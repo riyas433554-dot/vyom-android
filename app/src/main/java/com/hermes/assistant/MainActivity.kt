@@ -3666,24 +3666,6 @@ class MainActivity : Activity() {
     private val autonomy get() = Autonomy.restore(settingsPrefs.getString("owner_autonomy", null))
     private val stopped get() = controlKillSwitch || controlPrefs.getBoolean("kill_switch", false)
     private val sendTrace = ArrayDeque<String>()
-    private val telecomQuota = TelecomQuota()
-    private val telecomContactPrefs by lazy {
-        val key = androidx.security.crypto.MasterKey.Builder(applicationContext)
-            .setKeyScheme(androidx.security.crypto.MasterKey.KeyScheme.AES256_GCM).build()
-        androidx.security.crypto.EncryptedSharedPreferences.create(
-            applicationContext, "vyom_telecom_contacts", key,
-            androidx.security.crypto.EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            androidx.security.crypto.EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    }
-    private val telecomContacts by lazy {
-        TelecomContactStore(
-            load = { telecomContactPrefs.getString("contacts", "").orEmpty() },
-            save = { telecomContactPrefs.edit().putString("contacts", it).apply() }
-        )
-    }
-    private var pendingTelecom: (() -> Unit)? = null
-    private var pendingTelecomDenied: (() -> Unit)? = null
     private val ownerAuthRequest = 8462
     private var pendingOwnerAuth = false
     private lateinit var autonomyButton: Button
