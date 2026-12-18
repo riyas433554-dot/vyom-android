@@ -3846,19 +3846,6 @@ class MainActivity : Activity() {
             .show()
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode != telecomRequestCode) return
-        val action = pendingTelecom
-        val denied = pendingTelecomDenied
-        pendingTelecom = null
-        pendingTelecomDenied = null
-        if (telecomGranted() && action != null) action() else {
-            traceSend("telecom", "permission-denied")
-            denied?.invoke()
-        }
-    }
-
     /**
      * A2 gate: [TelecomSafetyPolicy.decide] first (STOP → emergency → quota → new-number rule →
      * approved-by-autonomy), then the existing approval UI on CONFIRM (forced, so new numbers ask
@@ -5206,6 +5193,15 @@ class MainActivity : Activity() {
             else {
                 micIndicator.text = "MIC PERMISSION DENIED"
                 micIndicator.contentDescription = "Microphone permission denied"
+            }
+        } else if (requestCode == telecomRequestCode) {
+            val action = pendingTelecom
+            val denied = pendingTelecomDenied
+            pendingTelecom = null
+            pendingTelecomDenied = null
+            if (telecomGranted() && action != null) action() else {
+                traceSend("telecom", "permission-denied")
+                denied?.invoke()
             }
         }
     }
