@@ -3850,6 +3850,85 @@ class MainActivity : Activity() {
             .show()
     }
 
+    /**
+     * A2 gate: [TelecomSafetyPolicy.decide] first (STOP → emergency → quota → new-number rule →
+     * approved-by-autonomy), then the existing approval UI on CONFIRM (forced, so new numbers ask
+     * even at L3), then a real SmsManager/TelecomManager attempt with quota recorded only on real sends.
+     */
+    private fun executeTelecomRequest(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        val op = if (request.tool == BrainPolicy.Tool.CALL) TelecomSafetyPolicy.Op.CALL else TelecomSafetyPolicy.Op.SMS
+        val decision = TelecomSafetyPolicy.decide(
+            op, request.target, autonomy, stopped, telecomContacts.all(), telecomQuota
+        )
+        traceSend(item.id, "telecom:${op}:${decision.verdict}")
+        logControlAction("Telecom ${op.name} ${request.target}", decision.verdict.name.lowercase(), "chat")
+        val execute = {
+            item.state = "running"
+            persistChatMessages()
+            renderChatMessages()
+            performTelecomAttempt(op, request.target, request.body, generation, item.id, result)
+        }
+        when (decision.verdict) {
+            TelecomSafetyPolicy.Verdict.BLOCKED -> result(decision.reason)
+            TelecomSafetyPolicy.Verdict.CONFIRM -> {
+                val preview = request.body.take(60).let { if (request.body.length > 60) "$it…" else it }
+                val label = if (op == TelecomSafetyPolicy.Op.SMS && preview.isNotBlank())
+                    "SMS to ${request.target}: \"$preview\"" else "${op.name} to ${request.target}"
+                authorize(label, true, result, { execute() }, forceConfirm = true)
+            }
+            TelecomSafetyPolicy.Verdict.ALLOW -> execute()
+        }
+    }
+
+    private fun performTelecomAttempt(
+        op: TelecomSafetyPolicy.Op,
+        number: String,
+        message: String,
+        generation: Int,
+        traceId: String,
+        result: (String) -> Unit
+    ) {
+        if (stopped || generation != uiAgentGeneration || isFinishing || isDestroyed)
+            return result("Control stopped or changed; not executed.")
+        withTelecomPermissions(action = {
+            if (stopped || generation != uiAgentGeneration)
+                return@withTelecomPermissions result("Control stopped or changed; not executed.")
+            val canonical = TelecomSafetyPolicy.canonical(number)
+                ?: return@withTelecomPermissions result("Invalid phone number. Nothing was sent.")
+            try {
+                when (op) {
+                    TelecomSafetyPolicy.Op.CALL -> {
+                        val telecom = getSystemService(android.telecom.TelecomManager::class.java)
+                            ?: return@withTelecomPermissions result("Telecom unavailable on this device.")
+                        telecom.placeCall(android.net.Uri.fromParts("tel", number, null), android.os.Bundle())
+                        telecomQuota.record(op, canonical)
+                        traceSend(traceId, "telecom:call:placed")
+                        logControlAction("Telecom CALL $number", "placed", "chat")
+                        result("Call placed to $number through the system dialer. You control the call.")
+                    }
+                    TelecomSafetyPolicy.Op.SMS -> {
+                        val sms = getSystemService(android.tele.SmsManager::class.java)
+                        sms.sendTextMessage(number, null, message, null, null)
+                        telecomQuota.record(op, canonical)
+                        traceSend(traceId, "telecom:sms:sent")
+                        logControlAction("Telecom SMS $number", "sent", "chat")
+                        result("SMS sent to $number (${message.length} characters).")
+                    }
+                }
+            } catch (e: SecurityException) {
+                traceSend(traceId, "telecom:${op}:permission-denied")
+                result("Phone/SMS permission missing. Nothing was sent.")
+            } catch (e: Exception) {
+                traceSend(traceId, "telecom:${op}:failed")
+                logControlAction("Telecom ${op.name} $number", "failed: ${e.javaClass.simpleName}", "chat")
+                result("Telecom failed: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }, denied = {
+            traceSend(traceId, "telecom:${op}:permission-denied")
+            result("Phone/SMS permission not granted. Nothing was sent.")
+        })
+    }
+
     private fun executeBrainTool(item: ChatMessage, request: BrainPolicy.Request, generation: Int, brain: NvidiaBrain) {
         fun result(message: String) {
             item.state = "done"
