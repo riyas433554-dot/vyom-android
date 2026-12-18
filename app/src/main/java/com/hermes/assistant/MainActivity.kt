@@ -3850,36 +3850,6 @@ class MainActivity : Activity() {
             .show()
     }
 
-    /**
-     * A2 gate: [TelecomSafetyPolicy.decide] first (STOP → emergency → quota → new-number rule →
-     * approved-by-autonomy), then the existing approval UI on CONFIRM (forced, so new numbers ask
-     * even at L3), then a real SmsManager/TelecomManager attempt with quota recorded only on real sends.
-     */
-    private fun executeTelecomRequest(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
-        val op = if (request.tool == BrainPolicy.Tool.CALL) TelecomSafetyPolicy.Op.CALL else TelecomSafetyPolicy.Op.SMS
-        val decision = TelecomSafetyPolicy.decide(
-            op, request.target, autonomy, stopped, telecomContacts.all(), telecomQuota
-        )
-        traceSend(item.id, "telecom:${op}:${decision.verdict}")
-        logControlAction("Telecom ${op.name} ${request.target}", decision.verdict.name.lowercase(), "chat")
-        val execute = {
-            item.state = "running"
-            persistChatMessages()
-            renderChatMessages()
-            performTelecomAttempt(op, request.target, request.body, generation, item.id, result)
-        }
-        when (decision.verdict) {
-            TelecomSafetyPolicy.Verdict.BLOCKED -> result(decision.reason)
-            TelecomSafetyPolicy.Verdict.CONFIRM -> {
-                val preview = request.body.take(60).let { if (request.body.length > 60) "$it…" else it }
-                val label = if (op == TelecomSafetyPolicy.Op.SMS && preview.isNotBlank())
-                    "SMS to ${request.target}: \"$preview\"" else "${op.name} to ${request.target}"
-                authorize(label, true, result, { execute() }, forceConfirm = true)
-            }
-            TelecomSafetyPolicy.Verdict.ALLOW -> execute()
-        }
-    }
-
     private fun performTelecomAttempt(
         op: TelecomSafetyPolicy.Op,
         number: String,
