@@ -3816,6 +3816,40 @@ class MainActivity : Activity() {
             .setPositiveButton("CONTINUE") { _, _ -> checked() }.show()
     }
 
+    private val telecomRequestCode = 8464
+    private val telecomPrePermissionText =
+        "Vyom will place calls and send SMS only after your explicit confirmation for every new number — even in L3. " +
+            "Approved contacts follow your autonomy level. Only YOU can add a number to the approved list from the " +
+            "Contacts screen — Vyom's brain can never add one itself. STOP CONTROL always blocks outgoing calls/SMS. " +
+            "Nothing is sent in the background without a rule above allowing it."
+
+    private fun telecomGranted() =
+        checkSelfPermission(android.Manifest.permission.CALL_PHONE) == android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            checkSelfPermission(android.Manifest.permission.SEND_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    /** Shows the owner-final pre-permission text, then the stock CALL_PHONE and SEND_SMS system dialogs. */
+    private fun withTelecomPermissions(action: () -> Unit, denied: () -> Unit) {
+        if (telecomGranted()) return action()
+        if (pendingTelecom != null) return denied()
+        pendingTelecom = action
+        pendingTelecomDenied = denied
+        AlertDialog.Builder(this).setTitle("Vyom needs Phone + SMS access")
+            .setMessage(telecomPrePermissionText)
+            .setPositiveButton("CONTINUE — system prompt") { _, _ ->
+                requestPermissions(
+                    arrayOf(android.Manifest.permission.CALL_PHONE, android.Manifest.permission.SEND_SMS),
+                    telecomRequestCode
+                )
+            }
+            .setNegativeButton("NOT NOW") { _, _ ->
+                val deny = pendingTelecomDenied; pendingTelecom = null; pendingTelecomDenied = null; deny?.invoke()
+            }
+            .setOnCancelListener {
+                val deny = pendingTelecomDenied; pendingTelecom = null; pendingTelecomDenied = null; deny?.invoke()
+            }
+            .show()
+    }
+
     private fun executeBrainTool(item: ChatMessage, request: BrainPolicy.Request, generation: Int, brain: NvidiaBrain) {
         fun result(message: String) {
             item.state = "done"
@@ -5081,6 +5115,15 @@ class MainActivity : Activity() {
             else {
                 micIndicator.text = "MIC PERMISSION DENIED"
                 micIndicator.contentDescription = "Microphone permission denied"
+            }
+        } else if (requestCode == telecomRequestCode) {
+            val action = pendingTelecom
+            val denied = pendingTelecomDenied
+            pendingTelecom = null
+            pendingTelecomDenied = null
+            if (telecomGranted() && action != null) action() else {
+                traceSend("telecom", "permission-denied")
+                denied?.invoke()
             }
         }
     }
