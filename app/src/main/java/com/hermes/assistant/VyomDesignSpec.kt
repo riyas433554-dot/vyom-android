@@ -70,6 +70,7 @@ internal object VyomDesignSpec {
         NavItem("control", "Control", "Assistant"),
         NavItem("assistant_control", "Assistant Control", "Assistant"),
         NavItem("skills", "Skills", "Assistant"),
+        NavItem("contacts", "Contacts", "Assistant"),
         NavItem("connections", "Connections", "Assistant"),
         NavItem("audit", "Audit log", "Assistant"),
         NavItem("permissions", "Setup permissions", "Assistant"),
