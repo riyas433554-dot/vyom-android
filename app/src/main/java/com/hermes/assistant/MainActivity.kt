@@ -2009,7 +2009,6 @@ class MainActivity : Activity() {
             "permissions" -> showAppAccessPanel()
             "connections", "settings" -> showTab(false, true)
             "memory" -> showMemoryManager()
-            "contacts" -> showContactsScreen()
             "autonomy" -> showAutonomyScreen()
             "diagnostics" -> showDiagnosticsScreen()
             "capabilities" -> showCapabilitiesScreen()
@@ -3667,24 +3666,6 @@ class MainActivity : Activity() {
     private val autonomy get() = Autonomy.restore(settingsPrefs.getString("owner_autonomy", null))
     private val stopped get() = controlKillSwitch || controlPrefs.getBoolean("kill_switch", false)
     private val sendTrace = ArrayDeque<String>()
-    private val telecomQuota = TelecomQuota()
-    private val telecomContactPrefs by lazy {
-        val key = androidx.security.crypto.MasterKey.Builder(applicationContext)
-            .setKeyScheme(androidx.security.crypto.MasterKey.KeyScheme.AES256_GCM).build()
-        androidx.security.crypto.EncryptedSharedPreferences.create(
-            applicationContext, "vyom_telecom_contacts", key,
-            androidx.security.crypto.EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            androidx.security.crypto.EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    }
-    private val telecomContacts by lazy {
-        TelecomContactStore(
-            load = { telecomContactPrefs.getString("contacts", "").orEmpty() },
-            save = { telecomContactPrefs.edit().putString("contacts", it).apply() }
-        )
-    }
-    private var pendingTelecom: (() -> Unit)? = null
-    private var pendingTelecomDenied: (() -> Unit)? = null
     private val ownerAuthRequest = 8462
     private var pendingOwnerAuth = false
     private lateinit var autonomyButton: Button
@@ -3753,13 +3734,6 @@ class MainActivity : Activity() {
         VyomCapabilitiesScreen(this, ::navigateDrawerItem).show()
     }
 
-    /** Owner-only approved-number manager; the brain has no write path into the store. */
-    private fun showContactsScreen() {
-        VyomContactsScreen(this, telecomContacts) { change ->
-            logControlAction("Approved contact", change, "owner")
-        }.show()
-    }
-
     private fun showBrainReport(report: String) {
         AlertDialog.Builder(this).setTitle("Vyom diagnostics").setMessage(report)
             .setPositiveButton("COPY") { _, _ ->
@@ -3792,137 +3766,20 @@ class MainActivity : Activity() {
         }, delay)
     }
 
-    private fun authorize(label: String, irreversible: Boolean, result: (String) -> Unit, execute: () -> Unit, forceConfirm: Boolean = false) {
+    private fun authorize(label: String, irreversible: Boolean, result: (String) -> Unit, execute: () -> Unit) {
         val generation = uiAgentGeneration
         fun checked() {
             if (stopped || generation != uiAgentGeneration || isFinishing || isDestroyed) result("Control stopped or changed; not executed.")
             else execute()
         }
-        // forceConfirm (telecom new-number rule) always asks, but STOP CONTROL still short-circuits.
-        if (stopped && forceConfirm) return result("Action blocked: STOP_CONTROL")
-        if (!forceConfirm) {
-            val decision = DeviceActionSafetyPolicy.evaluate(stopped,
-                if (irreversible) ActionEngine.Risk.CONFIRM else ActionEngine.Risk.SAFE, autonomy = autonomy)
-            if (decision == DeviceActionSafetyPolicy.Decision.ALLOW) return checked()
-            if (decision != DeviceActionSafetyPolicy.Decision.REQUIRE_CONFIRMATION) return result("Action blocked: $decision")
-        }
+        val decision = DeviceActionSafetyPolicy.evaluate(stopped,
+            if (irreversible) ActionEngine.Risk.CONFIRM else ActionEngine.Risk.SAFE, autonomy = autonomy)
+        if (decision == DeviceActionSafetyPolicy.Decision.ALLOW) return checked()
+        if (decision != DeviceActionSafetyPolicy.Decision.REQUIRE_CONFIRMATION) return result("Action blocked: $decision")
         AlertDialog.Builder(this).setTitle("Confirm owner action").setMessage(label)
             .setNegativeButton("CANCEL") { _, _ -> uiAgentGeneration++; result("Cancelled.") }
             .setOnCancelListener { uiAgentGeneration++; result("Cancelled.") }
             .setPositiveButton("CONTINUE") { _, _ -> checked() }.show()
-    }
-
-    private val telecomRequestCode = 8464
-    private val telecomPrePermissionText =
-        "Vyom will place calls and send SMS only after your explicit confirmation for every new number — even in L3. " +
-            "Approved contacts follow your autonomy level. Only YOU can add a number to the approved list from the " +
-            "Contacts screen — Vyom's brain can never add one itself. STOP CONTROL always blocks outgoing calls/SMS. " +
-            "Nothing is sent in the background without a rule above allowing it."
-
-    private fun telecomGranted() =
-        checkSelfPermission(android.Manifest.permission.CALL_PHONE) == android.content.pm.PackageManager.PERMISSION_GRANTED &&
-            checkSelfPermission(android.Manifest.permission.SEND_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED
-
-    /** Shows the owner-final pre-permission text, then the stock CALL_PHONE and SEND_SMS system dialogs. */
-    private fun withTelecomPermissions(action: () -> Unit, denied: () -> Unit) {
-        if (telecomGranted()) return action()
-        if (pendingTelecom != null) return denied()
-        pendingTelecom = action
-        pendingTelecomDenied = denied
-        AlertDialog.Builder(this).setTitle("Vyom needs Phone + SMS access")
-            .setMessage(telecomPrePermissionText)
-            .setPositiveButton("CONTINUE — system prompt") { _, _ ->
-                requestPermissions(
-                    arrayOf(android.Manifest.permission.CALL_PHONE, android.Manifest.permission.SEND_SMS),
-                    telecomRequestCode
-                )
-            }
-            .setNegativeButton("NOT NOW") { _, _ ->
-                val deny = pendingTelecomDenied; pendingTelecom = null; pendingTelecomDenied = null; deny?.invoke()
-            }
-            .setOnCancelListener {
-                val deny = pendingTelecomDenied; pendingTelecom = null; pendingTelecomDenied = null; deny?.invoke()
-            }
-            .show()
-    }
-
-    /**
-     * A2 gate: [TelecomSafetyPolicy.decide] first (STOP → emergency → quota → new-number rule →
-     * approved-by-autonomy), then the existing approval UI on CONFIRM (forced, so new numbers ask
-     * even at L3), then a real SmsManager/TelecomManager attempt with quota recorded only on real sends.
-     */
-    private fun executeTelecomRequest(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
-        val op = if (request.tool == BrainPolicy.Tool.CALL) TelecomSafetyPolicy.Op.CALL else TelecomSafetyPolicy.Op.SMS
-        val decision = TelecomSafetyPolicy.decide(
-            op, request.target, autonomy, stopped, telecomContacts.all(), telecomQuota
-        )
-        traceSend(item.id, "telecom:${op}:${decision.verdict}")
-        logControlAction("Telecom ${op.name} ${request.target}", decision.verdict.name.lowercase(), "chat")
-        val execute = {
-            item.state = "running"
-            persistChatMessages()
-            renderChatMessages()
-            performTelecomAttempt(op, request.target, request.body, generation, item.id, result)
-        }
-        when (decision.verdict) {
-            TelecomSafetyPolicy.Verdict.BLOCKED -> result(decision.reason)
-            TelecomSafetyPolicy.Verdict.CONFIRM -> {
-                val preview = request.body.take(60).let { if (request.body.length > 60) "$it…" else it }
-                val label = if (op == TelecomSafetyPolicy.Op.SMS && preview.isNotBlank())
-                    "SMS to ${request.target}: \"$preview\"" else "${op.name} to ${request.target}"
-                authorize(label, true, result, { execute() }, forceConfirm = true)
-            }
-            TelecomSafetyPolicy.Verdict.ALLOW -> execute()
-        }
-    }
-
-    private fun performTelecomAttempt(
-        op: TelecomSafetyPolicy.Op,
-        number: String,
-        message: String,
-        generation: Int,
-        traceId: String,
-        result: (String) -> Unit
-    ) {
-        if (stopped || generation != uiAgentGeneration || isFinishing || isDestroyed)
-            return result("Control stopped or changed; not executed.")
-        withTelecomPermissions(action = {
-            if (stopped || generation != uiAgentGeneration)
-                return@withTelecomPermissions result("Control stopped or changed; not executed.")
-            val canonical = TelecomSafetyPolicy.canonical(number)
-                ?: return@withTelecomPermissions result("Invalid phone number. Nothing was sent.")
-            try {
-                when (op) {
-                    TelecomSafetyPolicy.Op.CALL -> {
-                        val telecom = getSystemService(android.telecom.TelecomManager::class.java)
-                            ?: return@withTelecomPermissions result("Telecom unavailable on this device.")
-                        telecom.placeCall(android.net.Uri.fromParts("tel", number, null), android.os.Bundle())
-                        telecomQuota.record(op, canonical)
-                        traceSend(traceId, "telecom:call:placed")
-                        logControlAction("Telecom CALL $number", "placed", "chat")
-                        result("Call placed to $number through the system dialer. You control the call.")
-                    }
-                    TelecomSafetyPolicy.Op.SMS -> {
-                        val sms = getSystemService(android.tele.SmsManager::class.java)
-                        sms.sendTextMessage(number, null, message, null, null)
-                        telecomQuota.record(op, canonical)
-                        traceSend(traceId, "telecom:sms:sent")
-                        logControlAction("Telecom SMS $number", "sent", "chat")
-                        result("SMS sent to $number (${message.length} characters).")
-                    }
-                }
-            } catch (e: SecurityException) {
-                traceSend(traceId, "telecom:${op}:permission-denied")
-                result("Phone/SMS permission missing. Nothing was sent.")
-            } catch (e: Exception) {
-                traceSend(traceId, "telecom:${op}:failed")
-                logControlAction("Telecom ${op.name} $number", "failed: ${e.javaClass.simpleName}", "chat")
-                result("Telecom failed: ${e.message ?: e.javaClass.simpleName}")
-            }
-        }, denied = {
-            traceSend(traceId, "telecom:${op}:permission-denied")
-            result("Phone/SMS permission not granted. Nothing was sent.")
-        })
     }
 
     private fun executeBrainTool(item: ChatMessage, request: BrainPolicy.Request, generation: Int, brain: NvidiaBrain) {
@@ -3936,9 +3793,6 @@ class MainActivity : Activity() {
         if (generation != uiAgentGeneration || stopped || !hasWindowFocus() || chatPanel.visibility != View.VISIBLE ||
             request != ToolSearch.ownerRequest(item.text)) return result("Control state changed. Nothing executed.")
         observeSend(item.id, request.tool.name)
-        if (request.tool == BrainPolicy.Tool.CALL || request.tool == BrainPolicy.Tool.SMS) {
-            return executeTelecomRequest(item, request, generation, ::result)
-        }
         if (request.tool == BrainPolicy.Tool.NATIVE) {
             val action = BrainPolicy.nativeAction(request.target) ?: return result("Unsupported device command.")
             executeClassifiedDeviceAction(action, "chat", ::result)
@@ -5193,15 +5047,6 @@ class MainActivity : Activity() {
             else {
                 micIndicator.text = "MIC PERMISSION DENIED"
                 micIndicator.contentDescription = "Microphone permission denied"
-            }
-        } else if (requestCode == telecomRequestCode) {
-            val action = pendingTelecom
-            val denied = pendingTelecomDenied
-            pendingTelecom = null
-            pendingTelecomDenied = null
-            if (telecomGranted() && action != null) action() else {
-                traceSend("telecom", "permission-denied")
-                denied?.invoke()
             }
         }
     }
