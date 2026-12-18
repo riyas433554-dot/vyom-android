@@ -35,10 +35,7 @@ internal class VyomAutomationsDialog(
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(12))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xF5101A2E.toInt(), VyomDesignSpec.BACKGROUND)
-            ).apply {
+            background = GradientDrawable().apply { setColor(0xFF131319.toInt()) }.apply {
                 cornerRadius = dp(26).toFloat()
                 setStroke(dp(1), Color.argb(110, Color.red(VyomDesignSpec.CYAN), Color.green(VyomDesignSpec.CYAN), Color.blue(VyomDesignSpec.CYAN)))
             }
@@ -88,7 +85,7 @@ internal class VyomAutomationsDialog(
             setTextColor(color)
             setPadding(dp(8), dp(10), dp(8), dp(10))
             background = GradientDrawable().apply {
-                setColor(0x991B2B42.toInt())
+                setColor(0x991E1E2A.toInt())
                 cornerRadius = dp(14).toFloat()
                 setStroke(dp(1), Color.argb(80, Color.red(color), Color.green(color), Color.blue(color)))
             }
@@ -133,7 +130,7 @@ internal class VyomAutomationsDialog(
                 setPadding(dp(9), dp(8), dp(9), dp(8))
                 setTextColor(if (selectedFilter == key) VyomDesignSpec.BACKGROUND else VyomDesignSpec.TEXT_SECONDARY)
                 background = GradientDrawable().apply {
-                    setColor(if (selectedFilter == key) VyomDesignSpec.CYAN else 0x441B2B42)
+                    setColor(if (selectedFilter == key) VyomDesignSpec.CYAN else 0x441E1E2A)
                     cornerRadius = dp(999).toFloat()
                 }
                 setOnClickListener {
@@ -142,7 +139,7 @@ internal class VyomAutomationsDialog(
                         if (child is TextView) {
                             val active = child.text.toString().equals(key, true)
                             child.setTextColor(if (active) VyomDesignSpec.BACKGROUND else VyomDesignSpec.TEXT_SECONDARY)
-                            (child.background as? GradientDrawable)?.setColor(if (active) VyomDesignSpec.CYAN else 0x441B2B42)
+                            (child.background as? GradientDrawable)?.setColor(if (active) VyomDesignSpec.CYAN else 0x441E1E2A)
                         }
                     }
                     renderTasks()
@@ -227,7 +224,7 @@ internal class VyomAutomationsDialog(
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(14), dp(12), dp(14), dp(12))
                 background = GradientDrawable().apply {
-                    setColor(0xAA17263C.toInt())
+                    setColor(0xAA1D1D28.toInt())
                     cornerRadius = dp(16).toFloat()
                     setStroke(dp(1), Color.argb(75, Color.red(accent), Color.green(accent), Color.blue(accent)))
                 }

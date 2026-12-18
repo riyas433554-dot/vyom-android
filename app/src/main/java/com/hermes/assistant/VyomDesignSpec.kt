@@ -6,15 +6,16 @@ package com.hermes.assistant
  * deliberately visible as planned, never represented as a working feature.
  */
 internal object VyomDesignSpec {
-    const val BACKGROUND = 0xFF070B14.toInt()
-    const val GLASS = 0xFF0F1A2E.toInt()
+    const val BACKGROUND = 0xFF0E0E13.toInt()
+    const val GLASS = 0xFF16161F.toInt()
     const val CYAN = 0xFF22D3EE.toInt()
     const val VIOLET = 0xFF8B5CF6.toInt()
     const val AMBER = 0xFFFBBF24.toInt()
     const val GREEN = 0xFF34D399.toInt()
     const val ROSE = 0xFFF43F5E.toInt()
-    const val TEXT_PRIMARY = 0xFFE6F1FF.toInt()
-    const val TEXT_SECONDARY = 0xFF8FA3BF.toInt()
+    const val TEXT_PRIMARY = 0xFFE8E8EF.toInt()
+    const val TEXT_SECONDARY = 0xFF9C9CAD.toInt()
+    const val CARD = 0xC71C1C26.toInt()
 
     data class NavItem(
         val id: String,
@@ -75,7 +76,10 @@ internal object VyomDesignSpec {
         NavItem("memory", "Memory", "Brain"),
         NavItem("instructions", "Instructions", "Brain"),
         NavItem("voice", "Voice", "Brain"),
+        NavItem("capabilities", "Capabilities", "Brain"),
         NavItem("system", "System", "System"),
+        NavItem("autonomy", "Autonomy", "System"),
+        NavItem("diagnostics", "Diagnostics", "System"),
         NavItem("icons", "Icons", "System", false),
         NavItem("settings", "Settings", "System")
     )

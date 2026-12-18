@@ -40,10 +40,7 @@ internal class VyomInstructionsDialog(
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(12))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xF5121F35.toInt(), VyomDesignSpec.BACKGROUND)
-            ).apply {
+            background = GradientDrawable().apply { setColor(0xFF131319.toInt()) }.apply {
                 cornerRadius = dp(26).toFloat()
                 setStroke(dp(1), 0x5522D3EE)
             }
@@ -98,9 +95,9 @@ internal class VyomInstructionsDialog(
         }
         fun optionBackground(accent: Int, selected: Boolean): GradientDrawable =
             GradientDrawable().apply {
-                setColor(if (selected) Color.argb(42, Color.red(accent), Color.green(accent), Color.blue(accent)) else 0x33152235)
+                setColor(if (selected) Color.argb(42, Color.red(accent), Color.green(accent), Color.blue(accent)) else 0x3316161F)
                 cornerRadius = dp(14).toFloat()
-                setStroke(dp(1), if (selected) accent else 0x506482AA)
+                setStroke(dp(1), if (selected) accent else 0x504C4C5E)
             }
         fun refreshPersona() {
             personaChips.forEach { (name, chip) ->

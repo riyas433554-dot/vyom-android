@@ -294,7 +294,7 @@ class MainActivity : Activity() {
             background = android.graphics.drawable.GradientDrawable().apply {
                 setGradientType(android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT)
                 setGradientRadius(dp(520).toFloat())
-                setColors(intArrayOf(0x2222D3EE, VyomTheme.BACKGROUND, VyomTheme.BACKGROUND))
+                setColors(intArrayOf(0x228B5CF6, VyomTheme.BACKGROUND, VyomTheme.BACKGROUND))
             }
             fitsSystemWindows = true
         }
@@ -325,7 +325,7 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(8), dp(14), dp(12))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xE6101A2E.toInt())
+                setColor(0xE6171720.toInt())
                 cornerRadius = dp(VyomTheme.RADIUS_LARGE_DP).toFloat()
                 setStroke(dp(1), Color.argb(125, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
             }
@@ -336,7 +336,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xD90F1A2E.toInt())
+                setColor(0xD9171720.toInt())
                 cornerRadius = dp(34).toFloat()
                 setStroke(dp(1), Color.argb(115, Color.red(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan")), Color.green(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan")), Color.blue(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan"))))
             }
@@ -411,9 +411,9 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(Color.rgb(20, 29, 45))
+                setColor(Color.rgb(23, 23, 31))
                 cornerRadius = dp(14).toFloat()
-                setStroke(dp(1), Color.argb(100, 120, 150, 190))
+                setStroke(dp(1), Color.argb(100, 90, 90, 110))
             }
         }
         sendButton = Button(this).apply {
@@ -1543,7 +1543,7 @@ class MainActivity : Activity() {
         content.addView(TextView(this).apply {
             text = "What should we work on?"
             textSize = 12f
-            setTextColor(Color.rgb(160, 181, 207))
+            setTextColor(Color.rgb(156, 156, 173))
             setPadding(0, dp(2), 0, dp(8))
         }, LinearLayout.LayoutParams(-1, -2))
 
@@ -1552,7 +1552,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xC7101A2E.toInt())
+                setColor(0xC71C1C26.toInt())
                 cornerRadius = dp(VyomTheme.RADIUS_CHAT_DP).toFloat()
                 setStroke(dp(1), Color.argb(140, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
             }
@@ -1561,7 +1561,7 @@ class MainActivity : Activity() {
         val askInput = EditText(this).apply {
             hint = "Ask Vyom anything…"
             setTextColor(Color.WHITE)
-            setHintTextColor(Color.rgb(130, 150, 176))
+            setHintTextColor(Color.rgb(130, 130, 146))
             textSize = 13f
             isSingleLine = false
             minLines = 1
@@ -1605,11 +1605,11 @@ class MainActivity : Activity() {
                 text = label
                 textSize = 10f
                 gravity = Gravity.CENTER
-                setTextColor(Color.rgb(194, 218, 243))
+                setTextColor(Color.rgb(232, 232, 239))
                 setPadding(dp(9), dp(8), dp(9), dp(8))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    setColor(0xB80F1A2E.toInt())
+                    setColor(0xB8171720.toInt())
                     cornerRadius = dp(999).toFloat()
                     setStroke(dp(1), Color.argb(65, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
                 }
@@ -1635,7 +1635,7 @@ class MainActivity : Activity() {
             text = "QUICK ACCESS"
             textSize = 9f
             letterSpacing = 0.14f
-            setTextColor(Color.rgb(122, 148, 180))
+            setTextColor(Color.rgb(140, 140, 156))
             setPadding(0, dp(3), 0, dp(5))
         }, LinearLayout.LayoutParams(-1, -2))
         val quickRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -1648,7 +1648,7 @@ class MainActivity : Activity() {
                 setPadding(dp(10), dp(8), dp(8), dp(8))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    setColor(0xC7182846.toInt())
+                    setColor(0xC71C1C26.toInt())
                     cornerRadius = dp(VyomTheme.RADIUS_SMALL_DP).toFloat()
                     setStroke(dp(1), Color.argb(65, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
                 }
@@ -2009,6 +2009,9 @@ class MainActivity : Activity() {
             "permissions" -> showAppAccessPanel()
             "connections", "settings" -> showTab(false, true)
             "memory" -> showMemoryManager()
+            "autonomy" -> showAutonomyScreen()
+            "diagnostics" -> showDiagnosticsScreen()
+            "capabilities" -> showCapabilitiesScreen()
             "instructions" -> showInstructions()
             "voice" -> showTab(false, true)
             "system" -> showVoiceDiagnostics()
@@ -3677,21 +3680,7 @@ class MainActivity : Activity() {
     private fun addBrainSettings() {
         autonomyButton = Button(this).apply {
             text = "AUTONOMY • ${autonomy.name}"
-            setOnClickListener {
-                AlertDialog.Builder(this@MainActivity).setTitle("Owner autonomy")
-                    .setItems(arrayOf("L1 • Ask for every action", "L2 • Ask for consequential actions (default)", "L3 • No action prompts • STOP still applies")) { _, index ->
-                        val level = Autonomy.entries[index]
-                        if (level != Autonomy.L3) setAutonomy(level) else {
-                            val lock = getSystemService(android.app.KeyguardManager::class.java)
-                            val intent = lock?.createConfirmDeviceCredentialIntent("Enable L3", "Actions including overwrites will run without prompts. STOP and access limits remain active.")
-                            if (intent == null) showBrainReport("Set a device lock before enabling L3.")
-                            else {
-                                pendingOwnerAuth = true
-                                startActivityForResult(intent, ownerAuthRequest)
-                            }
-                        }
-                    }.show()
-            }
+            setOnClickListener { showAutonomyScreen() }
         }
         settingsContent.addView(autonomyButton)
         settingsContent.addView(CheckBox(this).apply {
@@ -3707,22 +3696,42 @@ class MainActivity : Activity() {
         })
         settingsContent.addView(Button(this).apply {
             text = "SEND TRACE • TOOL HELP"
-            setOnClickListener { showBrainReport(BrainTools.HELP + "\n\n" + sendTrace.joinToString("\n")) }
+            setOnClickListener { showDiagnosticsScreen() }
         })
         settingsContent.addView(Button(this).apply {
             text = "TEST NVIDIA • TEXT + TEST IMAGE"
-            setOnClickListener {
-                isEnabled = false
-                val client = NvidiaBrain(nvidiaApiKeyInput.text.toString().trim(), nvidiaConfig)
-                io.execute {
-                    val report = client.probe(BrainPolicy.ULTRA, false) + "\n" + client.probe(BrainPolicy.SUPER, true)
-                    runOnUiThread {
-                        isEnabled = true
-                        if (!isDestroyed && !isFinishing) showBrainReport(report)
-                    }
+            setOnClickListener { showDiagnosticsScreen() }
+        })
+    }
+
+    private fun showAutonomyScreen() {
+        VyomAutonomyScreen(this, { autonomy }, { level ->
+            if (level != Autonomy.L3) setAutonomy(level) else {
+                val lock = getSystemService(android.app.KeyguardManager::class.java)
+                val intent = lock?.createConfirmDeviceCredentialIntent("Enable L3", "Actions including overwrites will run without prompts. STOP and access limits remain active.")
+                if (intent == null) showBrainReport("Set a device lock before enabling L3.")
+                else {
+                    pendingOwnerAuth = true
+                    startActivityForResult(intent, ownerAuthRequest)
                 }
             }
-        })
+        }).show()
+    }
+
+    private fun showDiagnosticsScreen() {
+        VyomDiagnosticsScreen(this, { sendTrace.toList() }, BrainTools.HELP) { done ->
+            val client = NvidiaBrain(nvidiaApiKeyInput.text.toString().trim(), nvidiaConfig)
+            io.execute {
+                val report = client.probe(BrainPolicy.ULTRA, false) + "\n" + client.probe(BrainPolicy.SUPER, true)
+                runOnUiThread {
+                    if (!isDestroyed && !isFinishing) done(report)
+                }
+            }
+        }.show()
+    }
+
+    private fun showCapabilitiesScreen() {
+        VyomCapabilitiesScreen(this, ::navigateDrawerItem).show()
     }
 
     private fun showBrainReport(report: String) {
@@ -5873,9 +5882,9 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(Color.rgb(17, 34, 51))
+                setColor(Color.rgb(23, 23, 31))
                 cornerRadius = dp(14).toFloat()
-                setStroke(dp(1), Color.argb(130, 0, 190, 255))
+                setStroke(dp(1), Color.argb(130, 139, 92, 246))
             }
         }
         dashboard.addView(TextView(this).apply {
@@ -5894,9 +5903,9 @@ class MainActivity : Activity() {
             text = "QUEUE LIMIT: $maxTasks (CHANGE)"
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(Color.rgb(48, 58, 73))
+                setColor(Color.rgb(40, 40, 52))
                 cornerRadius = dp(21).toFloat()
-                setStroke(dp(1), Color.rgb(105, 119, 139))
+                setStroke(dp(1), Color.rgb(80, 80, 96))
             }
             setTextColor(Color.WHITE)
             isAllCaps = false
@@ -5928,7 +5937,7 @@ class MainActivity : Activity() {
         dashboard.addView(TextView(this).apply {
             text = "AGENTS"
             textSize = 10f
-            setTextColor(Color.rgb(150, 190, 220))
+            setTextColor(Color.rgb(160, 160, 176))
             setPadding(0, dp(4), 0, dp(3))
         })
         if (agentArray != null && agentArray.length() > 0) {
@@ -5961,7 +5970,7 @@ class MainActivity : Activity() {
             text = "OTHER TASKS"
             textSize = 10f
             letterSpacing = 0.12f
-            setTextColor(Color.rgb(150, 190, 220))
+            setTextColor(Color.rgb(160, 160, 176))
             setPadding(0, dp(2), 0, dp(6))
         })
         allTasks.forEach { task ->
@@ -6102,9 +6111,9 @@ class MainActivity : Activity() {
                 setPadding(dp(8), dp(5), dp(8), dp(5))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    setColor(Color.rgb(16, 22, 32))
+                    setColor(Color.rgb(20, 20, 27))
                     cornerRadius = dp(10).toFloat()
-                    setStroke(dp(1), Color.argb(80, 0, 190, 255))
+                    setStroke(dp(1), Color.argb(80, 139, 92, 246))
                 }
             }
             card.addView(TextView(this).apply {
