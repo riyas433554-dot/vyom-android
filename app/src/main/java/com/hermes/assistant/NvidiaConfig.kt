@@ -13,6 +13,8 @@ internal class NvidiaConfig(private val data: JSONObject) {
     val context = data.getInt("contextTokens").coerceIn(8192, 1048576)
     val output = data.getInt("outputTokens").coerceIn(256, context / 2)
     val step = data.getInt("stepTokens").coerceIn(2500, minOf(4000, context - output))
+    /** Opt-in SSE streaming for chat answers; false keeps the exact non-stream path. */
+    val streamEnabled = data.optBoolean("stream_enabled", false)
 
     fun configure(body: JSONObject, vision: Boolean, deep: Boolean): JSONObject {
         val ultra = body.getString("model") == BrainPolicy.ULTRA

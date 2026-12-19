@@ -11,5 +11,6 @@
   "callsPerTask": 12,
   "requestsPerMinute": 40,
   "backoffMs": 1500,
-  "max429Retries": 2
+  "max429Retries": 2,
+  "stream_enabled": true
 }
