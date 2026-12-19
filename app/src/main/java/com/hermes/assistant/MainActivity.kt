@@ -4258,17 +4258,7 @@ class MainActivity : Activity() {
                 val brain = NvidiaBrain(secureVoicePrefs().getString("nvidia_api_key", "").orEmpty(), nvidiaConfig,
                     active = { !isDestroyed && (!tools || (generation == uiAgentGeneration && !stopped)) },
                     onLimit = { runOnUiThread { status.text = "NVIDIA limit reached • backing off" } })
-                val response = try {
-                    brain.answer(item.text, prompt, tools) { partial ->
-                        runOnUiThread {
-                            if (isDestroyed || isFinishing) return@runOnUiThread
-                            if (item.state == "running" && generation == uiAgentGeneration && !stopped) {
-                                item.reply = partial
-                                renderChatMessages()
-                            }
-                        }
-                    }
-                }
+                val response = try { brain.answer(item.text, prompt, tools) }
                 catch (limit: NvidiaLimit) { NvidiaBrain.Reply(limit.message.orEmpty()) }
                 val reply = response.text
                 runOnUiThread {
