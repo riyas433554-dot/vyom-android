@@ -25,7 +25,7 @@ class NvidiaStreamAssemblerTest {
     fun toolCallFragmentsAssembleAcrossDeltas() {
         val assembler = NvidiaStreamAssembler()
         assembler.feed("""{"choices":[{"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","function":{"name":"search_tools","arguments":""}}]}}]}""")
-        assembler.feed("""{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"que"""}}]}""")
+        assembler.feed("{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"que\"}}]}}]}")
         assembler.feed("""{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"ry\":\"date\"}"}}]}}]}""")
         assembler.feed("""{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}""")
         val response = assembler.toResponse()
@@ -43,7 +43,7 @@ class NvidiaStreamAssemblerTest {
     fun ultraRespondAnswerSurvivesDeltaSplit() {
         val assembler = NvidiaStreamAssembler()
         assembler.feed("""{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"respond","arguments":""}}]}}]}""")
-        assembler.feed("""{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"answer\":\"Nam"""}}]}""")
+        assembler.feed("{\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"answer\\\":\\\"Nam\"}}]}}]}")
         assembler.feed("""{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"aste, Vyom!\"}"}}]}}]}""")
         assembler.feed("""{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}""")
         val response = assembler.toResponse()

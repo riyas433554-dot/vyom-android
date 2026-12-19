@@ -20,7 +20,7 @@ internal class NvidiaBrain(
 
     data class Reply(val text: String, val request: BrainPolicy.Request? = null)
 
-    fun answer(prompt: String, context: String, allowTools: Boolean): Reply {
+    fun answer(prompt: String, context: String, allowTools: Boolean, onDelta: (String) -> Unit = {}): Reply {
         val request = if (allowTools) ToolSearch.ownerRequest(prompt) else null
         val messages = JSONArray().put(message("system", CHAT_PREFIX)).put(message("user", context))
         var ranked = ToolSearch.ranked(prompt, request?.tool)
@@ -28,8 +28,8 @@ internal class NvidiaBrain(
             val model = BrainPolicy.model(prompt)
             val tools = if (allowTools) ToolSearch.schemas(if (model == BrainPolicy.ULTRA) ranked.take(3) else ranked, turn == 0) else JSONArray()
             if (model == BrainPolicy.ULTRA) tools.put(answerTool())
-            val body = payload(model, messages, tools)
-            val choice = post(body).getJSONArray("choices").getJSONObject(0)
+            val body = payload(model, messages, tools, stream = config.streamEnabled)
+            val choice = post(body, onDelta = onDelta).getJSONArray("choices").getJSONObject(0)
             val result = choice.getJSONObject("message")
             val calls = result.optJSONArray("tool_calls")
             if (calls == null || calls.length() == 0) {
@@ -89,8 +89,8 @@ internal class NvidiaBrain(
             .put("properties", JSONObject().put("answer", JSONObject().put("type", "string")))))
 
     private fun payload(model: String, messages: JSONArray, tools: JSONArray = JSONArray(), vision: Boolean = false,
-                        deep: Boolean = false, required: Boolean = false): JSONObject {
-        val body = JSONObject().put("model", model).put("stream", false).put("max_tokens", config.output)
+                        deep: Boolean = false, required: Boolean = false, stream: Boolean = false): JSONObject {
+        val body = JSONObject().put("model", model).put("stream", stream).put("max_tokens", config.output)
         if (tools.length() > 0) {
             body.put("tools", tools).put("tool_choice", if (required || model == BrainPolicy.ULTRA) "required" else "auto")
             if (model == BrainPolicy.SUPER) body.put("parallel_tool_calls", false)
@@ -101,13 +101,13 @@ internal class NvidiaBrain(
         return config.configure(body, vision, deep).put("messages", messages)
     }
 
-    private fun post(body: JSONObject, status: (Int) -> Unit = {}): JSONObject {
+    private fun post(body: JSONObject, onDelta: (String) -> Unit = {}, status: (Int) -> Unit = {}): JSONObject {
         check(key.isNotBlank()) { "Save NVIDIA API key in Profile → Save voice settings." }
         NvidiaConfig.validate(body)
         return budget.run(active, onLimit) {
             NvidiaPacing.await(config.rpm)
             check(active()) { "Task cancelled" }
-            send(body, status)
+            if (body.optBoolean("stream")) sendStream(body, onDelta, status) else send(body, status)
         }
     }
 
@@ -128,6 +128,51 @@ internal class NvidiaBrain(
                 .coerceIn(0L, 3600L) * 1000L)
             check(code in 200..299) { "NVIDIA HTTP $code" }
             return JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        } finally { connection.disconnect() }
+    }
+
+    /** SSE twin of [send]: reads incrementally and rebuilds the non-stream envelope. */
+    private fun sendStream(body: JSONObject, onDelta: (String) -> Unit, status: (Int) -> Unit): JSONObject {
+        val connection = URL(ENDPOINT).openConnection() as HttpURLConnection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 12000
+            connection.readTimeout = 90000
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.setRequestProperty("Authorization", "Bearer $key")
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.outputStream.use { it.write(body.toString().toByteArray()) }
+            val code = connection.responseCode
+            status(code)
+            if (code == 429) throw TooManyRequests((connection.getHeaderField("Retry-After")?.toLongOrNull() ?: 0L)
+                .coerceIn(0L, 3600L) * 1000L)
+            check(code in 200..299) { "NVIDIA HTTP $code" }
+            val parser = NvidiaSseParser()
+            val assembler = NvidiaStreamAssembler()
+            var emittedLength = 0
+            connection.inputStream.bufferedReader().use { reader ->
+                val buffer = CharArray(4096)
+                while (!parser.done) {
+                    val read = reader.read(buffer)
+                    if (read < 0) break
+                    for (chunk in parser.feed(String(buffer, 0, read))) {
+                        assembler.feed(chunk)
+                        if (assembler.partialContent.length > emittedLength) {
+                            emittedLength = assembler.partialContent.length
+                            onDelta(assembler.partialContent)
+                        }
+                    }
+                }
+                for (chunk in parser.finish()) {
+                    assembler.feed(chunk)
+                    if (assembler.partialContent.length > emittedLength) {
+                        emittedLength = assembler.partialContent.length
+                        onDelta(assembler.partialContent)
+                    }
+                }
+            }
+            return assembler.toResponse()
         } finally { connection.disconnect() }
     }
 
