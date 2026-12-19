@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.provider.MediaStore
 import android.provider.DocumentsContract
@@ -82,6 +83,19 @@ class MainActivity : Activity() {
     private var loadingOlderMessages = false
     private var preserveOlderScroll = false
     private var chatWasAtBottom = true
+    private var chatRenderPending = false
+    private var lastChatRenderAt = 0L
+    private val chatRenderRunnable = Runnable {
+        chatRenderPending = false
+        renderChatMessagesNow()
+    }
+    private var renderedChatMode = ""
+    private var renderedTaskKey: String? = null
+    private var renderedWindowStart = -1
+    private var renderedSigs: List<String> = emptyList()
+    private var renderedStateLabel: TextView? = null
+    private var renderedReplyBubble: TextView? = null
+    private var renderedLastReply = ""
     private lateinit var memoryStore: VyomMemoryStore
     private val contentUpdateManager by lazy { ContentUpdateManager(applicationContext) }
     private val githubReleaseAssets by lazy {
@@ -2133,7 +2147,7 @@ class MainActivity : Activity() {
         val oldHeight = chatMessageList.height
         renderedMessageCount = minOf(chatMessages.size, renderedMessageCount + 50)
         preserveOlderScroll = true
-        renderChatMessages()
+        renderChatMessagesNow()
         transcriptScroll.post {
             transcriptScroll.scrollTo(0, (chatMessageList.height - oldHeight).coerceAtLeast(0))
             loadingOlderMessages = false
@@ -4416,6 +4430,13 @@ class MainActivity : Activity() {
 
     private fun showChatNotice(message: String) {
         if (!::chatMessageList.isInitialized) return
+        cancelPendingChatRender()
+        renderedChatMode = "notice"
+        renderedSigs = emptyList()
+        renderedStateLabel = null
+        renderedReplyBubble = null
+        renderedTaskKey = null
+        renderedWindowStart = -1
         chatMessageList.removeAllViews()
         transcript.text = message
         transcript.visibility = View.VISIBLE
@@ -4424,8 +4445,81 @@ class MainActivity : Activity() {
 
     private fun renderChatMessages() {
         if (!::chatMessageList.isInitialized) return
-        chatMessageList.removeAllViews()
+        if (chatRenderPending) return
+        val since = SystemClock.uptimeMillis() - lastChatRenderAt
+        if (since >= CHAT_RENDER_INTERVAL_MS) {
+            renderChatMessagesNow()
+        } else {
+            chatRenderPending = true
+            mainHandler.postDelayed(chatRenderRunnable, CHAT_RENDER_INTERVAL_MS - since)
+        }
+    }
+
+    private fun cancelPendingChatRender() {
+        chatRenderPending = false
+        mainHandler.removeCallbacks(chatRenderRunnable)
+    }
+
+    private fun chatMessageSig(item: ChatMessage): String =
+        "${item.id}|${item.state}|${item.reply}|${item.createdAt}|${item.source}|${item.sourceId.orEmpty()}"
+
+    private fun chatTime(item: ChatMessage): String =
+        java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(java.util.Date(item.createdAt))
+
+    private fun chatStateLabelText(item: ChatMessage, time: String): String = when (item.state) {
+        "queued" -> "QUEUED"
+        "running" -> "RUNNING · Vyom is thinking…"
+        "done" -> "VYOM · $time"
+        else -> "ERROR · $time"
+    }
+
+    private fun renderChatMessagesNow() {
+        if (!::chatMessageList.isInitialized) return
+        chatRenderPending = false
+        mainHandler.removeCallbacks(chatRenderRunnable)
+        lastChatRenderAt = SystemClock.uptimeMillis()
+
+        fun scrollTail() {
+            if (!preserveOlderScroll) {
+                val stickToBottom = chatWasAtBottom
+                transcriptScroll.post {
+                    if (stickToBottom) transcriptScroll.fullScroll(View.FOCUS_DOWN)
+                    else jumpToLatestButton.visibility = View.VISIBLE
+                }
+            }
+        }
+
+        fun buildReplyViews(item: ChatMessage): Pair<TextView, LinearLayout> {
+            val replyBubble = TextView(this).apply {
+                text = android.text.Html.fromHtml(markdownToHtml(item.reply), android.text.Html.FROM_HTML_MODE_COMPACT)
+                textSize = 15f
+                setTextColor(Color.rgb(230, 237, 247))
+                setTextIsSelectable(true)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    setColor(VyomTheme.SURFACE_ASSISTANT_BUBBLE)
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), Color.argb(100, 100, 130, 170))
+                }
+            }
+            replyBubble.maxWidth = (resources.displayMetrics.widthPixels * 0.92f).toInt()
+            val replyBubbleRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.START
+                addView(replyBubble, LinearLayout.LayoutParams(-2, -2))
+            }
+            return replyBubble to replyBubbleRow
+        }
+
         if (chatMessages.isEmpty()) {
+            chatMessageList.removeAllViews()
+            renderedChatMode = "empty"
+            renderedSigs = emptyList()
+            renderedStateLabel = null
+            renderedReplyBubble = null
+            renderedTaskKey = null
+            renderedWindowStart = -1
             transcript.text = personaText("Hermes chat will appear here. Send a message to start.", "Hermes yahan ready hai. Chat shuru karne ke liye message bhejo.")
             transcript.visibility = View.VISIBLE
             chatMessageList.addView(transcript, LinearLayout.LayoutParams(-1, -2))
@@ -4434,36 +4528,15 @@ class MainActivity : Activity() {
         val activeTask = tasksById.values.lastOrNull { task ->
             task.optString("status", "").lowercase() in setOf("running", "in_progress", "processing", "working")
         }
-        if (activeTask != null) {
-            val taskStatusColor = VyomDesignSpec.taskStatusAccent(activeTask.optString("status", "running"))
-            val progressCard = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(13), dp(11), dp(13), dp(11))
-                background = VyomTheme.glass(this@MainActivity, VyomTheme.RADIUS_LARGE_DP, taskStatusColor)
-            }
-            progressCard.addView(TextView(this).apply {
-                text = "TASK IN PROGRESS"
-                textSize = 9f
-                typeface = Typeface.MONOSPACE
-                setTextColor(taskStatusColor)
-            })
-            progressCard.addView(TextView(this).apply {
-                text = activeTask.optString("prompt", "Working on your task").lineSequence().firstOrNull().orEmpty()
-                textSize = 14f
-                setTextColor(Color.WHITE)
-                setPadding(0, dp(4), 0, dp(2))
-            })
-            progressCard.addView(TextView(this).apply {
-                text = "Status: " + activeTask.optString("status", "running")
-                textSize = 11f
-                setTextColor(Color.LTGRAY)
-            })
-            chatMessageList.addView(progressCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        val taskKey = activeTask?.let { task ->
+            "${task.optString("id")}|${task.optString("status")}|${task.optString("prompt")}"
         }
         val visibleMessages = chatMessages.takeLast(renderedMessageCount)
         loadOlderMessagesButton.visibility = if (chatMessages.size > visibleMessages.size) View.VISIBLE else View.GONE
-        visibleMessages.forEach { item ->
-            val time = java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(java.util.Date(item.createdAt))
+        val windowStart = chatMessages.size - visibleMessages.size
+
+        fun addViews(item: ChatMessage) {
+            val time = chatTime(item)
             val userLabel = TextView(this).apply {
                 text = "YOU  ·  $time"
                 textSize = 10f
@@ -4491,12 +4564,7 @@ class MainActivity : Activity() {
             chatMessageList.addView(userLabel, LinearLayout.LayoutParams(-1, -2))
             chatMessageList.addView(userBubbleRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
             val stateLabel = TextView(this).apply {
-                text = when (item.state) {
-                    "queued" -> "QUEUED"
-                    "running" -> "RUNNING · Vyom is thinking…"
-                    "done" -> "VYOM · $time"
-                    else -> "ERROR · $time"
-                }
+                text = chatStateLabelText(item, time)
                 textSize = 9f
                 typeface = Typeface.MONOSPACE
                 val stateColor = VyomDesignSpec.taskStatusAccent(item.state)
@@ -4508,36 +4576,94 @@ class MainActivity : Activity() {
                 }
             }
             chatMessageList.addView(stateLabel, LinearLayout.LayoutParams(-2, -2))
+            renderedStateLabel = stateLabel
             if (item.reply.isNotBlank()) {
-                val replyBubble = TextView(this).apply {
-                    text = android.text.Html.fromHtml(markdownToHtml(item.reply), android.text.Html.FROM_HTML_MODE_COMPACT)
-                    textSize = 15f
-                    setTextColor(Color.rgb(230, 237, 247))
-                    setTextIsSelectable(true)
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.RECTANGLE
-                        setColor(VyomTheme.SURFACE_ASSISTANT_BUBBLE)
-                        cornerRadius = dp(16).toFloat()
-                        setStroke(dp(1), Color.argb(100, 100, 130, 170))
-                    }
-                }
-                replyBubble.maxWidth = (resources.displayMetrics.widthPixels * 0.92f).toInt()
-                val replyBubbleRow = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.START
-                    addView(replyBubble, LinearLayout.LayoutParams(-2, -2))
-                }
+                val (replyBubble, replyBubbleRow) = buildReplyViews(item)
                 chatMessageList.addView(replyBubbleRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+                renderedReplyBubble = replyBubble
+            } else {
+                renderedReplyBubble = null
+            }
+            renderedLastReply = item.reply
+
+        }
+        if (renderedChatMode == "messages" && renderedTaskKey == taskKey && renderedWindowStart == windowStart && visibleMessages.isNotEmpty()) {
+            if (visibleMessages.size > renderedSigs.size) {
+                if (renderedSigs.indices.all { i -> chatMessageSig(visibleMessages[i]) == renderedSigs[i] }) {
+                    for (i in renderedSigs.size until visibleMessages.size) addViews(visibleMessages[i])
+                    renderedSigs = visibleMessages.map { chatMessageSig(it) }
+                    scrollTail()
+                    return
+                }
+            } else if (visibleMessages.size == renderedSigs.size && renderedSigs.isNotEmpty()) {
+                val lastItem = visibleMessages.last()
+                if (chatMessageSig(lastItem) == renderedSigs.last()) {
+                    scrollTail()
+                    return
+                }
+                val prefixStable = (0 until renderedSigs.size - 1).all { i -> chatMessageSig(visibleMessages[i]) == renderedSigs[i] }
+                val replyVanished = lastItem.reply.isBlank() && renderedLastReply.isNotBlank()
+                val stateLabel = renderedStateLabel
+                if (prefixStable && !replyVanished && stateLabel != null) {
+                    val stateColor = VyomDesignSpec.taskStatusAccent(lastItem.state)
+                    stateLabel.text = chatStateLabelText(lastItem, chatTime(lastItem))
+                    stateLabel.setTextColor(stateColor)
+                    stateLabel.background = GradientDrawable().apply {
+                        setColor(Color.argb(24, Color.red(stateColor), Color.green(stateColor), Color.blue(stateColor)))
+                        cornerRadius = dp(999).toFloat()
+                    }
+                    if (lastItem.reply != renderedLastReply) {
+                        if (renderedReplyBubble != null) {
+                            renderedReplyBubble!!.text = android.text.Html.fromHtml(markdownToHtml(lastItem.reply), android.text.Html.FROM_HTML_MODE_COMPACT)
+                        } else {
+                            val (replyBubble, replyBubbleRow) = buildReplyViews(lastItem)
+                            chatMessageList.addView(replyBubbleRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+                            renderedReplyBubble = replyBubble
+                        }
+                    }
+                    renderedLastReply = lastItem.reply
+                    renderedSigs = visibleMessages.map { chatMessageSig(it) }
+                    scrollTail()
+                    return
+                }
             }
         }
-        if (!preserveOlderScroll) {
-            val stickToBottom = chatWasAtBottom
-            transcriptScroll.post {
-                if (stickToBottom) transcriptScroll.fullScroll(View.FOCUS_DOWN)
-                else jumpToLatestButton.visibility = View.VISIBLE
+
+        chatMessageList.removeAllViews()
+        renderedStateLabel = null
+        renderedReplyBubble = null
+        if (activeTask != null) {
+            val taskStatusColor = VyomDesignSpec.taskStatusAccent(activeTask.optString("status", "running"))
+            val progressCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(13), dp(11), dp(13), dp(11))
+                background = VyomTheme.glass(this@MainActivity, VyomTheme.RADIUS_LARGE_DP, taskStatusColor)
             }
+            progressCard.addView(TextView(this).apply {
+                text = "TASK IN PROGRESS"
+                textSize = 9f
+                typeface = Typeface.MONOSPACE
+                setTextColor(taskStatusColor)
+            })
+            progressCard.addView(TextView(this).apply {
+                text = activeTask.optString("prompt", "Working on your task").lineSequence().firstOrNull().orEmpty()
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                setPadding(0, dp(4), 0, dp(2))
+            })
+            progressCard.addView(TextView(this).apply {
+                text = "Status: " + activeTask.optString("status", "running")
+                textSize = 11f
+                setTextColor(Color.LTGRAY)
+            })
+            chatMessageList.addView(progressCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         }
+        visibleMessages.forEach { item -> addViews(item) }
+        renderedChatMode = "messages"
+        renderedTaskKey = taskKey
+        renderedWindowStart = windowStart
+        renderedSigs = visibleMessages.map { chatMessageSig(it) }
+        scrollTail()
     }
 
     private fun markdownToHtml(input: String): String {
@@ -6716,6 +6842,7 @@ class MainActivity : Activity() {
             try { unregisterReceiver(voiceStopReceiver) } catch (_: Exception) {}
             voiceStopReceiverRegistered = false
         }
+        cancelPendingChatRender()
         mainHandler.removeCallbacksAndMessages(null)
         stopVoiceInput(cancel = true)
         stopVoiceForegroundService()
@@ -6742,6 +6869,7 @@ class MainActivity : Activity() {
         private const val REQUEST_DELETE_DOCUMENT = 705
         private const val REQUEST_INSTALL_DOCUMENT = 706
         private const val TASK_POLL_MS = 4_000L
+        private const val CHAT_RENDER_INTERVAL_MS = 90L
         private const val SESSION_EXPIRED_MESSAGE = "Session expired, dobara pair karo."
     }
 }
