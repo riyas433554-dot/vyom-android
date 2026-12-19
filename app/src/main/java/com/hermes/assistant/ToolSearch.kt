@@ -12,7 +12,9 @@ internal object ToolSearch {
         BrainPolicy.Tool.GITHUB to "Look up a public GitHub repository owner/repo",
         BrainPolicy.Tool.READ to "Read a private note file",
         BrainPolicy.Tool.WRITE to "Write or save text to a private note file",
-        BrainPolicy.Tool.TERMUX to "Run a supported Termux command and return stdout"
+        BrainPolicy.Tool.TERMUX to "Run a supported Termux command and return stdout",
+        BrainPolicy.Tool.CALL to "Place a phone call — the owner's message provides the number",
+        BrainPolicy.Tool.SMS to "Send an SMS message — the owner's message provides the number and text"
     )
     private val tokens = Regex("""[\p{L}\p{N}]+""")
     fun ranked(query: String, preferred: BrainPolicy.Tool?): List<BrainPolicy.Tool> {
@@ -44,6 +46,8 @@ internal object ToolSearch {
         "(?:write|save) (?:my |the )?(?:file|note) ([^ :]+)[: ]+(.+)" to "write",
         "(?:run in termux|run on termux|termux(?: mein)?(?: run)?) (.+)" to "termux",
         "run (.+) (?:in|on) termux" to "termux",
+        """(?:call|dial) (\+?[0-9][0-9 .()-]{4,}[0-9])""" to "call",
+        """(?:sms|text|send (?:a )?message to) (\+?[0-9][0-9 .()-]{4,}[0-9])(?:\s+(?:saying|that|message|:)\s+(.+))?""" to "sms",
         "(?:on my phone|using my phone|phone par)[,:]? (.+)" to "device"
     ).map { Regex(it.first, RegexOption.IGNORE_CASE) to it.second }
 

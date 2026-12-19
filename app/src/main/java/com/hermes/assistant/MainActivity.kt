@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.provider.MediaStore
 import android.provider.DocumentsContract
@@ -82,6 +83,19 @@ class MainActivity : Activity() {
     private var loadingOlderMessages = false
     private var preserveOlderScroll = false
     private var chatWasAtBottom = true
+    private var chatRenderPending = false
+    private var lastChatRenderAt = 0L
+    private val chatRenderRunnable = Runnable {
+        chatRenderPending = false
+        renderChatMessagesNow()
+    }
+    private var renderedChatMode = ""
+    private var renderedTaskKey: String? = null
+    private var renderedWindowStart = -1
+    private var renderedSigs: List<String> = emptyList()
+    private var renderedStateLabel: TextView? = null
+    private var renderedReplyBubble: TextView? = null
+    private var renderedLastReply = ""
     private lateinit var memoryStore: VyomMemoryStore
     private val contentUpdateManager by lazy { ContentUpdateManager(applicationContext) }
     private val githubReleaseAssets by lazy {
@@ -294,7 +308,7 @@ class MainActivity : Activity() {
             background = android.graphics.drawable.GradientDrawable().apply {
                 setGradientType(android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT)
                 setGradientRadius(dp(520).toFloat())
-                setColors(intArrayOf(0x2222D3EE, VyomTheme.BACKGROUND, VyomTheme.BACKGROUND))
+                setColors(intArrayOf(0x228B5CF6, VyomTheme.BACKGROUND, VyomTheme.BACKGROUND))
             }
             fitsSystemWindows = true
         }
@@ -325,7 +339,7 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(8), dp(14), dp(12))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xE6101A2E.toInt())
+                setColor(0xE6171720.toInt())
                 cornerRadius = dp(VyomTheme.RADIUS_LARGE_DP).toFloat()
                 setStroke(dp(1), Color.argb(125, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
             }
@@ -336,7 +350,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xD90F1A2E.toInt())
+                setColor(0xD9171720.toInt())
                 cornerRadius = dp(34).toFloat()
                 setStroke(dp(1), Color.argb(115, Color.red(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan")), Color.green(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan")), Color.blue(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan"))))
             }
@@ -411,9 +425,9 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(Color.rgb(20, 29, 45))
+                setColor(Color.rgb(23, 23, 31))
                 cornerRadius = dp(14).toFloat()
-                setStroke(dp(1), Color.argb(100, 120, 150, 190))
+                setStroke(dp(1), Color.argb(100, 90, 90, 110))
             }
         }
         sendButton = Button(this).apply {
@@ -1543,7 +1557,7 @@ class MainActivity : Activity() {
         content.addView(TextView(this).apply {
             text = "What should we work on?"
             textSize = 12f
-            setTextColor(Color.rgb(160, 181, 207))
+            setTextColor(Color.rgb(156, 156, 173))
             setPadding(0, dp(2), 0, dp(8))
         }, LinearLayout.LayoutParams(-1, -2))
 
@@ -1552,7 +1566,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xC7101A2E.toInt())
+                setColor(0xC71C1C26.toInt())
                 cornerRadius = dp(VyomTheme.RADIUS_CHAT_DP).toFloat()
                 setStroke(dp(1), Color.argb(140, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
             }
@@ -1561,7 +1575,7 @@ class MainActivity : Activity() {
         val askInput = EditText(this).apply {
             hint = "Ask Vyom anything…"
             setTextColor(Color.WHITE)
-            setHintTextColor(Color.rgb(130, 150, 176))
+            setHintTextColor(Color.rgb(130, 130, 146))
             textSize = 13f
             isSingleLine = false
             minLines = 1
@@ -1605,11 +1619,11 @@ class MainActivity : Activity() {
                 text = label
                 textSize = 10f
                 gravity = Gravity.CENTER
-                setTextColor(Color.rgb(194, 218, 243))
+                setTextColor(Color.rgb(232, 232, 239))
                 setPadding(dp(9), dp(8), dp(9), dp(8))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    setColor(0xB80F1A2E.toInt())
+                    setColor(0xB8171720.toInt())
                     cornerRadius = dp(999).toFloat()
                     setStroke(dp(1), Color.argb(65, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
                 }
@@ -1635,7 +1649,7 @@ class MainActivity : Activity() {
             text = "QUICK ACCESS"
             textSize = 9f
             letterSpacing = 0.14f
-            setTextColor(Color.rgb(122, 148, 180))
+            setTextColor(Color.rgb(140, 140, 156))
             setPadding(0, dp(3), 0, dp(5))
         }, LinearLayout.LayoutParams(-1, -2))
         val quickRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -1648,7 +1662,7 @@ class MainActivity : Activity() {
                 setPadding(dp(10), dp(8), dp(8), dp(8))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    setColor(0xC7182846.toInt())
+                    setColor(0xC71C1C26.toInt())
                     cornerRadius = dp(VyomTheme.RADIUS_SMALL_DP).toFloat()
                     setStroke(dp(1), Color.argb(65, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
                 }
@@ -2009,6 +2023,10 @@ class MainActivity : Activity() {
             "permissions" -> showAppAccessPanel()
             "connections", "settings" -> showTab(false, true)
             "memory" -> showMemoryManager()
+            "contacts" -> showContactsScreen()
+            "autonomy" -> showAutonomyScreen()
+            "diagnostics" -> showDiagnosticsScreen()
+            "capabilities" -> showCapabilitiesScreen()
             "instructions" -> showInstructions()
             "voice" -> showTab(false, true)
             "system" -> showVoiceDiagnostics()
@@ -2129,7 +2147,7 @@ class MainActivity : Activity() {
         val oldHeight = chatMessageList.height
         renderedMessageCount = minOf(chatMessages.size, renderedMessageCount + 50)
         preserveOlderScroll = true
-        renderChatMessages()
+        renderChatMessagesNow()
         transcriptScroll.post {
             transcriptScroll.scrollTo(0, (chatMessageList.height - oldHeight).coerceAtLeast(0))
             loadingOlderMessages = false
@@ -3663,6 +3681,24 @@ class MainActivity : Activity() {
     private val autonomy get() = Autonomy.restore(settingsPrefs.getString("owner_autonomy", null))
     private val stopped get() = controlKillSwitch || controlPrefs.getBoolean("kill_switch", false)
     private val sendTrace = ArrayDeque<String>()
+    private val telecomQuota = TelecomQuota()
+    private val telecomContactPrefs by lazy {
+        val key = androidx.security.crypto.MasterKey.Builder(applicationContext)
+            .setKeyScheme(androidx.security.crypto.MasterKey.KeyScheme.AES256_GCM).build()
+        androidx.security.crypto.EncryptedSharedPreferences.create(
+            applicationContext, "vyom_telecom_contacts", key,
+            androidx.security.crypto.EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            androidx.security.crypto.EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    }
+    private val telecomContacts by lazy {
+        TelecomContactStore(
+            load = { telecomContactPrefs.getString("contacts", "").orEmpty() },
+            save = { telecomContactPrefs.edit().putString("contacts", it).apply() }
+        )
+    }
+    private var pendingTelecom: (() -> Unit)? = null
+    private var pendingTelecomDenied: (() -> Unit)? = null
     private val ownerAuthRequest = 8462
     private var pendingOwnerAuth = false
     private lateinit var autonomyButton: Button
@@ -3677,21 +3713,7 @@ class MainActivity : Activity() {
     private fun addBrainSettings() {
         autonomyButton = Button(this).apply {
             text = "AUTONOMY • ${autonomy.name}"
-            setOnClickListener {
-                AlertDialog.Builder(this@MainActivity).setTitle("Owner autonomy")
-                    .setItems(arrayOf("L1 • Ask for every action", "L2 • Ask for consequential actions (default)", "L3 • No action prompts • STOP still applies")) { _, index ->
-                        val level = Autonomy.entries[index]
-                        if (level != Autonomy.L3) setAutonomy(level) else {
-                            val lock = getSystemService(android.app.KeyguardManager::class.java)
-                            val intent = lock?.createConfirmDeviceCredentialIntent("Enable L3", "Actions including overwrites will run without prompts. STOP and access limits remain active.")
-                            if (intent == null) showBrainReport("Set a device lock before enabling L3.")
-                            else {
-                                pendingOwnerAuth = true
-                                startActivityForResult(intent, ownerAuthRequest)
-                            }
-                        }
-                    }.show()
-            }
+            setOnClickListener { showAutonomyScreen() }
         }
         settingsContent.addView(autonomyButton)
         settingsContent.addView(CheckBox(this).apply {
@@ -3707,22 +3729,49 @@ class MainActivity : Activity() {
         })
         settingsContent.addView(Button(this).apply {
             text = "SEND TRACE • TOOL HELP"
-            setOnClickListener { showBrainReport(BrainTools.HELP + "\n\n" + sendTrace.joinToString("\n")) }
+            setOnClickListener { showDiagnosticsScreen() }
         })
         settingsContent.addView(Button(this).apply {
             text = "TEST NVIDIA • TEXT + TEST IMAGE"
-            setOnClickListener {
-                isEnabled = false
-                val client = NvidiaBrain(nvidiaApiKeyInput.text.toString().trim(), nvidiaConfig)
-                io.execute {
-                    val report = client.probe(BrainPolicy.ULTRA, false) + "\n" + client.probe(BrainPolicy.SUPER, true)
-                    runOnUiThread {
-                        isEnabled = true
-                        if (!isDestroyed && !isFinishing) showBrainReport(report)
-                    }
+            setOnClickListener { showDiagnosticsScreen() }
+        })
+    }
+
+    private fun showAutonomyScreen() {
+        VyomAutonomyScreen(this, { autonomy }, { level ->
+            if (level != Autonomy.L3) setAutonomy(level) else {
+                val lock = getSystemService(android.app.KeyguardManager::class.java)
+                val intent = lock?.createConfirmDeviceCredentialIntent("Enable L3", "Actions including overwrites will run without prompts. STOP and access limits remain active.")
+                if (intent == null) showBrainReport("Set a device lock before enabling L3.")
+                else {
+                    pendingOwnerAuth = true
+                    startActivityForResult(intent, ownerAuthRequest)
                 }
             }
-        })
+        }).show()
+    }
+
+    private fun showDiagnosticsScreen() {
+        VyomDiagnosticsScreen(this, { sendTrace.toList() }, BrainTools.HELP) { done ->
+            val client = NvidiaBrain(nvidiaApiKeyInput.text.toString().trim(), nvidiaConfig)
+            io.execute {
+                val report = client.probe(BrainPolicy.ULTRA, false) + "\n" + client.probe(BrainPolicy.SUPER, true)
+                runOnUiThread {
+                    if (!isDestroyed && !isFinishing) done(report)
+                }
+            }
+        }.show()
+    }
+
+    private fun showCapabilitiesScreen() {
+        VyomCapabilitiesScreen(this, ::navigateDrawerItem).show()
+    }
+
+    /** Owner-only approved-number manager; the brain has no write path into the store. */
+    private fun showContactsScreen() {
+        VyomContactsScreen(this, telecomContacts) { change ->
+            logControlAction("Approved contact", change, "owner")
+        }.show()
     }
 
     private fun showBrainReport(report: String) {
@@ -3757,20 +3806,141 @@ class MainActivity : Activity() {
         }, delay)
     }
 
-    private fun authorize(label: String, irreversible: Boolean, result: (String) -> Unit, execute: () -> Unit) {
+    /** Four-arg form keeps trailing-lambda call sites binding to [execute], never to a flag. */
+    private fun authorize(label: String, irreversible: Boolean, result: (String) -> Unit, execute: () -> Unit) =
+        authorize(label, irreversible, result, execute, false)
+
+    private fun authorize(label: String, irreversible: Boolean, result: (String) -> Unit, execute: () -> Unit, forceConfirm: Boolean) {
         val generation = uiAgentGeneration
         fun checked() {
             if (stopped || generation != uiAgentGeneration || isFinishing || isDestroyed) result("Control stopped or changed; not executed.")
             else execute()
         }
-        val decision = DeviceActionSafetyPolicy.evaluate(stopped,
-            if (irreversible) ActionEngine.Risk.CONFIRM else ActionEngine.Risk.SAFE, autonomy = autonomy)
-        if (decision == DeviceActionSafetyPolicy.Decision.ALLOW) return checked()
-        if (decision != DeviceActionSafetyPolicy.Decision.REQUIRE_CONFIRMATION) return result("Action blocked: $decision")
+        // forceConfirm (telecom new-number rule) always asks, but STOP CONTROL still short-circuits.
+        if (stopped && forceConfirm) return result("Action blocked: STOP_CONTROL")
+        if (!forceConfirm) {
+            val decision = DeviceActionSafetyPolicy.evaluate(stopped,
+                if (irreversible) ActionEngine.Risk.CONFIRM else ActionEngine.Risk.SAFE, autonomy = autonomy)
+            if (decision == DeviceActionSafetyPolicy.Decision.ALLOW) return checked()
+            if (decision != DeviceActionSafetyPolicy.Decision.REQUIRE_CONFIRMATION) return result("Action blocked: $decision")
+        }
         AlertDialog.Builder(this).setTitle("Confirm owner action").setMessage(label)
             .setNegativeButton("CANCEL") { _, _ -> uiAgentGeneration++; result("Cancelled.") }
             .setOnCancelListener { uiAgentGeneration++; result("Cancelled.") }
             .setPositiveButton("CONTINUE") { _, _ -> checked() }.show()
+    }
+
+    private val telecomRequestCode = 8464
+    private val telecomPrePermissionText =
+        "Vyom will place calls and send SMS only after your explicit confirmation for every new number — even in L3. " +
+            "Approved contacts follow your autonomy level. Only YOU can add a number to the approved list from the " +
+            "Contacts screen — Vyom's brain can never add one itself. STOP CONTROL always blocks outgoing calls/SMS. " +
+            "Nothing is sent in the background without a rule above allowing it."
+
+    private fun telecomGranted() =
+        checkSelfPermission(android.Manifest.permission.CALL_PHONE) == android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            checkSelfPermission(android.Manifest.permission.SEND_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    /** Shows the owner-final pre-permission text, then the stock CALL_PHONE and SEND_SMS system dialogs. */
+    private fun withTelecomPermissions(action: () -> Unit, denied: () -> Unit) {
+        if (telecomGranted()) return action()
+        if (pendingTelecom != null) return denied()
+        pendingTelecom = action
+        pendingTelecomDenied = denied
+        AlertDialog.Builder(this).setTitle("Vyom needs Phone + SMS access")
+            .setMessage(telecomPrePermissionText)
+            .setPositiveButton("CONTINUE — system prompt") { _, _ ->
+                requestPermissions(
+                    arrayOf(android.Manifest.permission.CALL_PHONE, android.Manifest.permission.SEND_SMS),
+                    telecomRequestCode
+                )
+            }
+            .setNegativeButton("NOT NOW") { _, _ ->
+                val deny = pendingTelecomDenied; pendingTelecom = null; pendingTelecomDenied = null; deny?.invoke()
+            }
+            .setOnCancelListener {
+                val deny = pendingTelecomDenied; pendingTelecom = null; pendingTelecomDenied = null; deny?.invoke()
+            }
+            .show()
+    }
+
+    /**
+     * A2 gate: [TelecomSafetyPolicy.decide] first (STOP → emergency → quota → new-number rule →
+     * approved-by-autonomy), then the existing approval UI on CONFIRM (forced, so new numbers ask
+     * even at L3), then a real SmsManager/TelecomManager attempt with quota recorded only on real sends.
+     */
+    private fun executeTelecomRequest(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        val op = if (request.tool == BrainPolicy.Tool.CALL) TelecomSafetyPolicy.Op.CALL else TelecomSafetyPolicy.Op.SMS
+        val decision = TelecomSafetyPolicy.decide(
+            op, request.target, autonomy, stopped, telecomContacts.all(), telecomQuota
+        )
+        traceSend(item.id, "telecom:${op}:${decision.verdict}")
+        logControlAction("Telecom ${op.name} ${request.target}", decision.verdict.name.lowercase(), "chat")
+        val execute = {
+            item.state = "running"
+            persistChatMessages()
+            renderChatMessages()
+            performTelecomAttempt(op, request.target, request.body, generation, item.id, result)
+        }
+        when (decision.verdict) {
+            TelecomSafetyPolicy.Verdict.BLOCKED -> result(decision.reason)
+            TelecomSafetyPolicy.Verdict.CONFIRM -> {
+                val preview = request.body.take(60).let { if (request.body.length > 60) "$it…" else it }
+                val label = if (op == TelecomSafetyPolicy.Op.SMS && preview.isNotBlank())
+                    "SMS to ${request.target}: \"$preview\"" else "${op.name} to ${request.target}"
+                authorize(label, true, result, { execute() }, forceConfirm = true)
+            }
+            TelecomSafetyPolicy.Verdict.ALLOW -> execute()
+        }
+    }
+
+    private fun performTelecomAttempt(
+        op: TelecomSafetyPolicy.Op,
+        number: String,
+        message: String,
+        generation: Int,
+        traceId: String,
+        result: (String) -> Unit
+    ) {
+        if (stopped || generation != uiAgentGeneration || isFinishing || isDestroyed)
+            return result("Control stopped or changed; not executed.")
+        withTelecomPermissions(action = {
+            if (stopped || generation != uiAgentGeneration)
+                return@withTelecomPermissions result("Control stopped or changed; not executed.")
+            val canonical = TelecomSafetyPolicy.canonical(number)
+                ?: return@withTelecomPermissions result("Invalid phone number. Nothing was sent.")
+            try {
+                when (op) {
+                    TelecomSafetyPolicy.Op.CALL -> {
+                        val telecom = getSystemService(android.telecom.TelecomManager::class.java)
+                            ?: return@withTelecomPermissions result("Telecom unavailable on this device.")
+                        telecom.placeCall(android.net.Uri.fromParts("tel", number, null), android.os.Bundle())
+                        telecomQuota.record(op, canonical)
+                        traceSend(traceId, "telecom:call:placed")
+                        logControlAction("Telecom CALL $number", "placed", "chat")
+                        result("Call placed to $number through the system dialer. You control the call.")
+                    }
+                    TelecomSafetyPolicy.Op.SMS -> {
+                        val sms = getSystemService(android.telephony.SmsManager::class.java)
+                        sms.sendTextMessage(number, null, message, null, null)
+                        telecomQuota.record(op, canonical)
+                        traceSend(traceId, "telecom:sms:sent")
+                        logControlAction("Telecom SMS $number", "sent", "chat")
+                        result("SMS sent to $number (${message.length} characters).")
+                    }
+                }
+            } catch (e: SecurityException) {
+                traceSend(traceId, "telecom:${op}:permission-denied")
+                result("Phone/SMS permission missing. Nothing was sent.")
+            } catch (e: Exception) {
+                traceSend(traceId, "telecom:${op}:failed")
+                logControlAction("Telecom ${op.name} $number", "failed: ${e.javaClass.simpleName}", "chat")
+                result("Telecom failed: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }, denied = {
+            traceSend(traceId, "telecom:${op}:permission-denied")
+            result("Phone/SMS permission not granted. Nothing was sent.")
+        })
     }
 
     private fun executeBrainTool(item: ChatMessage, request: BrainPolicy.Request, generation: Int, brain: NvidiaBrain) {
@@ -3784,6 +3954,9 @@ class MainActivity : Activity() {
         if (generation != uiAgentGeneration || stopped || !hasWindowFocus() || chatPanel.visibility != View.VISIBLE ||
             request != ToolSearch.ownerRequest(item.text)) return result("Control state changed. Nothing executed.")
         observeSend(item.id, request.tool.name)
+        if (request.tool == BrainPolicy.Tool.CALL || request.tool == BrainPolicy.Tool.SMS) {
+            return executeTelecomRequest(item, request, generation, ::result)
+        }
         if (request.tool == BrainPolicy.Tool.NATIVE) {
             val action = BrainPolicy.nativeAction(request.target) ?: return result("Unsupported device command.")
             executeClassifiedDeviceAction(action, "chat", ::result)
@@ -4085,7 +4258,17 @@ class MainActivity : Activity() {
                 val brain = NvidiaBrain(secureVoicePrefs().getString("nvidia_api_key", "").orEmpty(), nvidiaConfig,
                     active = { !isDestroyed && (!tools || (generation == uiAgentGeneration && !stopped)) },
                     onLimit = { runOnUiThread { status.text = "NVIDIA limit reached • backing off" } })
-                val response = try { brain.answer(item.text, prompt, tools) }
+                val response = try {
+                    brain.answer(item.text, prompt, tools) { partial ->
+                        runOnUiThread {
+                            if (isDestroyed || isFinishing) return@runOnUiThread
+                            if (item.state == "running" && generation == uiAgentGeneration && !stopped) {
+                                item.reply = partial
+                                renderChatMessages()
+                            }
+                        }
+                    }
+                }
                 catch (limit: NvidiaLimit) { NvidiaBrain.Reply(limit.message.orEmpty()) }
                 val reply = response.text
                 runOnUiThread {
@@ -4257,6 +4440,13 @@ class MainActivity : Activity() {
 
     private fun showChatNotice(message: String) {
         if (!::chatMessageList.isInitialized) return
+        cancelPendingChatRender()
+        renderedChatMode = "notice"
+        renderedSigs = emptyList()
+        renderedStateLabel = null
+        renderedReplyBubble = null
+        renderedTaskKey = null
+        renderedWindowStart = -1
         chatMessageList.removeAllViews()
         transcript.text = message
         transcript.visibility = View.VISIBLE
@@ -4265,8 +4455,81 @@ class MainActivity : Activity() {
 
     private fun renderChatMessages() {
         if (!::chatMessageList.isInitialized) return
-        chatMessageList.removeAllViews()
+        if (chatRenderPending) return
+        val since = SystemClock.uptimeMillis() - lastChatRenderAt
+        if (since >= CHAT_RENDER_INTERVAL_MS) {
+            renderChatMessagesNow()
+        } else {
+            chatRenderPending = true
+            mainHandler.postDelayed(chatRenderRunnable, CHAT_RENDER_INTERVAL_MS - since)
+        }
+    }
+
+    private fun cancelPendingChatRender() {
+        chatRenderPending = false
+        mainHandler.removeCallbacks(chatRenderRunnable)
+    }
+
+    private fun chatMessageSig(item: ChatMessage): String =
+        "${item.id}|${item.state}|${item.reply}|${item.createdAt}|${item.source}|${item.sourceId.orEmpty()}"
+
+    private fun chatTime(item: ChatMessage): String =
+        java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(java.util.Date(item.createdAt))
+
+    private fun chatStateLabelText(item: ChatMessage, time: String): String = when (item.state) {
+        "queued" -> "QUEUED"
+        "running" -> "RUNNING · Vyom is thinking…"
+        "done" -> "VYOM · $time"
+        else -> "ERROR · $time"
+    }
+
+    private fun renderChatMessagesNow() {
+        if (!::chatMessageList.isInitialized) return
+        chatRenderPending = false
+        mainHandler.removeCallbacks(chatRenderRunnable)
+        lastChatRenderAt = SystemClock.uptimeMillis()
+
+        fun scrollTail() {
+            if (!preserveOlderScroll) {
+                val stickToBottom = chatWasAtBottom
+                transcriptScroll.post {
+                    if (stickToBottom) transcriptScroll.fullScroll(View.FOCUS_DOWN)
+                    else jumpToLatestButton.visibility = View.VISIBLE
+                }
+            }
+        }
+
+        fun buildReplyViews(item: ChatMessage): Pair<TextView, LinearLayout> {
+            val replyBubble = TextView(this).apply {
+                text = android.text.Html.fromHtml(markdownToHtml(item.reply), android.text.Html.FROM_HTML_MODE_COMPACT)
+                textSize = 15f
+                setTextColor(Color.rgb(230, 237, 247))
+                setTextIsSelectable(true)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    setColor(VyomTheme.SURFACE_ASSISTANT_BUBBLE)
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), Color.argb(100, 100, 130, 170))
+                }
+            }
+            replyBubble.maxWidth = (resources.displayMetrics.widthPixels * 0.92f).toInt()
+            val replyBubbleRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.START
+                addView(replyBubble, LinearLayout.LayoutParams(-2, -2))
+            }
+            return replyBubble to replyBubbleRow
+        }
+
         if (chatMessages.isEmpty()) {
+            chatMessageList.removeAllViews()
+            renderedChatMode = "empty"
+            renderedSigs = emptyList()
+            renderedStateLabel = null
+            renderedReplyBubble = null
+            renderedTaskKey = null
+            renderedWindowStart = -1
             transcript.text = personaText("Hermes chat will appear here. Send a message to start.", "Hermes yahan ready hai. Chat shuru karne ke liye message bhejo.")
             transcript.visibility = View.VISIBLE
             chatMessageList.addView(transcript, LinearLayout.LayoutParams(-1, -2))
@@ -4275,36 +4538,15 @@ class MainActivity : Activity() {
         val activeTask = tasksById.values.lastOrNull { task ->
             task.optString("status", "").lowercase() in setOf("running", "in_progress", "processing", "working")
         }
-        if (activeTask != null) {
-            val taskStatusColor = VyomDesignSpec.taskStatusAccent(activeTask.optString("status", "running"))
-            val progressCard = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(13), dp(11), dp(13), dp(11))
-                background = VyomTheme.glass(this@MainActivity, VyomTheme.RADIUS_LARGE_DP, taskStatusColor)
-            }
-            progressCard.addView(TextView(this).apply {
-                text = "TASK IN PROGRESS"
-                textSize = 9f
-                typeface = Typeface.MONOSPACE
-                setTextColor(taskStatusColor)
-            })
-            progressCard.addView(TextView(this).apply {
-                text = activeTask.optString("prompt", "Working on your task").lineSequence().firstOrNull().orEmpty()
-                textSize = 14f
-                setTextColor(Color.WHITE)
-                setPadding(0, dp(4), 0, dp(2))
-            })
-            progressCard.addView(TextView(this).apply {
-                text = "Status: " + activeTask.optString("status", "running")
-                textSize = 11f
-                setTextColor(Color.LTGRAY)
-            })
-            chatMessageList.addView(progressCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        val taskKey = activeTask?.let { task ->
+            "${task.optString("id")}|${task.optString("status")}|${task.optString("prompt")}"
         }
         val visibleMessages = chatMessages.takeLast(renderedMessageCount)
         loadOlderMessagesButton.visibility = if (chatMessages.size > visibleMessages.size) View.VISIBLE else View.GONE
-        visibleMessages.forEach { item ->
-            val time = java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(java.util.Date(item.createdAt))
+        val windowStart = chatMessages.size - visibleMessages.size
+
+        fun addViews(item: ChatMessage) {
+            val time = chatTime(item)
             val userLabel = TextView(this).apply {
                 text = "YOU  ·  $time"
                 textSize = 10f
@@ -4332,12 +4574,7 @@ class MainActivity : Activity() {
             chatMessageList.addView(userLabel, LinearLayout.LayoutParams(-1, -2))
             chatMessageList.addView(userBubbleRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
             val stateLabel = TextView(this).apply {
-                text = when (item.state) {
-                    "queued" -> "QUEUED"
-                    "running" -> "RUNNING · Vyom is thinking…"
-                    "done" -> "VYOM · $time"
-                    else -> "ERROR · $time"
-                }
+                text = chatStateLabelText(item, time)
                 textSize = 9f
                 typeface = Typeface.MONOSPACE
                 val stateColor = VyomDesignSpec.taskStatusAccent(item.state)
@@ -4349,36 +4586,94 @@ class MainActivity : Activity() {
                 }
             }
             chatMessageList.addView(stateLabel, LinearLayout.LayoutParams(-2, -2))
+            renderedStateLabel = stateLabel
             if (item.reply.isNotBlank()) {
-                val replyBubble = TextView(this).apply {
-                    text = android.text.Html.fromHtml(markdownToHtml(item.reply), android.text.Html.FROM_HTML_MODE_COMPACT)
-                    textSize = 15f
-                    setTextColor(Color.rgb(230, 237, 247))
-                    setTextIsSelectable(true)
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.RECTANGLE
-                        setColor(VyomTheme.SURFACE_ASSISTANT_BUBBLE)
-                        cornerRadius = dp(16).toFloat()
-                        setStroke(dp(1), Color.argb(100, 100, 130, 170))
-                    }
-                }
-                replyBubble.maxWidth = (resources.displayMetrics.widthPixels * 0.92f).toInt()
-                val replyBubbleRow = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.START
-                    addView(replyBubble, LinearLayout.LayoutParams(-2, -2))
-                }
+                val (replyBubble, replyBubbleRow) = buildReplyViews(item)
                 chatMessageList.addView(replyBubbleRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+                renderedReplyBubble = replyBubble
+            } else {
+                renderedReplyBubble = null
+            }
+            renderedLastReply = item.reply
+
+        }
+        if (renderedChatMode == "messages" && renderedTaskKey == taskKey && renderedWindowStart == windowStart && visibleMessages.isNotEmpty()) {
+            if (visibleMessages.size > renderedSigs.size) {
+                if (renderedSigs.indices.all { i -> chatMessageSig(visibleMessages[i]) == renderedSigs[i] }) {
+                    for (i in renderedSigs.size until visibleMessages.size) addViews(visibleMessages[i])
+                    renderedSigs = visibleMessages.map { chatMessageSig(it) }
+                    scrollTail()
+                    return
+                }
+            } else if (visibleMessages.size == renderedSigs.size && renderedSigs.isNotEmpty()) {
+                val lastItem = visibleMessages.last()
+                if (chatMessageSig(lastItem) == renderedSigs.last()) {
+                    scrollTail()
+                    return
+                }
+                val prefixStable = (0 until renderedSigs.size - 1).all { i -> chatMessageSig(visibleMessages[i]) == renderedSigs[i] }
+                val replyVanished = lastItem.reply.isBlank() && renderedLastReply.isNotBlank()
+                val stateLabel = renderedStateLabel
+                if (prefixStable && !replyVanished && stateLabel != null) {
+                    val stateColor = VyomDesignSpec.taskStatusAccent(lastItem.state)
+                    stateLabel.text = chatStateLabelText(lastItem, chatTime(lastItem))
+                    stateLabel.setTextColor(stateColor)
+                    stateLabel.background = GradientDrawable().apply {
+                        setColor(Color.argb(24, Color.red(stateColor), Color.green(stateColor), Color.blue(stateColor)))
+                        cornerRadius = dp(999).toFloat()
+                    }
+                    if (lastItem.reply != renderedLastReply) {
+                        if (renderedReplyBubble != null) {
+                            renderedReplyBubble!!.text = android.text.Html.fromHtml(markdownToHtml(lastItem.reply), android.text.Html.FROM_HTML_MODE_COMPACT)
+                        } else {
+                            val (replyBubble, replyBubbleRow) = buildReplyViews(lastItem)
+                            chatMessageList.addView(replyBubbleRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+                            renderedReplyBubble = replyBubble
+                        }
+                    }
+                    renderedLastReply = lastItem.reply
+                    renderedSigs = visibleMessages.map { chatMessageSig(it) }
+                    scrollTail()
+                    return
+                }
             }
         }
-        if (!preserveOlderScroll) {
-            val stickToBottom = chatWasAtBottom
-            transcriptScroll.post {
-                if (stickToBottom) transcriptScroll.fullScroll(View.FOCUS_DOWN)
-                else jumpToLatestButton.visibility = View.VISIBLE
+
+        chatMessageList.removeAllViews()
+        renderedStateLabel = null
+        renderedReplyBubble = null
+        if (activeTask != null) {
+            val taskStatusColor = VyomDesignSpec.taskStatusAccent(activeTask.optString("status", "running"))
+            val progressCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(13), dp(11), dp(13), dp(11))
+                background = VyomTheme.glass(this@MainActivity, VyomTheme.RADIUS_LARGE_DP, taskStatusColor)
             }
+            progressCard.addView(TextView(this).apply {
+                text = "TASK IN PROGRESS"
+                textSize = 9f
+                typeface = Typeface.MONOSPACE
+                setTextColor(taskStatusColor)
+            })
+            progressCard.addView(TextView(this).apply {
+                text = activeTask.optString("prompt", "Working on your task").lineSequence().firstOrNull().orEmpty()
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                setPadding(0, dp(4), 0, dp(2))
+            })
+            progressCard.addView(TextView(this).apply {
+                text = "Status: " + activeTask.optString("status", "running")
+                textSize = 11f
+                setTextColor(Color.LTGRAY)
+            })
+            chatMessageList.addView(progressCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         }
+        visibleMessages.forEach { item -> addViews(item) }
+        renderedChatMode = "messages"
+        renderedTaskKey = taskKey
+        renderedWindowStart = windowStart
+        renderedSigs = visibleMessages.map { chatMessageSig(it) }
+        scrollTail()
     }
 
     private fun markdownToHtml(input: String): String {
@@ -5038,6 +5333,15 @@ class MainActivity : Activity() {
             else {
                 micIndicator.text = "MIC PERMISSION DENIED"
                 micIndicator.contentDescription = "Microphone permission denied"
+            }
+        } else if (requestCode == telecomRequestCode) {
+            val action = pendingTelecom
+            val denied = pendingTelecomDenied
+            pendingTelecom = null
+            pendingTelecomDenied = null
+            if (telecomGranted() && action != null) action() else {
+                traceSend("telecom", "permission-denied")
+                denied?.invoke()
             }
         }
     }
@@ -5873,9 +6177,9 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(Color.rgb(17, 34, 51))
+                setColor(Color.rgb(23, 23, 31))
                 cornerRadius = dp(14).toFloat()
-                setStroke(dp(1), Color.argb(130, 0, 190, 255))
+                setStroke(dp(1), Color.argb(130, 139, 92, 246))
             }
         }
         dashboard.addView(TextView(this).apply {
@@ -5894,9 +6198,9 @@ class MainActivity : Activity() {
             text = "QUEUE LIMIT: $maxTasks (CHANGE)"
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(Color.rgb(48, 58, 73))
+                setColor(Color.rgb(40, 40, 52))
                 cornerRadius = dp(21).toFloat()
-                setStroke(dp(1), Color.rgb(105, 119, 139))
+                setStroke(dp(1), Color.rgb(80, 80, 96))
             }
             setTextColor(Color.WHITE)
             isAllCaps = false
@@ -5928,7 +6232,7 @@ class MainActivity : Activity() {
         dashboard.addView(TextView(this).apply {
             text = "AGENTS"
             textSize = 10f
-            setTextColor(Color.rgb(150, 190, 220))
+            setTextColor(Color.rgb(160, 160, 176))
             setPadding(0, dp(4), 0, dp(3))
         })
         if (agentArray != null && agentArray.length() > 0) {
@@ -5961,7 +6265,7 @@ class MainActivity : Activity() {
             text = "OTHER TASKS"
             textSize = 10f
             letterSpacing = 0.12f
-            setTextColor(Color.rgb(150, 190, 220))
+            setTextColor(Color.rgb(160, 160, 176))
             setPadding(0, dp(2), 0, dp(6))
         })
         allTasks.forEach { task ->
@@ -6102,9 +6406,9 @@ class MainActivity : Activity() {
                 setPadding(dp(8), dp(5), dp(8), dp(5))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    setColor(Color.rgb(16, 22, 32))
+                    setColor(Color.rgb(20, 20, 27))
                     cornerRadius = dp(10).toFloat()
-                    setStroke(dp(1), Color.argb(80, 0, 190, 255))
+                    setStroke(dp(1), Color.argb(80, 139, 92, 246))
                 }
             }
             card.addView(TextView(this).apply {
@@ -6548,6 +6852,7 @@ class MainActivity : Activity() {
             try { unregisterReceiver(voiceStopReceiver) } catch (_: Exception) {}
             voiceStopReceiverRegistered = false
         }
+        cancelPendingChatRender()
         mainHandler.removeCallbacksAndMessages(null)
         stopVoiceInput(cancel = true)
         stopVoiceForegroundService()
@@ -6574,6 +6879,7 @@ class MainActivity : Activity() {
         private const val REQUEST_DELETE_DOCUMENT = 705
         private const val REQUEST_INSTALL_DOCUMENT = 706
         private const val TASK_POLL_MS = 4_000L
+        private const val CHAT_RENDER_INTERVAL_MS = 90L
         private const val SESSION_EXPIRED_MESSAGE = "Session expired, dobara pair karo."
     }
 }
