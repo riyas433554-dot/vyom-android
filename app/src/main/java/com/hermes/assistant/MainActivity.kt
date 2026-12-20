@@ -878,7 +878,7 @@ class MainActivity : Activity() {
                         val probes = result.probeResults.joinToString("\n") {
                             "${if (it.passed) "PASS" else "FAIL"} · ${it.id} · ${it.detail} · ${it.durationMs} ms"
                         }
-                        contentUpdateResult.text = "CONTENT UPDATE ${if (result.passed) "PASS" else "FAIL"}\nVersion: ${result.version}\nTiming: ${result.timingSummary()}\n${probes.ifBlank { result.message }}"
+                        contentUpdateResult.text = "CONTENT UPDATE ${result.status}\nVersion: ${result.version}\nTiming: ${result.timingSummary()}\n${probes.ifBlank { result.message }}"
                         contentUpdateHistory.text = contentUpdateManager.history().takeLast(8).asReversed().joinToString("\n")
                         if (result.passed) openUpdateCenter()
                     }

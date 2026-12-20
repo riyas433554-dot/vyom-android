@@ -51,16 +51,36 @@ internal object ToolSearch {
         "(?:on my phone|using my phone|phone par)[,:]? (.+)" to "device"
     ).map { Regex(it.first, RegexOption.IGNORE_CASE) to it.second }
 
+    // Natural-language device instructions (English + Hinglish imperatives). Questions, negations
+    // and explanations never derive an action request; the model must still select the device tool.
+    private val deviceImperative = Regex(
+        """(?i)^(?!.*\?)(?!(?:do not|don't|please (?:do not|don't)|never|stop|explain|kya|kaise|kyun|kaun|what|how|why|when|who|which|is|are|was|were|does|did|can|could|would|should|do i|do you|batao|batayo|samjhao)\b)(?:.*\b(?:karo|kholo|kar do|khol do|dikhao|band karo|chalu karo)\s*|(?:tap|click|swipe|scroll|search|play|like|install|download|type|press|open|khol)\b.*)"""
+    )
+
     fun ownerRequest(prompt: String): BrainPolicy.Request? {
         val text = prompt.trim().replaceFirst(Regex("(?i)^please +"), "")
+            .replaceFirst(Regex("(?i)^(?:hey )?vyom,? +"), "")
         BrainPolicy.request(text)?.let { return it }
         for ((pattern, tool) in forms) {
             val match = pattern.matchEntire(text) ?: continue
             return BrainPolicy.request("/$tool " + match.groupValues.drop(1).joinToString(" "))
         }
-        if (Regex("(?i)(?:scroll (?:up|down)|tap .+|swipe (?:left|right|up|down)|open .+ and .+)").matches(text)) {
+        if (Regex("(?i)(?:scroll (?:up|down)|tap .+|swipe (?:left|right|up|down)|open .+ and .+)").matches(text) ||
+            deviceImperative.matches(text)) {
             return BrainPolicy.Request(BrainPolicy.Tool.DEVICE, text)
         }
         return null
     }
+
+    /** Owner-text binding gate for NvidiaBrain. The model only selects which discovered tool runs;
+     *  execution arguments stay inert, bound locally to the original owner request. Returns an error
+     *  message for the owner, or null when the call may proceed. */
+    fun bindingError(request: BrainPolicy.Request?, ranked: List<BrainPolicy.Tool>, name: String): String? =
+        when {
+            request == null -> "No action taken. This message did not match an exact owner command, e.g. 'run date in Termux'."
+            request.tool !in ranked -> "No action taken. Tool '$name' is not available for this request."
+            name != request.tool.name.lowercase() ->
+                "No action taken. The model selected '$name'; this request requires '${request.tool.name.lowercase()}'."
+            else -> null
+        }
 }
