@@ -51,8 +51,7 @@ internal class NvidiaBrain(
                 messages.put(result).put(message("tool", ranked.joinToString { it.name.lowercase() })
                     .put("tool_call_id", call.getString("id")))
             } else {
-                if (request == null || request.tool !in ranked || name != request.tool.name.lowercase() || args.length() != 0)
-                    return Reply("No action taken. Specify the tool and exact target, e.g. 'run date in Termux'.")
+                ToolSearch.bindingError(request, ranked, name)?.let { return Reply(it) }
                 return Reply("", request)
             }
         }

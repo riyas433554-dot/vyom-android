@@ -22,4 +22,36 @@ class ToolSearchTest {
             "Read file ../foo", "Send this to Rahul", "Do not tap delete").forEach { assertNull(ToolSearch.ownerRequest(it)) }
         assertTrue(ToolSearch.ownerRequest("Run rm notes.txt in Termux")!!.irreversible)
     }
+
+    @Test fun naturalLanguageDeviceImperativesDeriveOwnerRequests() {
+        val cases = mapOf(
+            "YouTube khol kar search bar par tap karo" to "YouTube khol kar search bar par tap karo",
+            "youtube mein mr beast ke recent video ko like karo" to "youtube mein mr beast ke recent video ko like karo",
+            "open youtube and search bar par tap karo" to "open youtube and search bar par tap karo",
+            "Vyom, Instagram kholo" to "Instagram kholo"
+        )
+        cases.forEach { (text, target) ->
+            val owner = requireNotNull(ToolSearch.ownerRequest(text)) { "expected device request for: $text" }
+            assertEquals(BrainPolicy.Tool.DEVICE, owner.tool)
+            assertEquals(target, owner.target)
+            assertTrue(ToolSearch.ranked(text, owner.tool).contains(BrainPolicy.Tool.DEVICE))
+        }
+    }
+
+    @Test fun questionsAndNegationsNeverDeriveDeviceRequests() {
+        listOf(
+            "YouTube pe kya hai", "How do I like videos on YouTube", "Do not tap delete",
+            "Explain how to open YouTube", "Never search for this", "kaise chalaye YouTube",
+            "What is Instagram", "Please don't swipe anywhere"
+        ).forEach { assertNull("should not derive: $it", ToolSearch.ownerRequest(it)) }
+    }
+
+    @Test fun bindingGateIgnoresModelArgumentsByDesign() {
+        val request = requireNotNull(BrainPolicy.request("/sms 9876543210 come home by 8"))
+        val ranked = ToolSearch.ranked("sms 9876543210 come home by 8", request.tool)
+        assertNull(ToolSearch.bindingError(request, ranked, "sms"))
+        assertNotNull(ToolSearch.bindingError(null, ranked, "sms"))
+        assertNotNull(ToolSearch.bindingError(request, emptyList(), "sms"))
+        assertNotNull(ToolSearch.bindingError(request, ranked, "call"))
+    }
 }
