@@ -47,14 +47,14 @@ internal class VyomAutomationsDialog(
         }
         val titleBlock = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         titleBlock.addView(TextView(activity).apply {
-            text = "AUTOMATIONS"
+            text = "TASK QUEUE"
             textSize = 20f
             letterSpacing = 0.12f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setTextColor(VyomDesignSpec.TEXT_PRIMARY)
         })
         titleBlock.addView(TextView(activity).apply {
-            text = "LIVE TASK QUEUE · SCHEDULES NOT CONNECTED"
+            text = "FACTORY TASKS & COMPLAINTS · VISUAL BUILDER NOT BUILT"
             textSize = 8f
             typeface = Typeface.MONOSPACE
             setTextColor(VyomDesignSpec.TEXT_SECONDARY)
