@@ -159,7 +159,7 @@ internal class GitHubReleaseAssetClient(
 
     companion object {
         private const val RELEASES_API =
-            "https://api.github.com/repos/riyas433554-dot/vyom-android/releases?per_page=1"
+            "https://api.github.com/repos/riyas433554-dot/vyom-android/releases?per_page=5"
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
         private const val MAX_ERROR_BODY_BYTES = 8 * 1024
     }
