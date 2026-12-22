@@ -63,6 +63,26 @@ internal class NvidiaConfig(private val data: JSONObject) {
     }
 
     companion object {
+        /**
+         * Char-proxy weight for the context-budget guard. ASCII runs ~3 chars/token, but many
+         * scripts (Bengali, Devanagari) run near 1 token/char and an emoji costs several tokens
+         * from one code point — undercounting those let oversized prompts reach NVIDIA as HTTP 400.
+         */
+        fun weightedChars(text: String): Int {
+            var weight = 0
+            var i = 0
+            while (i < text.length) {
+                val c = text[i]
+                weight += when {
+                    c.code < 128 -> 1
+                    Character.isHighSurrogate(c) && i + 1 < text.length && Character.isLowSurrogate(text[i + 1]) -> { i++; 4 }
+                    else -> 3
+                }
+                i++
+            }
+            return weight
+        }
+
         fun load(context: Context) = NvidiaConfig(JSONObject(context.assets.open("nvidia_brain.json").bufferedReader().use { it.readText() }))
         fun validate(body: JSONObject) {
             val messages = body.getJSONArray("messages")

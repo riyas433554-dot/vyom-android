@@ -13,8 +13,8 @@ internal object ToolSearch {
         BrainPolicy.Tool.READ to "Read a private note file",
         BrainPolicy.Tool.WRITE to "Write or save text to a private note file",
         BrainPolicy.Tool.TERMUX to "Run a supported Termux command and return stdout",
-        BrainPolicy.Tool.CALL to "Place a phone call — the owner's message provides the number",
-        BrainPolicy.Tool.SMS to "Send an SMS message — the owner's message provides the number and text"
+        BrainPolicy.Tool.CALL to "Place a phone call to a phone number or an owner-approved contact name",
+        BrainPolicy.Tool.SMS to "Send an SMS to a phone number or owner-approved contact name; text from the owner message"
     )
     private val tokens = Regex("""[\p{L}\p{N}]+""")
     fun ranked(query: String, preferred: BrainPolicy.Tool?): List<BrainPolicy.Tool> {
@@ -35,6 +35,43 @@ internal object ToolSearch {
         }
         if (search) add("search_tools", "Find the most relevant tools for a task", JSONObject().put("query", JSONObject().put("type", "string")))
         for (tool in ranked) add(tool.name.lowercase(), descriptions.getValue(tool))
+        return tools
+    }
+
+    /** Full tool list offered every turn — the model selects intent; Kotlin validates arguments later. */
+    fun allSchemas(): JSONArray {
+        val tools = JSONArray()
+        fun add(name: String, description: String, props: JSONObject, required: List<String>) {
+            val schema = JSONObject().put("type", "object").put("properties", props).put("additionalProperties", false)
+            if (required.isNotEmpty()) {
+                val arr = JSONArray()
+                required.forEach { arr.put(it) }
+                schema.put("required", arr)
+            }
+            tools.put(JSONObject().put("type", "function").put("function", JSONObject()
+                .put("name", name).put("description", description).put("parameters", schema)))
+        }
+        fun str(description: String) = JSONObject().put("type", "string").put("description", description)
+        add("device", descriptions.getValue(BrainPolicy.Tool.DEVICE),
+            JSONObject().put("goal", str("Phone UI goal in the owner's words")), listOf("goal"))
+        add("native", descriptions.getValue(BrainPolicy.Tool.NATIVE),
+            JSONObject().put("command", str("Exact native command, e.g. 'volume up'")), listOf("command"))
+        add("web", descriptions.getValue(BrainPolicy.Tool.WEB),
+            JSONObject().put("query", str("Search query")), listOf("query"))
+        add("github", descriptions.getValue(BrainPolicy.Tool.GITHUB),
+            JSONObject().put("repo", str("owner/repo")), listOf("repo"))
+        add("read", descriptions.getValue(BrainPolicy.Tool.READ),
+            JSONObject().put("file", str("Note file name")), listOf("file"))
+        add("write", descriptions.getValue(BrainPolicy.Tool.WRITE),
+            JSONObject().put("file", str("Note file name")).put("content", str("Text to save")),
+            listOf("file", "content"))
+        add("termux", descriptions.getValue(BrainPolicy.Tool.TERMUX),
+            JSONObject().put("command", str("Supported shell command")), listOf("command"))
+        add("call", descriptions.getValue(BrainPolicy.Tool.CALL),
+            JSONObject().put("number", str("Phone number or approved contact name")), listOf("number"))
+        add("sms", descriptions.getValue(BrainPolicy.Tool.SMS),
+            JSONObject().put("number", str("Phone number or approved contact name"))
+                .put("message", str("Message text")), listOf("number", "message"))
         return tools
     }
 

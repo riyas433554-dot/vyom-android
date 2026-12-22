@@ -3871,23 +3871,39 @@ class MainActivity : Activity() {
      */
     private fun executeTelecomRequest(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
         val op = if (request.tool == BrainPolicy.Tool.CALL) TelecomSafetyPolicy.Op.CALL else TelecomSafetyPolicy.Op.SMS
+        val requested = request.target.trim()
+        val isName = requested.any { it.isLetter() }
+        // Names resolve only inside the owner-approved store (no system contacts, no new permission).
+        val resolved = if (isName) telecomContacts.findCanonicalByName(requested)
+            else TelecomSafetyPolicy.canonical(requested)
+        if (resolved == null) {
+            val reason = if (isName)
+                "'$requested' is not in your approved contacts. Add it from Contacts (owner only) - nothing was sent."
+            else "Invalid phone number. Nothing was sent."
+            traceSend(item.id, "telecom:${op}:unresolved-target")
+            logControlAction("Telecom ${op.name} $requested", "unresolved-target", "chat")
+            return result(reason)
+        }
+        // Preserve the owner's raw number format for dialing; names dial their resolved canonical.
+        val dialTarget = if (isName) resolved else requested
         val decision = TelecomSafetyPolicy.decide(
-            op, request.target, autonomy, stopped, telecomContacts.all(), telecomQuota
+            op, resolved, autonomy, stopped, telecomContacts.all(), telecomQuota
         )
         traceSend(item.id, "telecom:${op}:${decision.verdict}")
-        logControlAction("Telecom ${op.name} ${request.target}", decision.verdict.name.lowercase(), "chat")
+        logControlAction("Telecom ${op.name} $requested", decision.verdict.name.lowercase(), "chat")
         val execute = {
             item.state = "running"
             persistChatMessages()
             renderChatMessages()
-            performTelecomAttempt(op, request.target, request.body, generation, item.id, result)
+            performTelecomAttempt(op, dialTarget, request.body, generation, item.id, result)
         }
         when (decision.verdict) {
             TelecomSafetyPolicy.Verdict.BLOCKED -> result(decision.reason)
             TelecomSafetyPolicy.Verdict.CONFIRM -> {
                 val preview = request.body.take(60).let { if (request.body.length > 60) "$it…" else it }
+                val destination = if (isName) "$requested (+$resolved)" else requested
                 val label = if (op == TelecomSafetyPolicy.Op.SMS && preview.isNotBlank())
-                    "SMS to ${request.target}: \"$preview\"" else "${op.name} to ${request.target}"
+                    "SMS to $destination: \"$preview\"" else "${op.name} to $destination"
                 authorize(label, true, result, { execute() }, forceConfirm = true)
             }
             TelecomSafetyPolicy.Verdict.ALLOW -> execute()
@@ -3951,8 +3967,8 @@ class MainActivity : Activity() {
             renderChatMessages()
             status.text = "VYOM • READY"
         }
-        if (generation != uiAgentGeneration || stopped || !hasWindowFocus() || chatPanel.visibility != View.VISIBLE ||
-            request != ToolSearch.ownerRequest(item.text)) return result("Control state changed. Nothing executed.")
+        if (generation != uiAgentGeneration || stopped || !hasWindowFocus() || chatPanel.visibility != View.VISIBLE)
+            return result("Control state changed. Nothing executed.")
         observeSend(item.id, request.tool.name)
         if (request.tool == BrainPolicy.Tool.CALL || request.tool == BrainPolicy.Tool.SMS) {
             return executeTelecomRequest(item, request, generation, ::result)

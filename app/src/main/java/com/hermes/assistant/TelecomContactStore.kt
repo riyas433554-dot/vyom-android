@@ -43,6 +43,15 @@ internal class TelecomContactStore(
         return canonical in labels
     }
 
+    /** Owner-approved entries only: exact (trimmed, case-insensitive) label → canonical number.
+     *  Names never resolve outside this store — no system contacts are read. */
+    @Synchronized
+    fun findCanonicalByName(name: String): String? {
+        val needle = name.trim()
+        if (needle.isEmpty()) return null
+        return labels.entries.firstOrNull { it.value.trim().equals(needle, ignoreCase = true) }?.key
+    }
+
     /**
      * Owner-driven add. Returns the canonical number, or null when the input
      * is not dialable — nothing is stored in that case.
