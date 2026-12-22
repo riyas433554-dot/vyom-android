@@ -2022,7 +2022,8 @@ class MainActivity : Activity() {
             "audit" -> showAuditLog()
             "activity" -> showLiveActivity()
             "permissions" -> showAppAccessPanel()
-            "connections", "settings" -> showTab(false, true)
+            "connections" -> showTab(false, true)
+            "settings" -> showSettingsHub()
             "memory" -> showMemoryManager()
             "contacts" -> showContactsScreen()
             "autonomy" -> showAutonomyScreen()
@@ -3635,6 +3636,10 @@ class MainActivity : Activity() {
             controlPrefs.edit().putString("events", "[]").apply()
             logControlAction("Audit log", "cleared", "profile")
         }, ::navigateDrawerItem).show()
+    }
+
+    private fun showSettingsHub() {
+        VyomSettingsHub(this, ::navigateDrawerItem).show()
     }
 
     private fun showLiveActivity() {

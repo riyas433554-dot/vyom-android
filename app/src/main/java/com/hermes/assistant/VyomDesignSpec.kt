@@ -23,6 +23,20 @@ internal object VyomDesignSpec {
     /** Type scale in sp, caption → display. */
     val typeScaleSp = listOf(10, 12, 14, 16, 18, 24, 32, 40)
 
+    /** Settings hub: grouped by function instead of one long Profile screen. */
+    data class SettingsHubGroup(val id: String, val title: String, val subtitle: String, val destinations: List<String>)
+
+    val settingsHubGroups = listOf(
+        SettingsHubGroup("assistant", "ASSISTANT CONTROL", "planner, skills, app access",
+            listOf("assistant_control", "control", "skills", "permissions")),
+        SettingsHubGroup("brain", "BRAIN", "memory, instructions, voice, model",
+            listOf("memory", "instructions", "voice", "capabilities")),
+        SettingsHubGroup("safety", "SAFETY", "autonomy, audit, live activity, approved contacts",
+            listOf("autonomy", "audit", "activity", "contacts")),
+        SettingsHubGroup("system", "SYSTEM", "diagnostics, setup, editor",
+            listOf("diagnostics", "system", "connections"))
+    )
+
     data class NavItem(
         val id: String,
         val label: String,

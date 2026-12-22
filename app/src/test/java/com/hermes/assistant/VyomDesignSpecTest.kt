@@ -29,6 +29,21 @@ class VyomDesignSpecTest {
         assertEquals(listOf(10, 12, 14, 16, 18, 24, 32, 40), VyomDesignSpec.typeScaleSp)
     }
 
+    @Test fun settingsHubGroupsRouteOnlyToExistingDestinations() {
+        val ids = VyomDesignSpec.drawerItems.map { it.id }.toSet()
+        assertEquals(listOf("assistant", "brain", "safety", "system"),
+            VyomDesignSpec.settingsHubGroups.map { it.id })
+        VyomDesignSpec.settingsHubGroups.forEach { group ->
+            assertTrue("${group.id} group must not be empty", group.destinations.isNotEmpty())
+            group.destinations.forEach { id ->
+                assertTrue("${group.id} -> unknown destination $id", ids.contains(id))
+                assertTrue("hub must not self-route: $id", id != "settings")
+            }
+        }
+        val flat = VyomDesignSpec.settingsHubGroups.flatMap { it.destinations }
+        assertEquals("hub destinations must be unique", flat.size, flat.distinct().size)
+    }
+
     @Test fun liveActivityDestinationIsExposedAndEnabled() {
         val item = VyomDesignSpec.drawerItems.firstOrNull { it.id == "activity" }
         assertTrue("activity drawer destination missing", item != null && item.enabled)
