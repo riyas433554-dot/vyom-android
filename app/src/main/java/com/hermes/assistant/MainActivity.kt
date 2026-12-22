@@ -3959,7 +3959,8 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun executeBrainTool(item: ChatMessage, request: BrainPolicy.Request, generation: Int, brain: NvidiaBrain) {
+    private fun executeBrainTool(item: ChatMessage, request: BrainPolicy.Request, generation: Int, brain: NvidiaBrain,
+        fromOwnerShortcut: Boolean = false) {
         fun result(message: String) {
             item.state = "done"
             item.reply = message
@@ -3995,7 +3996,7 @@ class MainActivity : Activity() {
         }
         val overwrite = request.tool == BrainPolicy.Tool.WRITE && File(filesDir, "owner-notes/${request.target}").exists()
         val irreversible = if (request.tool == BrainPolicy.Tool.WRITE) overwrite else request.irreversible
-        authorize("${request.tool}: ${request.target}", irreversible, ::result) {
+        val action: () -> Unit = {
             item.state = "running"
             io.execute {
                 val reply = try {
@@ -4012,6 +4013,9 @@ class MainActivity : Activity() {
                 runOnUiThread { if (!isDestroyed) result(reply) }
             }
         }
+
+        authorize("${request.tool}: ${request.target}", irreversible, ::result, action,
+            forceConfirm = irreversible && !fromOwnerShortcut)
     }
 
     private fun ownerMode() = when (autonomy) {
@@ -4270,7 +4274,7 @@ class MainActivity : Activity() {
             val brain = NvidiaBrain(secureVoicePrefs().getString("nvidia_api_key", "").orEmpty(), nvidiaConfig,
                 active = { !isDestroyed && (generation == uiAgentGeneration && !stopped) },
                 onLimit = { runOnUiThread { status.text = "NVIDIA limit reached • backing off" } })
-            executeBrainTool(item, parsed, generation, brain)
+            executeBrainTool(item, parsed, generation, brain, fromOwnerShortcut = true)
             return
         }
         val tools = allowTools && !stopped
