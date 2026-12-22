@@ -1,5 +1,7 @@
 package com.hermes.assistant
 
+import org.json.JSONObject
+
 /** A model can select a capability but never supply its own permissions or arguments. */
 internal enum class Autonomy {
     L1, L2, L3;
@@ -76,6 +78,43 @@ internal object BrainPolicy {
                 nativeAction(prompt) != null -> Request(Tool.NATIVE, prompt)
                 else -> null
             }
+        }
+    }
+
+    /** A plausible contact NAME target (resolved against owner-approved contacts at execution). */
+    fun isContactName(raw: String): Boolean {
+        val t = raw.trim()
+        return t.length in 2..60 && t.any { it.isLetter() } && t.all { it.isLetter() || it in " .'-," }
+    }
+
+    /**
+     * Model-emitted tool call -> validated Request. The model supplies arguments; Kotlin checks
+     * shape and allowlists here (same validators as slash commands). TelecomSafetyPolicy /
+     * DeviceActionSafetyPolicy still run downstream unchanged - this never authorizes execution.
+     */
+    fun requestFromToolCall(name: String, args: JSONObject): Request? {
+        fun s(key: String) = args.optString(key, "").trim()
+        fun telecomTargetOk(number: String) =
+            TelecomSafetyPolicy.canonical(number) != null || isContactName(number)
+        return when (name) {
+            "device" -> s("goal").takeIf { it.length in 1..500 }?.let { Request(Tool.DEVICE, it) }
+            "native" -> s("command").takeIf { nativeAction(it) != null }?.let { Request(Tool.NATIVE, it) }
+            "web" -> s("query").takeIf { it.isNotEmpty() && it.length <= 500 }?.let { Request(Tool.WEB, it) }
+            "github" -> s("repo").takeIf { repo.matches(it) }?.let { Request(Tool.GITHUB, it) }
+            "read" -> s("file").takeIf { file.matches(it) }?.let { Request(Tool.READ, it) }
+            "write" -> {
+                val target = s("file")
+                val content = args.optString("content", "")
+                if (file.matches(target) && content.length in 1..32768) Request(Tool.WRITE, target, content) else null
+            }
+            "termux" -> s("command").takeIf { shell.matches(it) }?.let { Request(Tool.TERMUX, it) }
+            "call" -> s("number").takeIf { telecomTargetOk(it) }?.let { Request(Tool.CALL, it) }
+            "sms" -> {
+                val number = s("number")
+                val message = args.optString("message", "")
+                if (telecomTargetOk(number) && message.length in 1..1600) Request(Tool.SMS, number, message) else null
+            }
+            else -> null
         }
     }
 }

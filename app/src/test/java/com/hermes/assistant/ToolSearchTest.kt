@@ -1,57 +1,68 @@
 package com.hermes.assistant
 
-import org.junit.Assert.*
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** C4: the regex derivation layer is gone — slash is the only fast path; NL routes via the model. */
 class ToolSearchTest {
-    @Test fun ownerBoundRequests() {
-        val forms = mapOf("Please run date in Termux" to "/termux date", "Search the web for Kolkata" to "/web Kolkata",
-            "Read file foo.txt" to "/read foo.txt", "Save note foo.txt: hello" to "/write foo.txt hello",
-            "Check GitHub repo owner/test" to "/github owner/test", "Phone par scroll up" to "/device scroll up")
-        forms.forEach { (text, command) ->
-            val owner = requireNotNull(ToolSearch.ownerRequest(text))
-            assertEquals(BrainPolicy.request(command), owner)
-            val ranked = ToolSearch.ranked(text, owner.tool)
-            assertEquals(owner.tool, ranked.first())
-            assertEquals(5, ToolSearch.schemas(ranked, true).length())
+    @Test fun fullToolListIsOfferedEveryTurn() {
+        val schemas = ToolSearch.allSchemas()
+        assertEquals(9, schemas.length())
+        val names = (0 until schemas.length())
+            .map { schemas.getJSONObject(it).getJSONObject("function").getString("name") }.toSet()
+        assertEquals(setOf("device", "native", "web", "github", "read", "write", "termux", "call", "sms"), names)
+        assertFalse(names.contains("search_tools"))
+        (0 until schemas.length()).forEach {
+            val params = schemas.getJSONObject(it).getJSONObject("function").getJSONObject("parameters")
+            assertTrue(params.getJSONObject("properties").length() > 0)
         }
     }
 
-    @Test fun searchDoesNotAuthorizeOrExpandCommands() {
-        listOf("Explain how to run date in Termux", "Run date; ls in Termux", "Write a text about India",
-            "Read file ../foo", "Send this to Rahul", "Do not tap delete").forEach { assertNull(ToolSearch.ownerRequest(it)) }
-        assertTrue(ToolSearch.ownerRequest("Run rm notes.txt in Termux")!!.irreversible)
+    @Test fun slashFastPathParsesExactCommandsOnly() {
+        assertEquals(BrainPolicy.request("/sms 9876543210 hi"), ToolSearch.slashRequest("/sms 9876543210 hi"))
+        assertEquals(BrainPolicy.request("/call +91 98765 43210"),
+            ToolSearch.slashRequest("  /call +91 98765 43210  "))
+        assertNull(ToolSearch.slashRequest("send this to Rahul"))
+        assertNull(ToolSearch.slashRequest("please /sms later"))
+        assertNull(ToolSearch.slashRequest("/sms garbage"))
     }
 
-    @Test fun naturalLanguageDeviceImperativesDeriveOwnerRequests() {
-        val cases = mapOf(
-            "YouTube khol kar search bar par tap karo" to "YouTube khol kar search bar par tap karo",
-            "youtube mein mr beast ke recent video ko like karo" to "youtube mein mr beast ke recent video ko like karo",
-            "open youtube and search bar par tap karo" to "open youtube and search bar par tap karo",
-            "Vyom, Instagram kholo" to "Instagram kholo"
-        )
-        cases.forEach { (text, target) ->
-            val owner = requireNotNull(ToolSearch.ownerRequest(text)) { "expected device request for: $text" }
-            assertEquals(BrainPolicy.Tool.DEVICE, owner.tool)
-            assertEquals(target, owner.target)
-            assertTrue(ToolSearch.ranked(text, owner.tool).contains(BrainPolicy.Tool.DEVICE))
-        }
+    @Test fun toolsOffNoteStatesTheRealReasonOnly() {
+        assertTrue(ToolSearch.toolsOffNote(stopped = true, resumed = false).contains("STOP CONTROL"))
+        assertTrue(ToolSearch.toolsOffNote(stopped = true, resumed = false).contains("not a missing capability"))
+        assertTrue(ToolSearch.toolsOffNote(stopped = false, resumed = true).contains("resumed queued message"))
+        assertTrue(ToolSearch.toolsOffNote(stopped = false, resumed = true).contains("never claim a permanent capability loss"))
+        assertEquals("", ToolSearch.toolsOffNote(stopped = false, resumed = false))
     }
 
-    @Test fun questionsAndNegationsNeverDeriveDeviceRequests() {
+    @Test fun naturalLanguageNeverInstantExecutes() {
+        // Old forms + NL imperatives: nothing derives an execution request without the model.
+        listOf(
+            "Please run date in Termux", "Search the web for Kolkata", "Read file foo.txt",
+            "Save note foo.txt: hello", "Check GitHub repo owner/test", "Phone par scroll up",
+            "Vyom, Instagram kholo", "YouTube khol kar search bar par tap karo",
+            "youtube mein mr beast ke recent video ko like karo",
+            "open youtube and search bar par tap karo",
+            "call +91 98765 43210", "text 9876543210 saying come home"
+        ).forEach { assertNull("must not fast-path: $it", ToolSearch.slashRequest(it)) }
+        // Questions, negations, quotes and drafts never fast-path either.
         listOf(
             "YouTube pe kya hai", "How do I like videos on YouTube", "Do not tap delete",
             "Explain how to open YouTube", "Never search for this", "kaise chalaye YouTube",
-            "What is Instagram", "Please don't swipe anywhere"
-        ).forEach { assertNull("should not derive: $it", ToolSearch.ownerRequest(it)) }
-    }
-
-    @Test fun bindingGateIgnoresModelArgumentsByDesign() {
-        val request = requireNotNull(BrainPolicy.request("/sms 9876543210 come home by 8"))
-        val ranked = ToolSearch.ranked("sms 9876543210 come home by 8", request.tool)
-        assertNull(ToolSearch.bindingError(request, ranked, "sms"))
-        assertNotNull(ToolSearch.bindingError(null, ranked, "sms"))
-        assertNotNull(ToolSearch.bindingError(request, emptyList(), "sms"))
-        assertNotNull(ToolSearch.bindingError(request, ranked, "call"))
+            "What is Instagram", "Please don't swipe anywhere", "Send this to Rahul",
+            "Write a text about India", "Explain how to run date in Termux",
+            "please draft a message for mom", "call me later maybe"
+        ).forEach { assertNull("must not fast-path: $it", ToolSearch.slashRequest(it)) }
+        // The model path still covers NL device imperatives through validated binding.
+        val goal = "Instagram kholo"
+        assertEquals(BrainPolicy.Request(BrainPolicy.Tool.DEVICE, goal),
+            BrainPolicy.requestFromToolCall("device", JSONObject().put("goal", goal)))
+        // Irreversibility stays exact on the slash forms.
+        assertTrue(BrainPolicy.request("/termux rm notes.txt")!!.irreversible)
+        assertFalse(BrainPolicy.request("/termux date")!!.irreversible)
     }
 }

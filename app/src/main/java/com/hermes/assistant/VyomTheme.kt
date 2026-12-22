@@ -28,14 +28,23 @@ internal object VyomTheme {
     const val RADIUS_SMALL_DP = 12
     const val RADIUS_LARGE_DP = 18
     const val RADIUS_CHAT_DP = 16
+    const val RADIUS_XL_DP = 24
+    const val RADIUS_PILL_DP = 999
     const val SPACE_XS_DP = 4
     const val SPACE_SM_DP = 8
     const val SPACE_MD_DP = 12
     const val SPACE_LG_DP = 16
+    const val SPACE_XL_DP = 24
+    const val SPACE_2XL_DP = 32
+    const val SPACE_3XL_DP = 48
+    const val TYPE_CAPTION_SP = 10
     const val TYPE_SMALL_SP = 12
+    const val TYPE_LABEL_SP = 14
     const val TYPE_BODY_SP = 16
+    const val TYPE_SUBTITLE_SP = 18
     const val TYPE_TITLE_SP = 24
     const val TYPE_HERO_SP = 32
+    const val TYPE_DISPLAY_SP = 40
     const val GLASS_BLUR_MIN_DP = 20
     const val GLASS_BLUR_MAX_DP = 40
 

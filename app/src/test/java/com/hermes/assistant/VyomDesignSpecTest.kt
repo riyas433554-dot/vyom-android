@@ -18,6 +18,39 @@ class VyomDesignSpecTest {
         assertEquals(0xFF9C9CAD.toInt(), VyomDesignSpec.TEXT_SECONDARY)
     }
 
+    @Test fun spacingAndTypeGridsAreEightPointBased() {
+        assertEquals(listOf(4, 8, 16, 24, 32, 48), VyomDesignSpec.spacingGridDp)
+        VyomDesignSpec.spacingGridDp.forEach { step ->
+            assertTrue("spacing step must be a multiple of 4: $step", step % 4 == 0)
+        }
+        listOf(8, 16, 24, 32, 48).forEach { step ->
+            assertTrue("major step missing from grid: $step", VyomDesignSpec.spacingGridDp.contains(step))
+        }
+        assertEquals(listOf(10, 12, 14, 16, 18, 24, 32, 40), VyomDesignSpec.typeScaleSp)
+    }
+
+    @Test fun settingsHubGroupsRouteOnlyToExistingDestinations() {
+        val ids = VyomDesignSpec.drawerItems.map { it.id }.toSet()
+        assertEquals(listOf("assistant", "brain", "safety", "system"),
+            VyomDesignSpec.settingsHubGroups.map { it.id })
+        VyomDesignSpec.settingsHubGroups.forEach { group ->
+            assertTrue("${group.id} group must not be empty", group.destinations.isNotEmpty())
+            group.destinations.forEach { id ->
+                assertTrue("${group.id} -> unknown destination $id", ids.contains(id))
+                assertTrue("hub must not self-route: $id", id != "settings")
+            }
+        }
+        val flat = VyomDesignSpec.settingsHubGroups.flatMap { it.destinations }
+        assertEquals("hub destinations must be unique", flat.size, flat.distinct().size)
+    }
+
+    @Test fun liveActivityDestinationIsExposedAndEnabled() {
+        val item = VyomDesignSpec.drawerItems.firstOrNull { it.id == "activity" }
+        assertTrue("activity drawer destination missing", item != null && item.enabled)
+        assertEquals("Assistant", item!!.section)
+        assertTrue(VyomDesignSpec.visibleDrawerItems().any { it.id == "activity" })
+    }
+
     @Test fun bottomNavigationMatchesFivePrimaryDestinations() {
         assertEquals(
             listOf("home", "chat", "live", "tasks", "profile"),

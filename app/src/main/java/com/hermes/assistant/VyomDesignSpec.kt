@@ -17,6 +17,26 @@ internal object VyomDesignSpec {
     const val TEXT_SECONDARY = 0xFF9C9CAD.toInt()
     const val CARD = 0xC71C1C26.toInt()
 
+    /** 8-point spacing grid (4 = half-step). New layout spacing snaps to these steps. */
+    val spacingGridDp = listOf(4, 8, 16, 24, 32, 48)
+
+    /** Type scale in sp, caption → display. */
+    val typeScaleSp = listOf(10, 12, 14, 16, 18, 24, 32, 40)
+
+    /** Settings hub: grouped by function instead of one long Profile screen. */
+    data class SettingsHubGroup(val id: String, val title: String, val subtitle: String, val destinations: List<String>)
+
+    val settingsHubGroups = listOf(
+        SettingsHubGroup("assistant", "ASSISTANT CONTROL", "planner, skills, app access",
+            listOf("assistant_control", "control", "skills", "permissions")),
+        SettingsHubGroup("brain", "BRAIN", "memory, instructions, voice, model",
+            listOf("memory", "instructions", "voice", "capabilities")),
+        SettingsHubGroup("safety", "SAFETY", "autonomy, audit, live activity, approved contacts",
+            listOf("autonomy", "audit", "activity", "contacts")),
+        SettingsHubGroup("system", "SYSTEM", "diagnostics, setup, editor",
+            listOf("diagnostics", "system", "connections"))
+    )
+
     data class NavItem(
         val id: String,
         val label: String,
@@ -73,6 +93,7 @@ internal object VyomDesignSpec {
         NavItem("contacts", "Contacts", "Assistant"),
         NavItem("connections", "Connections", "Assistant"),
         NavItem("audit", "Audit log", "Assistant"),
+        NavItem("activity", "Live activity", "Assistant"),
         NavItem("permissions", "Setup permissions", "Assistant"),
         NavItem("memory", "Memory", "Brain"),
         NavItem("instructions", "Instructions", "Brain"),

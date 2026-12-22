@@ -88,5 +88,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.alphacephei:vosk-android:0.3.47")
+    // V2 (owner GO): in-app sherpa-onnx runtime for the Hindi TTS provider.
+    implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.4")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
