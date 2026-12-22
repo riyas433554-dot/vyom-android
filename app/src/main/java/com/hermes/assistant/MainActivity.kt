@@ -1433,6 +1433,11 @@ class MainActivity : Activity() {
             contentDescription = "Open Android accessibility settings; enabling Vyom is optional and manual"
             setOnClickListener { performControlAction("Open Android accessibility settings", Settings.ACTION_ACCESSIBILITY_SETTINGS) }
         }, LinearLayout.LayoutParams(-1, dp(42)))
+        controlPanel.addView(Button(this).apply {
+            text = "ORB OVERLAY"
+            contentDescription = "Floating Vyom orb using the launcher logo and accent ring; asks for draw-over-other-apps grant first"
+            setOnClickListener { toggleOrbOverlay() }
+        }, LinearLayout.LayoutParams(-1, dp(42)))
         controlPanel.addView(TextView(this).apply {
             text = "Accessibility is optional and must be enabled by you in Android Settings. When enabled, Vyom can inspect visible non-sensitive UI labels and perform bounded taps/gestures only in apps you allow. Secure screens and protected system actions remain blocked."
             textSize = 10f
@@ -3638,6 +3643,22 @@ class MainActivity : Activity() {
         }, ::navigateDrawerItem).show()
     }
 
+    private fun toggleOrbOverlay() {
+        if (VyomOrbService.running) {
+            VyomOrbService.stop(this)
+            Toast.makeText(this, "Orb overlay stopped.", Toast.LENGTH_SHORT).show()
+        } else if (!VyomOrbService.ensureGrant(this)) {
+            Toast.makeText(this, "Allow “Display over other apps”, then tap ORB OVERLAY again.", Toast.LENGTH_LONG).show()
+            try {
+                startActivity(VyomOrbService.grantIntent(this))
+            } catch (_: Exception) {
+            }
+        } else {
+            VyomOrbService.start(this)
+            Toast.makeText(this, "Orb overlay started — drag to move, tap to open Vyom.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun showSettingsHub() {
         VyomSettingsHub(this, ::navigateDrawerItem).show()
     }
@@ -5332,6 +5353,12 @@ class MainActivity : Activity() {
         val activeTask = tasksById.values.any {
             it.optString("status", "").lowercase() in setOf("running", "in_progress", "processing", "working")
         }
+        val overlayAccent = when {
+            controlKillSwitch -> VyomDesignSpec.orbAccent(VyomDesignSpec.OrbState.MUTED)
+            activeTask -> VyomDesignSpec.orbAccent(VyomDesignSpec.OrbState.TASK_RUNNING)
+            else -> VyomDesignSpec.orbAccent(VyomDesignSpec.OrbState.READY)
+        }
+        VyomOrbService.pushAccent(overlayAccent)
         when {
             controlKillSwitch -> orb.setOrbState(VyomDesignSpec.orbMode(VyomDesignSpec.OrbState.MUTED))
             activeTask -> orb.setOrbState(VyomDesignSpec.orbMode(VyomDesignSpec.OrbState.TASK_RUNNING))
