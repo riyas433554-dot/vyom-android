@@ -158,3 +158,134 @@ class ElevenLabsTtsProvider(
         }
     }
 }
+
+/**
+ * V3 (owner GO): VoiceStudio on-device OpenAI-compatible TTS.
+ * POST {base}/v1/audio/speech {model, voice, input} -> mp3 bytes -> MediaPlayer.
+ * Base URL defaults to loopback (http://127.0.0.1:3900); cleartext to loopback
+ * only is allowed by res/xml/network_security_config.xml. Any failure falls
+ * back down the chain (VoiceStudio -> ElevenLabs -> Android TTS).
+ */
+class VoiceStudioTtsProvider(
+    private val context: Context,
+    private val baseUrl: String,
+    private val model: String,
+    private val voice: String,
+    private val fallback: TtsProvider
+) : TtsProvider {
+    private val executor = Executors.newSingleThreadExecutor()
+    @Volatile private var player: MediaPlayer? = null
+    @Volatile private var stopped = false
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private var focusRequest: AudioFocusRequest? = null
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        if (change <= AudioManager.AUDIOFOCUS_LOSS) stop()
+    }
+
+    override fun status(): String =
+        if (baseUrl.isBlank()) "VoiceStudio not configured" else "VoiceStudio local at $baseUrl"
+
+    private fun requestAudioFocus(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+                )
+                .setOnAudioFocusChangeListener(focusListener).build()
+            focusRequest = request
+            audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) focusRequest?.let {
+            audioManager.abandonAudioFocusRequest(it)
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.abandonAudioFocus(focusListener)
+        }
+    }
+
+    override fun speak(text: String, onComplete: () -> Unit, onError: (String) -> Unit) {
+        if (baseUrl.isBlank()) { fallback.speak(text, onComplete, onError); return }
+        stopped = false
+        executor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                val endpoint = baseUrl.trimEnd('/') + "/v1/audio/speech"
+                connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 4000
+                    readTimeout = 60000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Accept", "audio/mpeg")
+                }
+                val payload = org.json.JSONObject()
+                    .put("model", model.ifBlank { "default" })
+                    .put("voice", voice.ifBlank { "default" })
+                    .put("input", text.trim().take(4000))
+                connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                if (code !in 200..299) throw IllegalStateException("VoiceStudio HTTP $code")
+                val audioFile = File(context.cacheDir, "vyom-vs-${System.nanoTime()}.mp3")
+                connection.inputStream.use { input ->
+                    audioFile.outputStream().use { output -> input.copyTo(output) }
+                }
+                if (stopped) { audioFile.delete(); return@execute }
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    if (stopped) { audioFile.delete(); return@post }
+                    try {
+                        if (!requestAudioFocus()) throw IllegalStateException("Audio focus unavailable")
+                        player?.release()
+                        player = MediaPlayer().apply {
+                            setAudioAttributes(
+                                AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+                            )
+                            setDataSource(audioFile.absolutePath)
+                            setOnCompletionListener {
+                                release(); player = null; audioFile.delete(); abandonAudioFocus()
+                                if (!stopped) onComplete()
+                            }
+                            setOnErrorListener { mp, _, _ ->
+                                mp.release(); player = null; audioFile.delete(); abandonAudioFocus()
+                                onError("VoiceStudio playback failed"); true
+                            }
+                            prepare()
+                            start()
+                        }
+                    } catch (error: Exception) {
+                        audioFile.delete()
+                        fallback.speak(text, onComplete) { onError(it) }
+                    }
+                }
+            } catch (error: Exception) {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    if (!stopped) fallback.speak(text, onComplete) {
+                        onError("VoiceStudio failed; falling back: $it")
+                    }
+                }
+            } finally {
+                connection?.disconnect()
+            }
+        }
+    }
+
+    override fun stop() {
+        stopped = true
+        executor.execute {
+            try { player?.release() } catch (_: Exception) {}
+            player = null
+            abandonAudioFocus()
+        }
+        fallback.stop()
+    }
+}

@@ -189,6 +189,9 @@ class MainActivity : Activity() {
     private var liveStreamFinished = false
     private lateinit var elevenLabsKeyInput: EditText
     private lateinit var elevenLabsVoiceIdInput: EditText
+    private lateinit var voiceStudioBaseUrlInput: EditText
+    private lateinit var voiceStudioModelInput: EditText
+    private lateinit var voiceStudioVoiceInput: EditText
     private lateinit var nvidiaApiKeyInput: EditText
     private lateinit var liveModelInput: EditText
     private lateinit var liveModelNotice: TextView
@@ -607,6 +610,25 @@ class MainActivity : Activity() {
         }
         settingsContent.addView(elevenLabsKeyInput, LinearLayout.LayoutParams(-1, dp(44)))
         settingsContent.addView(elevenLabsVoiceIdInput, LinearLayout.LayoutParams(-1, dp(44)))
+        settingsContent.addView(TextView(this).apply { text = "VOICESTUDIO LOCAL VOICE (OPTIONAL, V3)"; textSize = 11f; setTextColor(Color.LTGRAY) })
+        voiceStudioBaseUrlInput = EditText(this).apply {
+            hint = "Base URL (default http://127.0.0.1:3900)"; setSingleLine(true)
+            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); textSize = 13f
+            setText(secureVoicePrefs().getString("voicestudio_base_url", "") ?: "")
+        }
+        voiceStudioModelInput = EditText(this).apply {
+            hint = "Model name shown in VoiceStudio"; setSingleLine(true)
+            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); textSize = 13f
+            setText(secureVoicePrefs().getString("voicestudio_model", "") ?: "")
+        }
+        voiceStudioVoiceInput = EditText(this).apply {
+            hint = "Voice name shown in VoiceStudio"; setSingleLine(true)
+            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); textSize = 13f
+            setText(secureVoicePrefs().getString("voicestudio_voice", "") ?: "")
+        }
+        settingsContent.addView(voiceStudioBaseUrlInput, LinearLayout.LayoutParams(-1, dp(44)))
+        settingsContent.addView(voiceStudioModelInput, LinearLayout.LayoutParams(-1, dp(44)))
+        settingsContent.addView(voiceStudioVoiceInput, LinearLayout.LayoutParams(-1, dp(44)))
         nvidiaApiKeyInput = EditText(this).apply {
             hint = "NVIDIA API key (encrypted on device; LIVE lane)"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -822,13 +844,15 @@ class MainActivity : Activity() {
                 secureVoicePrefs().edit().putString("nvidia_api_key", nvidiaApiKeyInput.text.toString().trim())
                     .putString("nvidia_live_model_id", liveModelInput.text.toString().trim()).apply()
                 secureVoicePrefs().edit().putString("stt_language_code", sttLanguageInput.text.toString().trim()).apply()
+                secureVoicePrefs().edit().putString("voicestudio_base_url", voiceStudioBaseUrlInput.text.toString().trim())
+                    .putString("voicestudio_model", voiceStudioModelInput.text.toString().trim())
+                    .putString("voicestudio_voice", voiceStudioVoiceInput.text.toString().trim()).apply()
                 liveModelNotice.text = if (liveModelInput.text.toString().trim().isBlank()) "Choose a LIVE model before enabling LIVE lane." else "Selected LIVE model: " + liveModelInput.text.toString().trim()
                 ttsConfigStatus.text = voiceProvider().status()
             }
         }, LinearLayout.LayoutParams(-1, dp(44)))
         ttsConfigStatus = TextView(this).apply {
-            text = if ((secureVoicePrefs().getString("elevenlabs_api_key", "") ?: "").isBlank() ||
-                (secureVoicePrefs().getString("elevenlabs_voice_id", "") ?: "").isBlank()) "ElevenLabs not configured — using Android TTS" else "ElevenLabs voice configured"
+            text = voiceProvider().status()
             textSize = 11f; setTextColor(Color.LTGRAY)
         }
         settingsContent.addView(ttsConfigStatus, LinearLayout.LayoutParams(-1, -2))
@@ -5218,8 +5242,16 @@ class MainActivity : Activity() {
 
     private fun voiceProvider(): TtsProvider {
         val prefs = secureVoicePrefs()
-        return ElevenLabsTtsProvider(this, prefs.getString("elevenlabs_api_key", "").orEmpty(),
-            prefs.getString("elevenlabs_voice_id", "").orEmpty(), AndroidTtsProvider(textToSpeech))
+        val androidFallback = AndroidTtsProvider(textToSpeech)
+        val elevenLabs = ElevenLabsTtsProvider(this, prefs.getString("elevenlabs_api_key", "").orEmpty(),
+            prefs.getString("elevenlabs_voice_id", "").orEmpty(), androidFallback)
+        val voiceStudioBase = prefs.getString("voicestudio_base_url", "").orEmpty().trim()
+        return if (voiceStudioBase.isBlank()) elevenLabs else VoiceStudioTtsProvider(
+            this, voiceStudioBase,
+            prefs.getString("voicestudio_model", "").orEmpty(),
+            prefs.getString("voicestudio_voice", "").orEmpty(),
+            elevenLabs
+        )
     }
 
     private fun speakReply(reply: String, onComplete: (() -> Unit)? = null) {
