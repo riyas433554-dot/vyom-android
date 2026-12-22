@@ -55,7 +55,7 @@ internal class NvidiaStreamAssembler {
         // never touch text that is not an exact half-repeat.
         if (text.length >= 40 && text.length % 2 == 0) {
             val half = text.length / 2
-            if (text.regionMatches(0, text, half, half)) text = text.substring(0, half)
+            if (text.substring(0, half) == text.substring(half)) text = text.substring(0, half)
         }
         val message = JSONObject().put("content", text)
         if (ids.isNotEmpty() || names.isNotEmpty()) {

@@ -101,7 +101,8 @@ internal class NvidiaBrain(
             NvidiaPacing.await(config.rpm)
             check(active()) { "Task cancelled" }
             var attempt = 0
-            while (true) {
+            var lastError: IllegalStateException? = null
+            while (attempt <= 2) {
                 try {
                     return@run if (body.optBoolean("stream")) sendStream(body, onDelta, status) else send(body, status)
                 } catch (e: IllegalStateException) {
@@ -109,11 +110,13 @@ internal class NvidiaBrain(
                     // two retries with linear backoff before surfacing the error.
                     val msg = e.message.orEmpty()
                     val retryable = msg.contains("HTTP 503") || msg.contains("HTTP 529")
+                    if (!retryable || attempt == 2 || !active()) throw e
                     attempt++
-                    if (!retryable || attempt > 2 || !active()) throw e
+                    lastError = e
                     Thread.sleep(2000L * attempt)
                 }
             }
+            throw lastError ?: IllegalStateException("NVIDIA request failed.")
         }
     }
 
