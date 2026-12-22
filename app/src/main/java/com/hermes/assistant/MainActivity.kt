@@ -39,6 +39,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -219,7 +220,7 @@ class MainActivity : Activity() {
     private var factoryWorkerPool: VyomFactoryWorkerPool? = null
     private val tasksById = linkedMapOf<String, JSONObject>()
     private var orbitHomeView: OrbitHomeView? = null
-    private data class ChatMessage(val id: String, val text: String, var state: String, var reply: String = "", val createdAt: Long = System.currentTimeMillis(), val source: String = "vyom_chat", val sourceId: String? = null, var attachment: String? = null)
+    private data class ChatMessage(val id: String, val text: String, var state: String, var reply: String = "", val createdAt: Long = System.currentTimeMillis(), val source: String = "vyom_chat", val sourceId: String? = null, var attachment: String? = null, var attachmentPath: String? = null)
     private data class VyomAttachment(val file: File, val name: String, val mime: String, val isImage: Boolean)
     private val chatMessages = mutableListOf<ChatMessage>()
     private val chatPrefs by lazy { getSharedPreferences("vyom_chat_history", MODE_PRIVATE) }
@@ -4194,6 +4195,7 @@ class MainActivity : Activity() {
         if (consumed == null) {
             scheduleChatMessage(item, allowTools = true)
         } else if (consumed.isImage) {
+            item.attachmentPath = consumed.file.absolutePath
             val dataUrl = encodeChatImage(consumed.file)
             if (dataUrl == null) {
                 item.state = "error"
@@ -4811,7 +4813,10 @@ class MainActivity : Activity() {
                     value.optLong("createdAt", System.currentTimeMillis()),
                     value.optString("source", "vyom_chat"),
                     value.optString("sourceId").takeIf { it.isNotBlank() }
-                ).apply { attachment = value.optString("attachment").takeIf { it.isNotBlank() } })
+                ).apply {
+                    attachment = value.optString("attachment").takeIf { it.isNotBlank() }
+                    attachmentPath = value.optString("attachmentPath").takeIf { it.isNotBlank() }
+                })
             }
             renderChatMessages()
         } catch (_: Exception) {
@@ -4853,6 +4858,57 @@ class MainActivity : Activity() {
         }
     }
 
+    private val attachmentThumbCache = HashMap<String, Bitmap>()
+
+    /** A2: async thumbnail for an attached image (cached by path, main-thread only). */
+    private fun loadAttachmentThumb(path: String, target: ImageView) {
+        target.tag = path
+        attachmentThumbCache[path]?.let { cached ->
+            target.setImageBitmap(cached)
+            return
+        }
+        io.execute {
+            val bmp = runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(path, bounds)
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= 512 && bounds.outHeight / (sample * 2) >= 512) sample *= 2
+                BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+            }.getOrNull() ?: return@execute
+            runOnUiThread {
+                if (attachmentThumbCache.size > 6) attachmentThumbCache.clear()
+                attachmentThumbCache[path] = bmp
+                if (target.tag == path) target.setImageBitmap(bmp)
+            }
+        }
+    }
+
+    /** A2: fullscreen tap-to-zoom popup for an attached chat image. */
+    private fun showAttachmentImagePopup(path: String) {
+        io.execute {
+            val bmp = runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(path, bounds)
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= 1600 && bounds.outHeight / (sample * 2) >= 1600) sample *= 2
+                BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+            }.getOrNull() ?: return@execute
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                val dialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+                val image = ImageView(this).apply {
+                    setImageBitmap(bmp)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setBackgroundColor(Color.BLACK)
+                    setOnClickListener { dialog.dismiss() }
+                }
+                dialog.setContentView(image)
+                dialog.show()
+                dialog.window?.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+            }
+        }
+    }
+
     private fun persistChatMessages() {
         val saved = JSONArray()
         chatMessages.forEach { item ->
@@ -4864,7 +4920,8 @@ class MainActivity : Activity() {
                 .put("createdAt", item.createdAt)
                 .put("source", item.source)
                 .put("sourceId", item.sourceId ?: "")
-                .put("attachment", item.attachment ?: ""))
+                .put("attachment", item.attachment ?: "")
+                .put("attachmentPath", item.attachmentPath ?: ""))
         }
         chatPrefs.edit().putString("messages", saved.toString()).apply()
     }
@@ -5023,6 +5080,23 @@ class MainActivity : Activity() {
             }
             chatMessageList.addView(userLabel, LinearLayout.LayoutParams(-1, -2))
             chatMessageList.addView(userBubbleRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            // A2: attached image preview — tap opens the fullscreen popup.
+            val imagePath = item.attachmentPath
+            if (imagePath != null && File(imagePath).exists()) {
+                val thumbSize = dp(180)
+                val thumb = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    val shape = GradientDrawable().apply {
+                        setColor(Color.argb(60, 40, 44, 60))
+                        cornerRadius = dp(14).toFloat()
+                    }
+                    background = shape
+                    clipToOutline = true
+                    setOnClickListener { showAttachmentImagePopup(imagePath) }
+                }
+                loadAttachmentThumb(imagePath, thumb)
+                chatMessageList.addView(thumb, LinearLayout.LayoutParams(thumbSize, thumbSize).apply { bottomMargin = dp(8) })
+            }
             val stateLabel = TextView(this).apply {
                 text = chatStateLabelText(item, time)
                 textSize = 9f
