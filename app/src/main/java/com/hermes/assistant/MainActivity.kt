@@ -4545,16 +4545,12 @@ class MainActivity : Activity() {
         fun buildReplyViews(item: ChatMessage): Pair<TextView, LinearLayout> {
             val replyBubble = TextView(this).apply {
                 text = android.text.Html.fromHtml(markdownToHtml(item.reply), android.text.Html.FROM_HTML_MODE_COMPACT)
-                textSize = 15f
+                textSize = 16f
                 setTextColor(Color.rgb(230, 237, 247))
                 setTextIsSelectable(true)
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    setColor(VyomTheme.SURFACE_ASSISTANT_BUBBLE)
-                    cornerRadius = dp(16).toFloat()
-                    setStroke(dp(1), Color.argb(100, 100, 130, 170))
-                }
+                setPadding(dp(4), dp(8), dp(8), dp(8))
+                setLineSpacing(dp(4).toFloat(), 1f)
+                background = null
             }
             replyBubble.maxWidth = (resources.displayMetrics.widthPixels * 0.92f).toInt()
             val replyBubbleRow = LinearLayout(this).apply {
@@ -4598,24 +4594,24 @@ class MainActivity : Activity() {
             }
             val userBubble = TextView(this).apply {
                 text = android.text.Html.fromHtml(markdownToHtml(item.text), android.text.Html.FROM_HTML_MODE_COMPACT)
-                textSize = 15f
+                textSize = 16f
                 setTextColor(Color.WHITE)
                 setTextIsSelectable(true)
-                setPadding(dp(12), dp(10), dp(12), dp(10))
+                setPadding(dp(16), dp(8), dp(16), dp(8))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     setColor(VyomTheme.SURFACE_USER_BUBBLE)
                     cornerRadius = dp(16).toFloat()
                 }
             }
-            userBubble.maxWidth = (resources.displayMetrics.widthPixels * 0.86f).toInt()
+            userBubble.maxWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt()
             val userBubbleRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.END
                 addView(userBubble, LinearLayout.LayoutParams(-2, -2))
             }
             chatMessageList.addView(userLabel, LinearLayout.LayoutParams(-1, -2))
-            chatMessageList.addView(userBubbleRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
+            chatMessageList.addView(userBubbleRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
             val stateLabel = TextView(this).apply {
                 text = chatStateLabelText(item, time)
                 textSize = 9f
