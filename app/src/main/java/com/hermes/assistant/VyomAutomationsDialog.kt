@@ -25,8 +25,7 @@ internal class VyomAutomationsDialog(
     private val tasks: List<JSONObject>,
     private val onNavigate: (String) -> Unit,
     private val factoryComplaints: List<JSONObject> = emptyList(),
-    private val factoryRegistryError: String? = null,
-    private val onExport: (() -> Unit)? = null
+    private val factoryRegistryError: String? = null
 ) {
     private val allTasks = VyomAutomationsTaskOrdering.sort(tasks, factoryComplaints)
     private val density = activity.resources.displayMetrics.density
@@ -203,17 +202,6 @@ internal class VyomAutomationsDialog(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(0, dp(8), 0, 0)
-        }
-        if (onExport != null) {
-            bottom.addView(TextView(activity).apply {
-                text = "EXPORT"
-                textSize = 11f
-                gravity = Gravity.CENTER
-                setTextColor(VyomDesignSpec.GREEN)
-                setPadding(dp(8), dp(10), dp(8), dp(8))
-                contentDescription = "Export the live queue and Factory complaints as structured JSON"
-                setOnClickListener { onExport() }
-            }, LinearLayout.LayoutParams(0, dp(38), 1f))
         }
         listOf("Home" to "home", "Chat" to "chat", "Tasks" to "tasks", "Profile" to "profile").forEach { (label, route) ->
             bottom.addView(TextView(activity).apply {
