@@ -2092,7 +2092,6 @@ class MainActivity : Activity() {
             VyomAutomationsDialog(
                 this, localTasks, ::navigateDrawerItem,
                 factoryRegistryError = "GitHub token missing",
-                onExport = ::exportAutopolisJson
             ).show()
             return
         }
@@ -2109,7 +2108,6 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (!isFinishing) VyomAutomationsDialog(
                         this, localTasks, ::navigateDrawerItem, complaints,
-                        onExport = ::exportAutopolisJson
                     ).show()
                 }
             } catch (error: Exception) {
@@ -2117,7 +2115,6 @@ class MainActivity : Activity() {
                     if (!isFinishing) VyomAutomationsDialog(
                         this, localTasks, ::navigateDrawerItem,
                         factoryRegistryError = error.javaClass.simpleName,
-                        onExport = ::exportAutopolisJson
                     ).show()
                 }
             }
