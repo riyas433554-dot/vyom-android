@@ -34,6 +34,7 @@ import android.graphics.Typeface
 import android.view.Gravity
 import android.view.WindowManager
 import android.view.View
+import android.view.ViewTreeObserver
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -86,6 +87,7 @@ class MainActivity : Activity() {
     private var chatWasAtBottom = true
     private var chatRenderPending = false
     private var lastChatRenderAt = 0L
+    private var pendingScrollFix: ViewTreeObserver.OnGlobalLayoutListener? = null
     private val chatRenderRunnable = Runnable {
         chatRenderPending = false
         renderChatMessagesNow()
@@ -4178,6 +4180,7 @@ class MainActivity : Activity() {
         chatInput.setText("")
         val item = ChatMessage(requestId, message, "queued").apply { attachment = consumed?.name }
         chatMessages.add(item)
+        chatWasAtBottom = true
         persistChatMessages()
         renderChatMessages()
         if (consumed == null && dispatchDeviceAction(message, "chat", requestId) { reply ->
@@ -4655,6 +4658,7 @@ class MainActivity : Activity() {
             item.state = "running"
             persistChatMessages()
             renderChatMessages()
+            armRunningWatchdog(item)
             status.text = "VYOM  •  THINKING"
             val brain = NvidiaBrain(secureVoicePrefs().getString("nvidia_api_key", "").orEmpty(), nvidiaConfig,
                 active = { !isDestroyed && (generation == uiAgentGeneration && !stopped) },
@@ -4675,6 +4679,7 @@ class MainActivity : Activity() {
                 persistChatMessages()
                 status.text = "VYOM  •  THINKING"
                 renderChatMessages()
+                armRunningWatchdog(item)
             }
             try {
                 val brain = NvidiaBrain(secureVoicePrefs().getString("nvidia_api_key", "").orEmpty(), nvidiaConfig,
@@ -4879,6 +4884,20 @@ class MainActivity : Activity() {
         chatMessageList.addView(transcript, LinearLayout.LayoutParams(-1, -2))
     }
 
+    /** A1: no message may stay "running" forever — watchdog resolves it after 4 minutes. */
+    private fun armRunningWatchdog(item: ChatMessage) {
+        val id = item.id
+        mainHandler.postDelayed({
+            val target = chatMessages.firstOrNull { it.id == id } ?: return@postDelayed
+            if (target.state == "running") {
+                target.state = "error"
+                if (target.reply.isBlank()) target.reply = "Vyom took too long on this request. Send it again."
+                persistChatMessages()
+                renderChatMessages()
+            }
+        }, 240_000L)
+    }
+
     private fun renderChatMessages() {
         if (!::chatMessageList.isInitialized) return
         if (chatRenderPending) return
@@ -4915,14 +4934,23 @@ class MainActivity : Activity() {
         mainHandler.removeCallbacks(chatRenderRunnable)
         lastChatRenderAt = SystemClock.uptimeMillis()
 
-        fun scrollTail() {
-            if (!preserveOlderScroll) {
-                val stickToBottom = chatWasAtBottom
-                transcriptScroll.post {
-                    if (stickToBottom) transcriptScroll.fullScroll(View.FOCUS_DOWN)
-                    else jumpToLatestButton.visibility = View.VISIBLE
+        fun scrollTail(stickToBottom: Boolean, restoreScrollY: Int? = null) {
+            if (preserveOlderScroll) return
+            pendingScrollFix?.let { old -> transcriptScroll.viewTreeObserver.removeOnGlobalLayoutListener(old) }
+            val listener = object : ViewTreeObserver.OnGlobalLayoutListener {
+                override fun onGlobalLayout() {
+                    transcriptScroll.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                    if (pendingScrollFix === this) pendingScrollFix = null
+                    if (stickToBottom) {
+                        transcriptScroll.fullScroll(View.FOCUS_DOWN)
+                    } else {
+                        jumpToLatestButton.visibility = View.VISIBLE
+                        restoreScrollY?.let { transcriptScroll.scrollTo(0, it) }
+                    }
                 }
             }
+            pendingScrollFix = listener
+            transcriptScroll.viewTreeObserver.addOnGlobalLayoutListener(listener)
         }
 
         fun buildReplyViews(item: ChatMessage): Pair<TextView, LinearLayout> {
@@ -5024,13 +5052,13 @@ class MainActivity : Activity() {
                 if (renderedSigs.indices.all { i -> chatMessageSig(visibleMessages[i]) == renderedSigs[i] }) {
                     for (i in renderedSigs.size until visibleMessages.size) addViews(visibleMessages[i])
                     renderedSigs = visibleMessages.map { chatMessageSig(it) }
-                    scrollTail()
+                    scrollTail(chatWasAtBottom)
                     return
                 }
             } else if (visibleMessages.size == renderedSigs.size && renderedSigs.isNotEmpty()) {
                 val lastItem = visibleMessages.last()
                 if (chatMessageSig(lastItem) == renderedSigs.last()) {
-                    scrollTail()
+                    scrollTail(chatWasAtBottom)
                     return
                 }
                 val prefixStable = (0 until renderedSigs.size - 1).all { i -> chatMessageSig(visibleMessages[i]) == renderedSigs[i] }
@@ -5055,12 +5083,14 @@ class MainActivity : Activity() {
                     }
                     renderedLastReply = lastItem.reply
                     renderedSigs = visibleMessages.map { chatMessageSig(it) }
-                    scrollTail()
+                    scrollTail(chatWasAtBottom)
                     return
                 }
             }
         }
 
+        val stickBeforeRebuild = chatWasAtBottom
+        val restoreScrollYBeforeRebuild = transcriptScroll.scrollY
         chatMessageList.removeAllViews()
         renderedStateLabel = null
         renderedReplyBubble = null
@@ -5095,7 +5125,7 @@ class MainActivity : Activity() {
         renderedTaskKey = taskKey
         renderedWindowStart = windowStart
         renderedSigs = visibleMessages.map { chatMessageSig(it) }
-        scrollTail()
+        scrollTail(stickBeforeRebuild, if (stickBeforeRebuild) null else restoreScrollYBeforeRebuild)
     }
 
     private fun markdownToHtml(input: String): String {
@@ -5506,8 +5536,10 @@ class MainActivity : Activity() {
                         if (liveLaneEnabled) {
                             val item = ChatMessage(UUID.randomUUID().toString(), recognized, "running")
                             chatMessages.add(item)
+                            chatWasAtBottom = true
                             persistChatMessages()
                             renderChatMessages()
+                            armRunningWatchdog(item)
                             if (dispatchDeviceAction(recognized, "voice") { reply ->
                                     item.state = "done"; item.reply = reply
                                     persistChatMessages(); renderChatMessages()

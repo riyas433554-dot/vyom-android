@@ -100,7 +100,20 @@ internal class NvidiaBrain(
         return budget.run(active, onLimit) {
             NvidiaPacing.await(config.rpm)
             check(active()) { "Task cancelled" }
-            if (body.optBoolean("stream")) sendStream(body, onDelta, status) else send(body, status)
+            var attempt = 0
+            while (true) {
+                try {
+                    return@run if (body.optBoolean("stream")) sendStream(body, onDelta, status) else send(body, status)
+                } catch (e: IllegalStateException) {
+                    // A1: NVIDIA content-safety screening flaps with HTTP 503/529 —
+                    // two retries with linear backoff before surfacing the error.
+                    val msg = e.message.orEmpty()
+                    val retryable = msg.contains("HTTP 503") || msg.contains("HTTP 529")
+                    attempt++
+                    if (!retryable || attempt > 2 || !active()) throw e
+                    Thread.sleep(2000L * attempt)
+                }
+            }
         }
     }
 
