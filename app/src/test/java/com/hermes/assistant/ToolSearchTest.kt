@@ -55,6 +55,14 @@ class ToolSearchTest {
         assertNotNull(ToolSearch.bindingError(request, ranked, "call"))
     }
 
+    @Test fun toolsOffNoteStatesTheRealReasonOnly() {
+        assertTrue(ToolSearch.toolsOffNote(stopped = true, resumed = false).contains("STOP CONTROL"))
+        assertTrue(ToolSearch.toolsOffNote(stopped = true, resumed = false).contains("not a missing capability"))
+        assertTrue(ToolSearch.toolsOffNote(stopped = false, resumed = true).contains("resumed queued message"))
+        assertTrue(ToolSearch.toolsOffNote(stopped = false, resumed = true).contains("never claim a permanent capability loss"))
+        assertEquals("", ToolSearch.toolsOffNote(stopped = false, resumed = false))
+    }
+
     @Test fun slashFastPathParsesExactCommandsOnly() {
         assertEquals(BrainPolicy.request("/sms 9876543210 hi"), ToolSearch.slashRequest("/sms 9876543210 hi"))
         assertEquals(BrainPolicy.request("/call +91 98765 43210"),

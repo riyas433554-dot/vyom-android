@@ -94,6 +94,14 @@ internal object ToolSearch {
         """(?i)^(?!.*\?)(?!(?:do not|don't|please (?:do not|don't)|never|stop|explain|kya|kaise|kyun|kaun|what|how|why|when|who|which|is|are|was|were|does|did|can|could|would|should|do i|do you|batao|batayo|samjhao)\b)(?:.*\b(?:karo|kholo|kar do|khol do|dikhao|band karo|chalu karo)\s*|(?:tap|click|swipe|scroll|search|play|like|install|download|type|press|open|khol)\b.*)"""
     )
 
+    /** Turn-scoped truth note injected when tools are structurally unavailable — stops the model
+     *  from hallucinating a permanent capability denial (or replaying an earlier one as fact). */
+    fun toolsOffNote(stopped: Boolean, resumed: Boolean): String = when {
+        stopped -> "\n\n[SYSTEM NOTE - this turn only: tools are disabled because STOP CONTROL is active. This is a temporary lock, not a missing capability. If asked, state exactly this reason; do not claim Vyom lacks messaging, calling or other capabilities, and do not treat earlier denials as current fact.]"
+        resumed -> "\n\n[SYSTEM NOTE - this turn only: this is a resumed queued message and tools are intentionally withheld for this replay. The capabilities exist and are normally available. State only that tools were withheld for this replay; never claim a permanent capability loss and do not repeat earlier capability denials as current fact.]"
+        else -> ""
+    }
+
     /** Slash fast path: exact owner commands skip the model (still hits every safety gate).
      *  NL text returns null — the model routes it via the full tool list. */
     fun slashRequest(prompt: String): BrainPolicy.Request? {

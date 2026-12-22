@@ -4273,8 +4273,9 @@ class MainActivity : Activity() {
             executeBrainTool(item, parsed, generation, brain)
             return
         }
-        val prompt = personaPrompt(item.text) // snapshot history on the UI thread
         val tools = allowTools && !stopped
+        // C3: when tools are structurally off, tell the model the real reason for THIS turn.
+        val prompt = personaPrompt(item.text) + if (tools) "" else ToolSearch.toolsOffNote(stopped, !allowTools)
         io.execute {
             runOnUiThread {
                 item.state = "running"
