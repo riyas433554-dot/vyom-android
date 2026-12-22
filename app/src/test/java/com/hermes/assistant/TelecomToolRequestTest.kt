@@ -1,5 +1,6 @@
 package com.hermes.assistant
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -40,33 +41,37 @@ class TelecomToolRequestTest {
         assertTrue(BrainPolicy.Request(BrainPolicy.Tool.SMS, "9876543210", "hi").irreversible)
     }
 
-    @Test fun ownerTextRoutesToCallTool() {
-        val request = ToolSearch.ownerRequest("call +91 98765 43210")
-        assertNotNull(request)
-        assertEquals(BrainPolicy.Tool.CALL, request!!.tool)
-        assertEquals("+91 98765 43210", request.target)
+    @Test fun modelProposedCallTargetsValidate() {
+        assertEquals(BrainPolicy.Request(BrainPolicy.Tool.CALL, "+91 98765 43210"),
+            BrainPolicy.requestFromToolCall("call", JSONObject().put("number", "+91 98765 43210")))
+        assertEquals(BrainPolicy.Request(BrainPolicy.Tool.CALL, "Samim"),
+            BrainPolicy.requestFromToolCall("call", JSONObject().put("number", "Samim")))
+        assertNull(BrainPolicy.requestFromToolCall("call", JSONObject().put("number", "12345abc")))
     }
 
-    @Test fun ownerTextRoutesToSmsTool() {
-        val request = ToolSearch.ownerRequest("text 9876543210 saying come home")
-        assertNotNull(request)
-        assertEquals(BrainPolicy.Tool.SMS, request!!.tool)
-        assertEquals("9876543210", request.target)
-        assertEquals("come home", request.body)
+    @Test fun modelProposedSmsTargetsValidate() {
+        assertEquals(BrainPolicy.Request(BrainPolicy.Tool.SMS, "9876543210", "come home"),
+            BrainPolicy.requestFromToolCall("sms",
+                JSONObject().put("number", "9876543210").put("message", "come home")))
+        assertNull(BrainPolicy.requestFromToolCall("sms", JSONObject().put("number", "9876543210")))
     }
 
     @Test fun plainConversationNeverBecomesTelecom() {
-        assertNull(ToolSearch.ownerRequest("please draft a message for mom"))
-        assertNull(ToolSearch.ownerRequest("call me later maybe"))
-        assertNull(ToolSearch.ownerRequest("what did I text her yesterday"))
+        assertNull(ToolSearch.slashRequest("please draft a message for mom"))
+        assertNull(ToolSearch.slashRequest("call me later maybe"))
+        assertNull(ToolSearch.slashRequest("what did I text her yesterday"))
     }
 
     @Test fun telecomToolsAreDiscoverable() {
-        assertEquals(BrainPolicy.Tool.CALL, ToolSearch.ranked("call the number", BrainPolicy.Tool.CALL).first())
-        assertEquals(BrainPolicy.Tool.SMS, ToolSearch.ranked("send an sms message", BrainPolicy.Tool.SMS).first())
-        val names = ToolSearch.schemas(listOf(BrainPolicy.Tool.CALL, BrainPolicy.Tool.SMS), search = false)
-        assertEquals("call", names.getJSONObject(0).getJSONObject("function").getString("name"))
-        assertEquals("sms", names.getJSONObject(1).getJSONObject("function").getString("name"))
+        val schemas = ToolSearch.allSchemas()
+        val names = (0 until schemas.length())
+            .map { schemas.getJSONObject(it).getJSONObject("function").getString("name") }
+        assertTrue(names.contains("call") && names.contains("sms"))
+        val sms = schemas.getJSONObject(names.indexOf("sms")).getJSONObject("function").getJSONObject("parameters")
+        val props = sms.getJSONObject("properties")
+        assertTrue(props.has("number") && props.has("message"))
+        val required = sms.getJSONArray("required").let { r -> (0 until r.length()).map { r.getString(it) }.toSet() }
+        assertEquals(setOf("number", "message"), required)
     }
 
     @Test fun emergencyNumbersAreBlockedBeforeAnyDecision() {
