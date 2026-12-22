@@ -17,6 +17,12 @@ internal object VyomDesignSpec {
     const val TEXT_SECONDARY = 0xFF9C9CAD.toInt()
     const val CARD = 0xC71C1C26.toInt()
 
+    /** 8-point spacing grid (4 = half-step). New layout spacing snaps to these steps. */
+    val spacingGridDp = listOf(4, 8, 16, 24, 32, 48)
+
+    /** Type scale in sp, caption → display. */
+    val typeScaleSp = listOf(10, 12, 14, 16, 18, 24, 32, 40)
+
     data class NavItem(
         val id: String,
         val label: String,
