@@ -40,7 +40,6 @@ class ModelBindingTest {
         assertNull(BrainPolicy.requestFromToolCall("write", args("file" to "note.txt")))
         assertNull(BrainPolicy.requestFromToolCall("sms", args("number" to "9876543210")))
         assertNull(BrainPolicy.requestFromToolCall("sms", args("number" to "9876543210", "message" to "")))
-        assertNull(BrainPolicy.requestFromToolCall("call", args("number" to "call mom")))
         assertNull(BrainPolicy.requestFromToolCall("call", args("number" to "12345abc")))
         assertNull(BrainPolicy.requestFromToolCall("device", args("goal" to "")))
         assertNull(BrainPolicy.requestFromToolCall("web", args("query" to "")))
@@ -52,6 +51,10 @@ class ModelBindingTest {
             BrainPolicy.requestFromToolCall("sms", args("number" to "Samim", "message" to "hi")))
         assertEquals(BrainPolicy.Request(BrainPolicy.Tool.CALL, "Samim"),
             BrainPolicy.requestFromToolCall("call", args("number" to "Samim")))
+        // Name-shaped but not in the store: accepted at binding, blocked at execution with a
+        // clear "not in your approved contacts" message (same owner-action rule as unknown numbers).
+        assertEquals(BrainPolicy.Request(BrainPolicy.Tool.CALL, "call mom"),
+            BrainPolicy.requestFromToolCall("call", args("number" to "call mom")))
         assertNull(BrainPolicy.requestFromToolCall("call", args("number" to "a")))
         val store = TelecomContactStore(load = { "" }, save = { })
         store.add("9876543210", "Samim")

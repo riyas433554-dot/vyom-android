@@ -73,12 +73,16 @@ internal class NvidiaConfig(private val data: JSONObject) {
             var i = 0
             while (i < text.length) {
                 val c = text[i]
-                weight += when {
-                    c.code < 128 -> 1
-                    Character.isHighSurrogate(c) && i + 1 < text.length && Character.isLowSurrogate(text[i + 1]) -> { i++; 4 }
-                    else -> 3
+                if (c.code < 128) {
+                    weight += 1
+                    i += 1
+                } else if (Character.isHighSurrogate(c) && i + 1 < text.length && Character.isLowSurrogate(text[i + 1])) {
+                    weight += 4
+                    i += 2
+                } else {
+                    weight += 3
+                    i += 1
                 }
-                i++
             }
             return weight
         }
