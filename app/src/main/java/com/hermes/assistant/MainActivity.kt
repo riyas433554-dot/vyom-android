@@ -2020,6 +2020,7 @@ class MainActivity : Activity() {
             "control", "assistant_control" -> showTab(false, false, false, true)
             "skills" -> showSkillsRegistry()
             "audit" -> showAuditLog()
+            "activity" -> showLiveActivity()
             "permissions" -> showAppAccessPanel()
             "connections", "settings" -> showTab(false, true)
             "memory" -> showMemoryManager()
@@ -3634,6 +3635,15 @@ class MainActivity : Activity() {
             controlPrefs.edit().putString("events", "[]").apply()
             logControlAction("Audit log", "cleared", "profile")
         }, ::navigateDrawerItem).show()
+    }
+
+    private fun showLiveActivity() {
+        VyomActivityDialog(
+            this,
+            traceProvider = { sendTrace.toList() },
+            eventsProvider = { controlPrefs.getString("events", "[]") ?: "[]" },
+            onNavigate = ::navigateDrawerItem
+        ).show()
     }
 
     private fun showPairingRequired() {

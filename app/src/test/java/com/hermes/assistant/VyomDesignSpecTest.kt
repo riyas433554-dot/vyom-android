@@ -29,6 +29,13 @@ class VyomDesignSpecTest {
         assertEquals(listOf(10, 12, 14, 16, 18, 24, 32, 40), VyomDesignSpec.typeScaleSp)
     }
 
+    @Test fun liveActivityDestinationIsExposedAndEnabled() {
+        val item = VyomDesignSpec.drawerItems.firstOrNull { it.id == "activity" }
+        assertTrue("activity drawer destination missing", item != null && item.enabled)
+        assertEquals("Assistant", item!!.section)
+        assertTrue(VyomDesignSpec.visibleDrawerItems().any { it.id == "activity" })
+    }
+
     @Test fun bottomNavigationMatchesFivePrimaryDestinations() {
         assertEquals(
             listOf("home", "chat", "live", "tasks", "profile"),
