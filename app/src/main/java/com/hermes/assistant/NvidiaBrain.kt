@@ -20,12 +20,16 @@ internal class NvidiaBrain(
 
     data class Reply(val text: String, val request: BrainPolicy.Request? = null)
 
-    fun answer(prompt: String, context: String, allowTools: Boolean, onDelta: (String) -> Unit = {}): Reply {
-        val messages = JSONArray().put(message("system", CHAT_PREFIX)).put(message("user", context))
-        val model = BrainPolicy.model(prompt)
+    fun answer(prompt: String, context: String, allowTools: Boolean, image: String? = null, onDelta: (String) -> Unit = {}): Reply {
+        val userContent: Any = if (image == null) context else JSONArray()
+            .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", image)))
+            .put(JSONObject().put("type", "text").put("text", context))
+        val messages = JSONArray().put(message("system", CHAT_PREFIX)).put(message("user", userContent))
+        // M2: an attached image always rides the Super VL model (vision); text-only keeps the normal pick.
+        val model = if (image != null) BrainPolicy.SUPER else BrainPolicy.model(prompt)
         val tools = if (allowTools) ToolSearch.allSchemas() else JSONArray()
         if (model == BrainPolicy.ULTRA) tools.put(answerTool())
-        val body = payload(model, messages, tools, stream = config.streamEnabled)
+        val body = payload(model, messages, tools, vision = image != null, stream = config.streamEnabled)
         val choice = post(body, onDelta = onDelta).getJSONArray("choices").getJSONObject(0)
         val result = choice.getJSONObject("message")
         val calls = result.optJSONArray("tool_calls")
