@@ -5246,12 +5246,14 @@ class MainActivity : Activity() {
         val elevenLabs = ElevenLabsTtsProvider(this, prefs.getString("elevenlabs_api_key", "").orEmpty(),
             prefs.getString("elevenlabs_voice_id", "").orEmpty(), androidFallback)
         val voiceStudioBase = prefs.getString("voicestudio_base_url", "").orEmpty().trim()
-        return if (voiceStudioBase.isBlank()) elevenLabs else VoiceStudioTtsProvider(
+        val voiceStudio = if (voiceStudioBase.isBlank()) elevenLabs else VoiceStudioTtsProvider(
             this, voiceStudioBase,
             prefs.getString("voicestudio_model", "").orEmpty(),
             prefs.getString("voicestudio_voice", "").orEmpty(),
             elevenLabs
         )
+        // V2: Sherpa first — it self-routes Devanagari text and passes everything else down.
+        return SherpaTtsProvider(this, voiceStudio)
     }
 
     private fun speakReply(reply: String, onComplete: (() -> Unit)? = null) {

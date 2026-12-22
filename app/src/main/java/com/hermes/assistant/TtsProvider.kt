@@ -361,7 +361,7 @@ class SherpaTtsProvider(
                 if (stopped) { wav.delete(); return@execute }
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     if (stopped) { wav.delete(); return@post }
-                    playWav(wav, onComplete, onError)
+                    playWav(wav, text, onComplete, onError)
                 }
             } catch (error: Exception) {
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -373,7 +373,7 @@ class SherpaTtsProvider(
         }
     }
 
-    private fun playWav(wav: File, onComplete: () -> Unit, onError: (String) -> Unit) {
+    private fun playWav(wav: File, text: String, onComplete: () -> Unit, onError: (String) -> Unit) {
         try {
             if (!requestAudioFocus()) throw IllegalStateException("Audio focus unavailable")
             player?.release()
@@ -397,30 +397,22 @@ class SherpaTtsProvider(
             }
         } catch (error: Exception) {
             wav.delete()
-            fallback.speak("", onComplete) { onError(it) }
+            fallback.speak(text, onComplete) { onError("Sherpa playback failed: " + it) }
         }
     }
 
     private fun createEngine(): com.k2fsa.sherpa.onnx.OfflineTts {
         val lines = marker.readText().trim().lines()
         require(lines.size >= 3) { "Sherpa model marker incomplete" }
-        val config = com.k2fsa.sherpa.onnx.OfflineTtsConfig.builder()
-            .setModel(
-                com.k2fsa.sherpa.onnx.OfflineTtsModelConfig.builder()
-                    .setVits(
-                        com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig.builder()
-                            .setModel(File(modelDir, lines[0]).absolutePath)
-                            .setTokens(File(modelDir, lines[1]).absolutePath)
-                            .setDataDir(File(modelDir, lines[2]).absolutePath)
-                            .build()
-                    )
-                    .setNumThreads(2)
-                    .setProvider("cpu")
-                    .setDebug(false)
-                    .build()
-            )
-            .build()
-        return com.k2fsa.sherpa.onnx.OfflineTts(config)
+        // Android AAR API: Kotlin data classes + getOfflineTtsConfig helper.
+        // tokens.txt and espeak-ng-data are resolved from modelDir; the marker
+        // records the exact .onnx basename found in the HF tree.
+        val config = com.k2fsa.sherpa.onnx.getOfflineTtsConfig(
+            modelDir = modelDir.absolutePath,
+            modelName = File(modelDir, lines[0]).name,
+            numThreads = 2
+        )
+        return com.k2fsa.sherpa.onnx.OfflineTts(config = config)
     }
 
     /** One-shot fetch of hi_IN pratham medium from rhasspy/piper-voices (HF tree API + resolve URLs). */
