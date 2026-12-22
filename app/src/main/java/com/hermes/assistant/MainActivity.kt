@@ -4261,6 +4261,18 @@ class MainActivity : Activity() {
 
     private fun scheduleChatMessage(item: ChatMessage, allowTools: Boolean = false) {
         val generation = uiAgentGeneration
+        // C2 slash fast path: exact owner command skips the model entirely (safety gates unchanged).
+        if (allowTools && !stopped) ToolSearch.slashRequest(item.text)?.let { parsed ->
+            item.state = "running"
+            persistChatMessages()
+            renderChatMessages()
+            status.text = "VYOM  •  THINKING"
+            val brain = NvidiaBrain(secureVoicePrefs().getString("nvidia_api_key", "").orEmpty(), nvidiaConfig,
+                active = { !isDestroyed && (generation == uiAgentGeneration && !stopped) },
+                onLimit = { runOnUiThread { status.text = "NVIDIA limit reached • backing off" } })
+            executeBrainTool(item, parsed, generation, brain)
+            return
+        }
         val prompt = personaPrompt(item.text) // snapshot history on the UI thread
         val tools = allowTools && !stopped
         io.execute {

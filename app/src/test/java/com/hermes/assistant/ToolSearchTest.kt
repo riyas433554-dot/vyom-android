@@ -54,4 +54,13 @@ class ToolSearchTest {
         assertNotNull(ToolSearch.bindingError(request, emptyList(), "sms"))
         assertNotNull(ToolSearch.bindingError(request, ranked, "call"))
     }
+
+    @Test fun slashFastPathParsesExactCommandsOnly() {
+        assertEquals(BrainPolicy.request("/sms 9876543210 hi"), ToolSearch.slashRequest("/sms 9876543210 hi"))
+        assertEquals(BrainPolicy.request("/call +91 98765 43210"),
+            ToolSearch.slashRequest("  /call +91 98765 43210  "))
+        assertNull(ToolSearch.slashRequest("send this to Rahul"))
+        assertNull(ToolSearch.slashRequest("please /sms later"))
+        assertNull(ToolSearch.slashRequest("/sms garbage"))
+    }
 }

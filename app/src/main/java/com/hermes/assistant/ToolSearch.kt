@@ -94,6 +94,13 @@ internal object ToolSearch {
         """(?i)^(?!.*\?)(?!(?:do not|don't|please (?:do not|don't)|never|stop|explain|kya|kaise|kyun|kaun|what|how|why|when|who|which|is|are|was|were|does|did|can|could|would|should|do i|do you|batao|batayo|samjhao)\b)(?:.*\b(?:karo|kholo|kar do|khol do|dikhao|band karo|chalu karo)\s*|(?:tap|click|swipe|scroll|search|play|like|install|download|type|press|open|khol)\b.*)"""
     )
 
+    /** Slash fast path: exact owner commands skip the model (still hits every safety gate).
+     *  NL text returns null — the model routes it via the full tool list. */
+    fun slashRequest(prompt: String): BrainPolicy.Request? {
+        val text = prompt.trim()
+        return if (text.startsWith("/")) BrainPolicy.request(text) else null
+    }
+
     fun ownerRequest(prompt: String): BrainPolicy.Request? {
         val text = prompt.trim().replaceFirst(Regex("(?i)^please +"), "")
             .replaceFirst(Regex("(?i)^(?:hey )?vyom,? +"), "")
