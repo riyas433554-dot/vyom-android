@@ -4194,17 +4194,17 @@ class MainActivity : Activity() {
     }
 
     /** M4: structured RE analysis of an attached code/text artifact (ULTRA seed, no tools). */
-    private fun runReverseEngineering(target: String, attachment: VyomAttachment) {
-        if (attachment.isImage) {
+    private fun runReverseEngineering(target: String, artifact: VyomAttachment) {
+        if (artifact.isImage) {
             showChatNotice("RE reports read code/text artifacts. Attach a .kt/.java/.py/.json/.txt file, then /re $target")
             return
         }
-        val text = try { attachment.file.readText(Charsets.UTF_8) } catch (error: Exception) { null }
+        val text = try { artifact.file.readText(Charsets.UTF_8) } catch (error: Exception) { null }
         if (text == null) {
             showChatNotice("That file could not be read as text.")
             return
         }
-        val item = ChatMessage(UUID.randomUUID().toString(), "/re $target", "running").apply { attachment = attachment.name }
+        val item = ChatMessage(UUID.randomUUID().toString(), "/re $target", "running").apply { attachment = artifact.name }
         chatMessages.add(item)
         persistChatMessages()
         renderChatMessages()
