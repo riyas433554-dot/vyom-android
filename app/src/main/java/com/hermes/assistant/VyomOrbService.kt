@@ -136,7 +136,7 @@ internal class VyomOrbService : Service() {
 
     /** Repaint the accent ring from any thread; MainActivity pushes state here. */
     fun repaintAccent(color: Int) {
-        runOnUiThread {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
             ring?.setStroke(dp(2), color)
             ring?.setColor(Color.argb(36, Color.red(color), Color.green(color), Color.blue(color)))
         }
