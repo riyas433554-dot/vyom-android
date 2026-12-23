@@ -1727,28 +1727,6 @@ class MainActivity : Activity() {
         quickRow.addView(quickCard("Skills", "Device capabilities") { showSkillsRegistry() },
             LinearLayout.LayoutParams(0, dp(54), 1f))
         content.addView(quickRow, LinearLayout.LayoutParams(-1, -2))
-        val routeRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(8), 0, dp(6))
-        }
-        routeRow.addView(TextView(this).apply {
-            text = "AUTO ROUTER"
-            textSize = 9f
-            letterSpacing = 0.12f
-            typeface = Typeface.MONOSPACE
-            setTextColor(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan"))
-            background = VyomTheme.glass(this@MainActivity, 999, VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan"))
-            setPadding(dp(12), dp(7), dp(12), dp(7))
-        }, LinearLayout.LayoutParams(-2, -2))
-        routeRow.addView(TextView(this).apply {
-            text = if (hinglishPersona) "PERSONA · HINGLISH" else "PERSONA · ENGLISH"
-            textSize = 9f
-            typeface = Typeface.MONOSPACE
-            setTextColor(VyomDesignSpec.TEXT_SECONDARY)
-            setPadding(dp(10), 0, 0, 0)
-        })
-        content.addView(routeRow, LinearLayout.LayoutParams(-1, -2))
         val stopControl = Button(this).apply {
             text = if (controlKillSwitch) "CONTROL STOPPED" else "STOP CONTROL"
             VyomTheme.stylePill(this, this@MainActivity, "cyan", "danger")
