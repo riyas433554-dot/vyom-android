@@ -220,9 +220,13 @@ class MainActivity : Activity() {
     private var factoryWorkerPool: VyomFactoryWorkerPool? = null
     private val tasksById = linkedMapOf<String, JSONObject>()
     private var orbitHomeView: OrbitHomeView? = null
-    private data class ChatMessage(val id: String, val text: String, var state: String, var reply: String = "", val createdAt: Long = System.currentTimeMillis(), val source: String = "vyom_chat", val sourceId: String? = null, var attachment: String? = null, var attachmentPath: String? = null)
+    private data class ChatMessage(val id: String, val text: String, var state: String, var reply: String = "", val createdAt: Long = System.currentTimeMillis(), val source: String = "vyom_chat", val sourceId: String? = null, var attachment: String? = null, var attachmentPath: String? = null, var sessionId: String = "")
     private data class VyomAttachment(val file: File, val name: String, val mime: String, val isImage: Boolean)
+    private data class ChatSession(val id: String, var title: String, var createdAt: Long)
     private val chatMessages = mutableListOf<ChatMessage>()
+    private val chatSessions = mutableListOf<ChatSession>()
+    private var activeSessionId: String = ""
+    private lateinit var chatHeaderTitle: TextView
     private val chatPrefs by lazy { getSharedPreferences("vyom_chat_history", MODE_PRIVATE) }
     private var chatReady = false
     private val refreshTasksRunnable = object : Runnable {
@@ -473,8 +477,36 @@ class MainActivity : Activity() {
             val atBottom = child == null || scrollY + transcriptScroll.height >= child.height - dp(32)
             chatWasAtBottom = atBottom
             jumpToLatestButton.visibility = if (atBottom) View.GONE else View.VISIBLE
-            if (scrollY <= dp(24) && !loadingOlderMessages && chatMessages.size > renderedMessageCount) loadOlderChatMessages()
+            if (scrollY <= dp(24) && !loadingOlderMessages && activeSessionPool().size > renderedMessageCount) loadOlderChatMessages()
         }
+        val chatHeaderRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(4), dp(6), dp(2))
+        }
+        chatHeaderTitle = TextView(this).apply {
+            text = "New chat"
+            textSize = 12f
+            setTextColor(VyomDesignSpec.TEXT_SECONDARY)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        chatHeaderRow.addView(chatHeaderTitle, LinearLayout.LayoutParams(0, -2, 1f))
+        chatHeaderRow.addView(TextView(this).apply {
+            text = "🕘"
+            textSize = 16f
+            contentDescription = "Chat history"
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            setOnClickListener { showChatHistoryDialog() }
+        })
+        chatHeaderRow.addView(TextView(this).apply {
+            text = "＋"
+            textSize = 18f
+            contentDescription = "New chat"
+            setPadding(dp(10), dp(4), dp(6), dp(4))
+            setOnClickListener { newChatSession() }
+        })
+        chatPanel.addView(chatHeaderRow, LinearLayout.LayoutParams(-1, -2))
         chatPanel.addView(loadOlderMessagesButton, LinearLayout.LayoutParams(-1, dp(38)))
         chatPanel.addView(jumpToLatestButton, LinearLayout.LayoutParams(-2, dp(42)).apply {
             gravity = Gravity.END
@@ -2185,10 +2217,11 @@ class MainActivity : Activity() {
     }
 
     private fun loadOlderChatMessages() {
-        if (loadingOlderMessages || renderedMessageCount >= chatMessages.size) return
+        val poolSize = activeSessionPool().size
+        if (loadingOlderMessages || renderedMessageCount >= poolSize) return
         loadingOlderMessages = true
         val oldHeight = chatMessageList.height
-        renderedMessageCount = minOf(chatMessages.size, renderedMessageCount + 50)
+        renderedMessageCount = minOf(poolSize, renderedMessageCount + 50)
         preserveOlderScroll = true
         renderChatMessagesNow()
         transcriptScroll.post {
@@ -4806,6 +4839,23 @@ class MainActivity : Activity() {
                     attachmentPath = value.optString("attachmentPath").takeIf { it.isNotBlank() }
                 })
             }
+            // B3b: sessions — migrate legacy flat history into one session.
+            val sessionsRaw = chatPrefs.getString("sessions", null)
+            if (sessionsRaw != null) {
+                val sessionArray = JSONArray(sessionsRaw)
+                for (index in 0 until sessionArray.length()) {
+                    val value = sessionArray.optJSONObject(index) ?: continue
+                    chatSessions.add(ChatSession(
+                        value.optString("id"),
+                        value.optString("title", "New chat"),
+                        value.optLong("createdAt", System.currentTimeMillis())
+                    ))
+                }
+            }
+            activeSessionId = chatPrefs.getString("active_session", "") ?: ""
+            ensureActiveSession()
+            chatMessages.forEach { if (it.sessionId.isBlank()) it.sessionId = activeSessionId }
+            persistChatMessages()
             renderChatMessages()
         } catch (_: Exception) {
             // Keep the stored history intact if it cannot be parsed.
@@ -4898,8 +4948,10 @@ class MainActivity : Activity() {
     }
 
     private fun persistChatMessages() {
+        ensureActiveSession()
         val saved = JSONArray()
         chatMessages.forEach { item ->
+            if (item.sessionId.isBlank()) item.sessionId = activeSessionId
             saved.put(JSONObject()
                 .put("id", item.id)
                 .put("text", item.text)
@@ -4909,9 +4961,174 @@ class MainActivity : Activity() {
                 .put("source", item.source)
                 .put("sourceId", item.sourceId ?: "")
                 .put("attachment", item.attachment ?: "")
-                .put("attachmentPath", item.attachmentPath ?: ""))
+                .put("attachmentPath", item.attachmentPath ?: "")
+                .put("sessionId", item.sessionId))
         }
-        chatPrefs.edit().putString("messages", saved.toString()).apply()
+        val active = chatSessions.firstOrNull { it.id == activeSessionId }
+        if (active != null && active.title.isBlank()) {
+            active.title = chatMessages.lastOrNull { it.sessionId == activeSessionId }
+                ?.text?.take(46)?.ifBlank { null } ?: "New chat"
+        }
+        val sessionArray = JSONArray()
+        chatSessions.forEach { session ->
+            sessionArray.put(JSONObject()
+                .put("id", session.id)
+                .put("title", session.title)
+                .put("createdAt", session.createdAt))
+        }
+        chatPrefs.edit()
+            .putString("messages", saved.toString())
+            .putString("sessions", sessionArray.toString())
+            .putString("active_session", activeSessionId)
+            .apply()
+        refreshChatHeader()
+    }
+
+    /** B3b: active session id, created on demand (fresh installs, deletes). */
+    private fun ensureActiveSession(): String {
+        if (activeSessionId.isBlank() || chatSessions.none { it.id == activeSessionId }) {
+            val first = chatSessions.firstOrNull()
+            activeSessionId = first?.id ?: UUID.randomUUID().toString().also { id ->
+                chatSessions.add(ChatSession(id, "New chat", System.currentTimeMillis()))
+            }
+        }
+        return activeSessionId
+    }
+
+    private fun activeSessionPool(): List<ChatMessage> =
+        chatMessages.filter { it.sessionId == activeSessionId || it.sessionId.isBlank() }
+
+    private fun refreshChatHeader() {
+        if (!::chatHeaderTitle.isInitialized) return
+        val title = chatSessions.firstOrNull { it.id == activeSessionId }
+            ?.title?.takeIf { it.isNotBlank() } ?: "New chat"
+        chatHeaderTitle.text = title
+    }
+
+    /** B3b: switch the visible conversation (window + render state fully reset). */
+    private fun activateSession(id: String) {
+        activeSessionId = id
+        renderedMessageCount = 50
+        renderedChatMode = ""
+        renderedSigs = emptyList()
+        renderedStateLabel = null
+        renderedReplyBubble = null
+        renderedTaskKey = null
+        renderedWindowStart = -1
+        persistChatMessages()
+        renderChatMessages()
+    }
+
+    private fun newChatSession() {
+        val id = UUID.randomUUID().toString()
+        chatSessions.add(ChatSession(id, "New chat", System.currentTimeMillis()))
+        activateSession(id)
+    }
+
+    private fun confirmDeleteSession(session: ChatSession) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Delete this chat?")
+            .setMessage(session.title)
+            .setPositiveButton("DELETE") { _, _ ->
+                chatMessages.removeAll { it.sessionId == session.id }
+                chatSessions.removeAll { it.id == session.id }
+                if (session.id == activeSessionId) {
+                    activeSessionId = ""
+                    ensureActiveSession()
+                    activateSession(activeSessionId)
+                } else {
+                    persistChatMessages()
+                }
+            }
+            .setNegativeButton("CANCEL", null)
+            .show()
+    }
+
+    /** B3b: history list — tap to open, long-press to delete, + New chat. */
+    private fun showChatHistoryDialog() {
+        ensureActiveSession()
+        persistChatMessages()
+        val dialog = android.app.Dialog(this)
+        val accent = VyomTheme.accent(this, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan")
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(14))
+            background = GradientDrawable().apply {
+                setColor(0xFF131319.toInt())
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), Color.argb(150, Color.red(accent), Color.green(accent), Color.blue(accent)))
+            }
+        }
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        head.addView(TextView(this).apply {
+            text = "CHAT HISTORY"
+            textSize = 12f
+            letterSpacing = 0.14f
+            setTextColor(VyomDesignSpec.TEXT_PRIMARY)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(TextView(this).apply {
+            text = "＋ NEW"
+            textSize = 12f
+            setTextColor(accent)
+            setPadding(dp(10), dp(6), dp(4), dp(6))
+            setOnClickListener {
+                dialog.dismiss()
+                newChatSession()
+            }
+        })
+        root.addView(head, LinearLayout.LayoutParams(-1, -2))
+        val scroll = ScrollView(this)
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(list, LinearLayout.LayoutParams(-1, -2))
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        chatSessions.sortedByDescending { it.createdAt }.forEach { session ->
+            val isActive = session.id == activeSessionId
+            val count = chatMessages.count {
+                it.sessionId == session.id || (it.sessionId.isBlank() && isActive)
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = GradientDrawable().apply {
+                    setColor(if (isActive) 0x332A2A38 else 0x1816161F)
+                    cornerRadius = dp(12).toFloat()
+                    if (isActive) setStroke(dp(1), Color.argb(120, Color.red(accent), Color.green(accent), Color.blue(accent)))
+                }
+                setOnClickListener {
+                    dialog.dismiss()
+                    activateSession(session.id)
+                }
+                setOnLongClickListener {
+                    dialog.dismiss()
+                    confirmDeleteSession(session)
+                    true
+                }
+            }
+            row.addView(TextView(this).apply {
+                text = session.title
+                textSize = 14f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(VyomDesignSpec.TEXT_PRIMARY)
+            })
+            row.addView(TextView(this).apply {
+                text = "$count message" + (if (count == 1) "" else "s")
+                textSize = 10f
+                setTextColor(VyomDesignSpec.TEXT_SECONDARY)
+            })
+            list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        }
+        dialog.setContentView(root)
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels - dp(32)).coerceAtMost(dp(380)),
+            WindowManager.LayoutParams.MATCH_PARENT
+        )
+        dialog.window?.attributes = dialog.window?.attributes?.apply { gravity = Gravity.CENTER }
     }
 
     private fun showChatNotice(message: String) {
@@ -5017,7 +5234,8 @@ class MainActivity : Activity() {
             return replyBubble to replyBubbleRow
         }
 
-        if (chatMessages.isEmpty()) {
+        val pool = activeSessionPool()
+        if (pool.isEmpty()) {
             chatMessageList.removeAllViews()
             renderedChatMode = "empty"
             renderedSigs = emptyList()
@@ -5036,9 +5254,9 @@ class MainActivity : Activity() {
         val taskKey = activeTask?.let { task ->
             "${task.optString("id")}|${task.optString("status")}|${task.optString("prompt")}"
         }
-        val visibleMessages = chatMessages.takeLast(renderedMessageCount)
-        loadOlderMessagesButton.visibility = if (chatMessages.size > visibleMessages.size) View.VISIBLE else View.GONE
-        val windowStart = chatMessages.size - visibleMessages.size
+        val visibleMessages = pool.takeLast(renderedMessageCount)
+        loadOlderMessagesButton.visibility = if (pool.size > visibleMessages.size) View.VISIBLE else View.GONE
+        val windowStart = pool.size - visibleMessages.size
 
         fun addViews(item: ChatMessage) {
             val time = chatTime(item)
