@@ -454,11 +454,17 @@ class MainActivity : Activity() {
         }
         loadOlderMessagesButton = Button(this).apply {
             text = "LOAD OLDER MESSAGES"
+            textSize = 11f
             visibility = View.GONE
             setOnClickListener { loadOlderChatMessages() }
         }
         jumpToLatestButton = Button(this).apply {
-            text = "↓ JUMP TO LATEST"
+            text = "↓"
+            textSize = 17f
+            minWidth = 0
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = VyomTheme.glass(this@MainActivity, 999, VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan"))
+            contentDescription = "Jump to latest message"
             visibility = View.GONE
             setOnClickListener { transcriptScroll.post { transcriptScroll.fullScroll(View.FOCUS_DOWN) } }
         }
@@ -470,7 +476,11 @@ class MainActivity : Activity() {
             if (scrollY <= dp(24) && !loadingOlderMessages && chatMessages.size > renderedMessageCount) loadOlderChatMessages()
         }
         chatPanel.addView(loadOlderMessagesButton, LinearLayout.LayoutParams(-1, dp(38)))
-        chatPanel.addView(jumpToLatestButton, LinearLayout.LayoutParams(-1, dp(38)))
+        chatPanel.addView(jumpToLatestButton, LinearLayout.LayoutParams(-2, dp(42)).apply {
+            gravity = Gravity.END
+            rightMargin = dp(14)
+            topMargin = dp(4)
+        })
         chatPanel.addView(transcriptScroll, LinearLayout.LayoutParams(-1, 0, 1f))
         attachChipRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -5035,7 +5045,7 @@ class MainActivity : Activity() {
             val userLabel = TextView(this).apply {
                 text = "YOU  ·  $time" + (item.attachment?.let { "  ·  \uD83D\uDCCE $it" } ?: "")
                 textSize = 10f
-                setTextColor(Color.LTGRAY)
+                setTextColor(VyomDesignSpec.TEXT_SECONDARY)
                 setPadding(dp(5), dp(4), dp(5), dp(3))
             }
             val userBubble = TextView(this).apply {
