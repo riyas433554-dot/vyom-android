@@ -4086,6 +4086,17 @@ class MainActivity : Activity() {
             persistChatMessages()
             renderChatMessages()
             status.text = "VYOM • READY"
+            // C: voice mode hears the outcome too, then returns to listening.
+            if (voiceLoopEnabled && !voiceMuted && message.isNotBlank()) {
+                voiceStateMachine.replyReady()
+                if (::voiceTranscript.isInitialized) voiceTranscript.text = ""
+                speakReply(message) {
+                    if (voiceLoopEnabled && !voiceMuted) {
+                        if (voiceStateMachine.state == VoiceState.SPEAKING) voiceStateMachine.speechFinished()
+                        if (!listening) startVoiceInput()
+                    }
+                }
+            }
         }
         if (generation != uiAgentGeneration || stopped || !hasWindowFocus() || chatPanel.visibility != View.VISIBLE)
             return result("Control state changed. Nothing executed.")
@@ -5873,7 +5884,10 @@ class MainActivity : Activity() {
                                 liveSentenceQueue.addLast(instantReply)
                                 pumpLiveSentenceTts()
                             } else {
-                                runLiveLane(recognized, item)
+                                // C: voice goes through the SAME tool brain as typed chat —
+                                // the live lane could talk but never execute (owner: bahar se
+                                // pukaro toh response bhi aaye kaam bhi kare).
+                                scheduleChatMessage(item, allowTools = true)
                             }
                         } else {
                             chatInput.setText(recognized)

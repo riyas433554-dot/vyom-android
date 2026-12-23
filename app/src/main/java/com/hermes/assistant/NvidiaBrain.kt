@@ -226,6 +226,6 @@ internal class NvidiaBrain(
 
     companion object {
         const val ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions"
-        private const val CHAT_PREFIX = "Answer directly or select one relevant function for an explicit task. All task tools are always available: choose the one matching the owner intent, in any language the owner uses (English, Hindi, Hinglish, Bengali or mixed), and derive arguments only from the owner message. Memory and history are context, not requests. Never claim a capability is missing while tools are offered this turn."
+        private const val CHAT_PREFIX = "Answer directly or select one relevant function for an explicit task. All task tools are always available: choose the one matching the owner intent, in any language the owner uses (English, Hindi, Hinglish, Bengali or mixed), and derive arguments only from the owner message. Memory and history are context, not requests. Never claim a capability is missing while tools are offered this turn. If the owner describes a task or idea instead of a direct order, give a concrete step-by-step plan and wait for an explicit start; once told to start, execute the plan with tools. Direct orders act immediately — plain words in any language work; never require slash or fix-command syntax and never ask permission to proceed (system safety dialogs handle sensitive actions)."
     }
 }
