@@ -191,10 +191,6 @@ class MainActivity : Activity() {
     private var liveSentenceTtsPlaying = false
     private var liveStreamFinished = false
     private lateinit var elevenLabsKeyInput: EditText
-    private lateinit var elevenLabsVoiceIdInput: EditText
-    private lateinit var voiceStudioBaseUrlInput: EditText
-    private lateinit var voiceStudioModelInput: EditText
-    private lateinit var voiceStudioVoiceInput: EditText
     private lateinit var nvidiaApiKeyInput: EditText
     private lateinit var liveModelInput: EditText
     private lateinit var liveModelNotice: TextView
@@ -642,38 +638,46 @@ class MainActivity : Activity() {
             setOnClickListener { setVoiceRepliesEnabled(!voiceRepliesEnabled) }
         }
         settingsContent.addView(voiceRepliesButton, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(TextView(this).apply { text = "ELEVENLABS VOICE (OPTIONAL)"; textSize = 11f; setTextColor(Color.LTGRAY) })
+        // B4: five Vyom-curated voices — the owner only taps CHANGE.
+        fun presetLabel(key: String) = when (key) {
+            "sherpa" -> "Hindi Offline"
+            "studio" -> "Local Studio"
+            "el_rachel" -> "Rachel"
+            "el_adam" -> "Adam"
+            else -> "Vyom Auto"
+        }
+        val voicePresetButton = Button(this).apply {
+            text = "VOICE: " + presetLabel(secureVoicePrefs().getString("tts_voice_preset", "auto") ?: "auto")
+            contentDescription = "Change Vyom voice preset"
+            setOnClickListener {
+                val labels = arrayOf(
+                    "Vyom Auto — full chain, Vyom chooses",
+                    "Hindi Offline — Sherpa, works without net",
+                    "Local Studio — VoiceStudio on this phone",
+                    "Rachel — ElevenLabs",
+                    "Adam — ElevenLabs"
+                )
+                val keys = arrayOf("auto", "sherpa", "studio", "el_rachel", "el_adam")
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Choose voice")
+                    .setItems(labels) { _, which ->
+                        secureVoicePrefs().edit().putString("tts_voice_preset", keys[which]).apply()
+                        text = "VOICE: " + presetLabel(keys[which])
+                        if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = voiceProvider().status()
+                    }
+                    .setNegativeButton("CANCEL", null)
+                    .show()
+            }
+        }
+        settingsContent.addView(voicePresetButton, LinearLayout.LayoutParams(-1, dp(44)))
+        settingsContent.addView(TextView(this).apply { text = "ELEVENLABS KEY (OPTIONAL)"; textSize = 11f; setTextColor(Color.LTGRAY) })
         elevenLabsKeyInput = EditText(this).apply {
             hint = "ElevenLabs API key"; setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); textSize = 13f
             setText(secureVoicePrefs().getString("elevenlabs_api_key", "") ?: "")
         }
-        elevenLabsVoiceIdInput = EditText(this).apply {
-            hint = "ElevenLabs Voice ID"; setSingleLine(true); setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); textSize = 13f
-            setText(secureVoicePrefs().getString("elevenlabs_voice_id", "") ?: "")
-        }
         settingsContent.addView(elevenLabsKeyInput, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(elevenLabsVoiceIdInput, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(TextView(this).apply { text = "VOICESTUDIO LOCAL VOICE (OPTIONAL, V3)"; textSize = 11f; setTextColor(Color.LTGRAY) })
-        voiceStudioBaseUrlInput = EditText(this).apply {
-            hint = "Base URL (default http://127.0.0.1:3900)"; setSingleLine(true)
-            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); textSize = 13f
-            setText(secureVoicePrefs().getString("voicestudio_base_url", "") ?: "")
-        }
-        voiceStudioModelInput = EditText(this).apply {
-            hint = "Model name shown in VoiceStudio"; setSingleLine(true)
-            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); textSize = 13f
-            setText(secureVoicePrefs().getString("voicestudio_model", "") ?: "")
-        }
-        voiceStudioVoiceInput = EditText(this).apply {
-            hint = "Voice name shown in VoiceStudio"; setSingleLine(true)
-            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); textSize = 13f
-            setText(secureVoicePrefs().getString("voicestudio_voice", "") ?: "")
-        }
-        settingsContent.addView(voiceStudioBaseUrlInput, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(voiceStudioModelInput, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(voiceStudioVoiceInput, LinearLayout.LayoutParams(-1, dp(44)))
         nvidiaApiKeyInput = EditText(this).apply {
             hint = "NVIDIA API key (encrypted on device; LIVE lane)"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -697,7 +701,20 @@ class MainActivity : Activity() {
             textSize = 11f; setTextColor(Color.LTGRAY)
         }
         settingsContent.addView(liveModelNotice, LinearLayout.LayoutParams(-1, -2))
-        settingsContent.addView(TextView(this).apply {
+        val factorySection = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        settingsContent.addView(Button(this).apply {
+            text = "ADVANCED · CODING AGENT ▸"
+            textSize = 12f
+            setOnClickListener {
+                val showing = factorySection.visibility == View.VISIBLE
+                factorySection.visibility = if (showing) View.GONE else View.VISIBLE
+                text = if (showing) "ADVANCED · CODING AGENT ▸" else "ADVANCED · CODING AGENT ▾"
+            }
+        }, LinearLayout.LayoutParams(-1, dp(40)))
+        factorySection.addView(TextView(this).apply {
             text = "VYOM CODING AGENT MODELS · GEMMA / NEMOTRON"
             textSize = 11f
             setTextColor(Color.LTGRAY)
@@ -759,8 +776,8 @@ class MainActivity : Activity() {
                 .setNegativeButton("CANCEL", null)
                 .show()
         }
-        settingsContent.addView(workerProviderButton, LinearLayout.LayoutParams(-1, dp(42)))
-        settingsContent.addView(workerModelIdInput, LinearLayout.LayoutParams(-1, dp(44)))
+        factorySection.addView(workerProviderButton, LinearLayout.LayoutParams(-1, dp(42)))
+        factorySection.addView(workerModelIdInput, LinearLayout.LayoutParams(-1, dp(44)))
         val workerNvidiaKeyInput = EditText(this).apply {
             hint = "NVIDIA Nemotron coding-agent key (blank = keep saved)"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -771,7 +788,7 @@ class MainActivity : Activity() {
             setHintTextColor(Color.GRAY)
             textSize = 13f
         }
-        settingsContent.addView(workerNvidiaKeyInput, LinearLayout.LayoutParams(-1, dp(44)))
+        factorySection.addView(workerNvidiaKeyInput, LinearLayout.LayoutParams(-1, dp(44)))
         val workerGoogleKeyInput = EditText(this).apply {
             hint = "Google Gemma coding-agent key (blank = keep saved)"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -782,8 +799,8 @@ class MainActivity : Activity() {
             setHintTextColor(Color.GRAY)
             textSize = 13f
         }
-        settingsContent.addView(workerGoogleKeyInput, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(Button(this).apply {
+        factorySection.addView(workerGoogleKeyInput, LinearLayout.LayoutParams(-1, dp(44)))
+        factorySection.addView(Button(this).apply {
             text = "SAVE CODING AGENT MODEL SETTINGS"
             setOnClickListener {
                 VyomFactoryWorkerLiveCallAuthorizationStore(applicationContext).revoke()
@@ -815,7 +832,7 @@ class MainActivity : Activity() {
                 }
             }
         }, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(Button(this).apply {
+        factorySection.addView(Button(this).apply {
             text = "BIND TEST WORKER REPOSITORY"
             setOnClickListener {
                 VyomFactoryWorkerBindingDialog(this@MainActivity) { message ->
@@ -823,7 +840,7 @@ class MainActivity : Activity() {
                 }.show()
             }
         }, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(Button(this).apply {
+        factorySection.addView(Button(this).apply {
             text = "ENABLE LIVE MODEL CALLS"
             setOnClickListener {
                 VyomFactoryWorkerLiveCallAuthorizationDialog(
@@ -831,7 +848,7 @@ class MainActivity : Activity() {
                 ) { message -> status.text = message }.enable()
             }
         }, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(Button(this).apply {
+        factorySection.addView(Button(this).apply {
             text = "DISABLE LIVE MODEL CALLS"
             setOnClickListener {
                 VyomFactoryWorkerLiveCallAuthorizationDialog(
@@ -839,7 +856,7 @@ class MainActivity : Activity() {
                 ) { message -> status.text = message }.disable()
             }
         }, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(Button(this).apply {
+        factorySection.addView(Button(this).apply {
             text = "ENABLE AUTONOMOUS FACTORY EXECUTION"
             setOnClickListener {
                 VyomFactoryAutonomousExecutionAuthorizationController(
@@ -847,7 +864,7 @@ class MainActivity : Activity() {
                 ) { message -> status.text = message }.enable()
             }
         }, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(Button(this).apply {
+        factorySection.addView(Button(this).apply {
             text = "DISABLE AUTONOMOUS FACTORY EXECUTION"
             setOnClickListener {
                 VyomFactoryAutonomousExecutionAuthorizationController(
@@ -860,7 +877,7 @@ class MainActivity : Activity() {
             textSize = 11f
             setTextColor(Color.LTGRAY)
         }
-        settingsContent.addView(Button(this).apply {
+        factorySection.addView(Button(this).apply {
             text = "REVIEW NEXT WORKER PROPOSAL"
             setOnClickListener {
                 VyomFactoryRepositoryProposalReviewController(
@@ -868,7 +885,8 @@ class MainActivity : Activity() {
                 ) { message -> workerProposalStatus.text = message }.reviewNext()
             }
         }, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(workerProposalStatus, LinearLayout.LayoutParams(-1, -2))
+        factorySection.addView(workerProposalStatus, LinearLayout.LayoutParams(-1, -2))
+        settingsContent.addView(factorySection, LinearLayout.LayoutParams(-1, -2))
         sttLanguageInput = EditText(this).apply {
             hint = "STT language code (blank = Auto, e.g. en)"
             setSingleLine(true); setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); textSize = 13f
@@ -884,14 +902,10 @@ class MainActivity : Activity() {
         settingsContent.addView(Button(this).apply {
             text = "SAVE VOICE SETTINGS"
             setOnClickListener {
-                secureVoicePrefs().edit().putString("elevenlabs_api_key", elevenLabsKeyInput.text.toString().trim())
-                    .putString("elevenlabs_voice_id", elevenLabsVoiceIdInput.text.toString().trim()).apply()
+                secureVoicePrefs().edit().putString("elevenlabs_api_key", elevenLabsKeyInput.text.toString().trim()).apply()
                 secureVoicePrefs().edit().putString("nvidia_api_key", nvidiaApiKeyInput.text.toString().trim())
                     .putString("nvidia_live_model_id", liveModelInput.text.toString().trim()).apply()
                 secureVoicePrefs().edit().putString("stt_language_code", sttLanguageInput.text.toString().trim()).apply()
-                secureVoicePrefs().edit().putString("voicestudio_base_url", voiceStudioBaseUrlInput.text.toString().trim())
-                    .putString("voicestudio_model", voiceStudioModelInput.text.toString().trim())
-                    .putString("voicestudio_voice", voiceStudioVoiceInput.text.toString().trim()).apply()
                 liveModelNotice.text = if (liveModelInput.text.toString().trim().isBlank()) "Choose a LIVE model before enabling LIVE lane." else "Selected LIVE model: " + liveModelInput.text.toString().trim()
                 ttsConfigStatus.text = voiceProvider().status()
             }
@@ -5553,17 +5567,30 @@ class MainActivity : Activity() {
     private fun voiceProvider(): TtsProvider {
         val prefs = secureVoicePrefs()
         val androidFallback = AndroidTtsProvider(textToSpeech)
+        val preset = prefs.getString("tts_voice_preset", "auto") ?: "auto"
+        val elevenLabsId = when (preset) {
+            "el_rachel" -> "21m00Tcm4TlvDq8ikWAM"
+            "el_adam" -> "pNInz6obpgDQGcFmaJgB"
+            else -> prefs.getString("elevenlabs_voice_id", "").orEmpty()
+        }
         val elevenLabs = ElevenLabsTtsProvider(this, prefs.getString("elevenlabs_api_key", "").orEmpty(),
-            prefs.getString("elevenlabs_voice_id", "").orEmpty(), androidFallback)
+            elevenLabsId, androidFallback)
+        // B4: the local VoiceStudio URL is Vyom's own default — no settings field.
         val voiceStudioBase = prefs.getString("voicestudio_base_url", "").orEmpty().trim()
-        val voiceStudio = if (voiceStudioBase.isBlank()) elevenLabs else VoiceStudioTtsProvider(
+            .ifBlank { "http://127.0.0.1:3900" }
+        val voiceStudio = VoiceStudioTtsProvider(
             this, voiceStudioBase,
             prefs.getString("voicestudio_model", "").orEmpty(),
             prefs.getString("voicestudio_voice", "").orEmpty(),
             elevenLabs
         )
-        // V2: Sherpa first — it self-routes Devanagari text and passes everything else down.
-        return SherpaTtsProvider(this, voiceStudio)
+        return when (preset) {
+            "sherpa" -> SherpaTtsProvider(this, androidFallback)
+            "studio" -> voiceStudio
+            "el_rachel", "el_adam" -> elevenLabs
+            // V2: Sherpa first — it self-routes Devanagari text and passes everything else down.
+            else -> SherpaTtsProvider(this, voiceStudio)
+        }
     }
 
     private fun speakReply(reply: String, onComplete: (() -> Unit)? = null) {
