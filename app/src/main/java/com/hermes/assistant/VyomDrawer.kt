@@ -51,7 +51,7 @@ internal class VyomDrawer(
             text = "VYOM"
             textSize = 22f
             letterSpacing = 0.18f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomDesignSpec.TEXT_PRIMARY)
         })
         brand.addView(TextView(activity).apply {
@@ -141,7 +141,7 @@ internal class VyomDrawer(
                 row.addView(TextView(activity).apply {
                     text = item.label
                     textSize = 14f
-                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                     setTextColor(if (item.enabled) VyomDesignSpec.TEXT_PRIMARY else VyomDesignSpec.TEXT_SECONDARY)
                 }, LinearLayout.LayoutParams(0, -2, 1f))
                 list.addView(row, LinearLayout.LayoutParams(-1, dp(44)).apply {

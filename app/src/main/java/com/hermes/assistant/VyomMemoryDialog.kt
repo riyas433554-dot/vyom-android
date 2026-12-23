@@ -54,7 +54,7 @@ internal class VyomMemoryDialog(
             text = "MEMORY"
             textSize = 21f
             letterSpacing = 0.14f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomDesignSpec.TEXT_PRIMARY)
         })
         titleBlock.addView(TextView(activity).apply {

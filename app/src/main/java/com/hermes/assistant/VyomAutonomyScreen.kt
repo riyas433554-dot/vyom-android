@@ -42,7 +42,7 @@ internal class VyomAutonomyScreen(
             head.addView(TextView(activity).apply {
                 text = option.title
                 textSize = 14f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                 setTextColor(VyomDesignSpec.TEXT_PRIMARY)
             }, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
             if (active) {

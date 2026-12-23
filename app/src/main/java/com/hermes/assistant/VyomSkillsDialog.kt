@@ -51,7 +51,7 @@ internal class VyomSkillsDialog(
             text = "SKILLS"
             textSize = 21f
             letterSpacing = 0.14f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomDesignSpec.TEXT_PRIMARY)
         })
         title.addView(TextView(activity).apply {
@@ -179,7 +179,7 @@ internal class VyomSkillsDialog(
             row.addView(TextView(activity).apply {
                 text = item.label
                 textSize = 14f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                 setTextColor(VyomDesignSpec.TEXT_PRIMARY)
             }, LinearLayout.LayoutParams(0, -2, 1f))
             row.addView(TextView(activity).apply {

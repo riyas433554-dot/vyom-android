@@ -66,7 +66,7 @@ internal class VyomReReport(
         frame.body.addView(TextView(activity).apply {
             text = "SHARE REPORT"
             textSize = 13f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomDesignSpec.BACKGROUND)
             gravity = android.view.Gravity.CENTER
             setPadding(0, frame.dp(14), 0, frame.dp(14))

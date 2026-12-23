@@ -47,7 +47,7 @@ internal class VyomTaskDetailDialog(
         title.addView(TextView(activity).apply {
             text = "TASK #$id"
             textSize = 20f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomDesignSpec.TEXT_PRIMARY)
         })
         title.addView(TextView(activity).apply {

@@ -158,7 +158,7 @@ internal class VyomFactoryDialog(
         val heading = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         heading.addView(TextView(activity).apply {
             text = "VYOM FACTORY"; textSize = 21f; letterSpacing = 0.14f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD); setTextColor(VyomDesignSpec.TEXT_PRIMARY)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL); setTextColor(VyomDesignSpec.TEXT_PRIMARY)
         })
         heading.addView(TextView(activity).apply {
             text = "LIVE TASK REGISTRY · GITHUB ISSUES"; textSize = 9f
@@ -1445,7 +1445,7 @@ internal class VyomFactoryDialog(
             }
             card.addView(TextView(activity).apply {
                 text = "#${task.number} · ${task.title}"; textSize = 13f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                 setTextColor(VyomDesignSpec.TEXT_PRIMARY)
             })
             card.addView(TextView(activity).apply {

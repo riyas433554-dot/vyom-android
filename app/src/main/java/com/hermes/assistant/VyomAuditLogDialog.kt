@@ -57,7 +57,7 @@ internal class VyomAuditLogDialog(
             text = "AUDIT LOG"
             textSize = 21f
             letterSpacing = 0.12f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomDesignSpec.TEXT_PRIMARY)
         })
         title.addView(TextView(activity).apply {
@@ -236,7 +236,7 @@ internal class VyomAuditLogDialog(
             card.addView(TextView(activity).apply {
                 text = action
                 textSize = 13f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                 setTextColor(VyomDesignSpec.TEXT_PRIMARY)
             })
             card.addView(TextView(activity).apply {

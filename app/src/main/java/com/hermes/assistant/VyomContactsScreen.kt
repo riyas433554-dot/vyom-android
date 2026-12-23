@@ -125,7 +125,7 @@ internal class VyomContactsScreen(
             meta.addView(TextView(activity).apply {
                 text = store.label(canonical)?.takeIf { it.isNotBlank() } ?: "Approved contact"
                 textSize = 13f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                 setTextColor(VyomDesignSpec.TEXT_PRIMARY)
             })
             meta.addView(TextView(activity).apply {

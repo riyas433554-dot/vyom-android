@@ -66,7 +66,7 @@ internal class VyomCapabilitiesScreen(
                 card.addView(TextView(activity).apply {
                     text = entry.name
                     textSize = 13f
-                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                     setTextColor(VyomDesignSpec.TEXT_PRIMARY)
                 })
                 card.addView(TextView(activity).apply {

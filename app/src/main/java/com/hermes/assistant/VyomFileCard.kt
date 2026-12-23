@@ -47,7 +47,7 @@ internal object VyomFileCard {
         card.addView(TextView(activity).apply {
             text = file.name
             textSize = 14f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomDesignSpec.TEXT_PRIMARY)
         })
         card.addView(TextView(activity).apply {
@@ -76,7 +76,7 @@ internal object VyomFileCard {
         return TextView(activity).apply {
             text = label
             textSize = 13f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             gravity = Gravity.CENTER
             setTextColor(VyomDesignSpec.BACKGROUND)
             background = GradientDrawable().apply {

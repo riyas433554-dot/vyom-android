@@ -320,7 +320,7 @@ class MainActivity : Activity() {
             background = android.graphics.drawable.GradientDrawable().apply {
                 setGradientType(android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT)
                 setGradientRadius(dp(520).toFloat())
-                setColors(intArrayOf(0x228B5CF6, VyomTheme.BACKGROUND, VyomTheme.BACKGROUND))
+                setColors(intArrayOf(0x1E2A2A38, VyomTheme.BACKGROUND, VyomTheme.BACKGROUND))
             }
             fitsSystemWindows = true
         }
@@ -337,7 +337,7 @@ class MainActivity : Activity() {
             textSize = 9f
             letterSpacing = 0.20f
             setTextColor(VyomTheme.ACCENT_CYAN)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             gravity = Gravity.CENTER
         }
         buildInfo = TextView(this).apply {
@@ -375,7 +375,7 @@ class MainActivity : Activity() {
             contentDescription = when (label) { "◉" -> "Open live voice"; else -> "Open $label" }
             gravity = Gravity.CENTER
             textSize = if (label == "◉") 22f else 10f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan"))
             setOnClickListener { action() }
         }
@@ -551,7 +551,7 @@ class MainActivity : Activity() {
         settingsContent.addView(TextView(this).apply {
             text = "PROFILE / SETTINGS"
             textSize = 22f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomDesignSpec.TEXT_PRIMARY)
             setPadding(0, dp(4), 0, dp(4))
         }, LinearLayout.LayoutParams(-1, dp(38)))
@@ -1601,7 +1601,7 @@ class MainActivity : Activity() {
         content.addView(TextView(this).apply {
             text = "Good to see you"
             textSize = 21f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(Color.WHITE)
         }, LinearLayout.LayoutParams(-1, -2))
         content.addView(TextView(this).apply {
@@ -4324,7 +4324,7 @@ class MainActivity : Activity() {
         holder.addView(TextView(this).apply {
             text = title
             textSize = 16f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomDesignSpec.TEXT_PRIMARY)
             setPadding(0, 0, 0, dp(14))
         })
@@ -5475,7 +5475,7 @@ class MainActivity : Activity() {
         liveStateLabel = TextView(this).apply {
             text = if (voiceMuted) "MUTED" else if (liveGenerationActive) "THINKING" else "LISTENING"
             textSize = 18f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             gravity = Gravity.CENTER
             setTextColor(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan"))
             contentDescription = "Live voice state"
@@ -6723,7 +6723,7 @@ class MainActivity : Activity() {
                 shape = GradientDrawable.RECTANGLE
                 setColor(Color.rgb(23, 23, 31))
                 cornerRadius = dp(14).toFloat()
-                setStroke(dp(1), Color.argb(130, 139, 92, 246))
+                setStroke(dp(1), Color.argb(130, 120, 120, 140))
             }
         }
         dashboard.addView(TextView(this).apply {
@@ -6952,7 +6952,7 @@ class MainActivity : Activity() {
                     shape = GradientDrawable.RECTANGLE
                     setColor(Color.rgb(20, 20, 27))
                     cornerRadius = dp(10).toFloat()
-                    setStroke(dp(1), Color.argb(80, 139, 92, 246))
+                    setStroke(dp(1), Color.argb(80, 120, 120, 140))
                 }
             }
             card.addView(TextView(this).apply {
