@@ -114,7 +114,9 @@ class VyomDesignSpecTest {
 
     @Test fun drawerShowsOnlyImplementedDestinationsAndNeverRendersSoonPlaceholders() {
         val visibleIds = VyomDesignSpec.visibleDrawerItems().map { it.id }
-        assertTrue(visibleIds.containsAll(listOf("home", "automations", "tasks", "control", "skills", "memory")))
+        // automations left the drawer in the owner-approved prune (A3b); the Settings
+        // hub still routes to it, so the destination itself remains reachable.
+        assertTrue(visibleIds.containsAll(listOf("home", "tasks", "control", "skills", "memory")))
         assertFalse(visibleIds.any { it in setOf("animations", "videos", "images", "vfx", "cgi", "sfx", "icons") })
         assertEquals(visibleIds.size, visibleIds.distinct().size)
     }

@@ -27,14 +27,14 @@ internal object VyomDesignSpec {
     data class SettingsHubGroup(val id: String, val title: String, val subtitle: String, val destinations: List<String>)
 
     val settingsHubGroups = listOf(
-        SettingsHubGroup("assistant", "ASSISTANT CONTROL", "planner, skills, app access",
-            listOf("assistant_control", "control", "skills", "permissions")),
+        SettingsHubGroup("assistant", "ASSISTANT CONTROL", "planner, tasks, skills, app access",
+            listOf("assistant_control", "automations", "control", "skills", "permissions")),
         SettingsHubGroup("brain", "BRAIN", "memory, instructions, voice, model",
             listOf("memory", "instructions", "voice", "capabilities")),
         SettingsHubGroup("safety", "SAFETY", "autonomy, audit, live activity, approved contacts",
             listOf("autonomy", "audit", "activity", "contacts")),
-        SettingsHubGroup("system", "SYSTEM", "diagnostics, setup, editor",
-            listOf("diagnostics", "system", "connections"))
+        SettingsHubGroup("system", "SYSTEM", "factory, diagnostics, setup, editor",
+            listOf("factory", "diagnostics", "system", "connections"))
     )
 
     data class NavItem(
@@ -78,8 +78,8 @@ internal object VyomDesignSpec {
 
     val drawerItems = listOf(
         NavItem("home", "Home", "Workspace"),
-        NavItem("automations", "Task queue", "Workspace"),
-        NavItem("factory", "Vyom Factory", "Workspace"),
+        NavItem("automations", "Task queue", "Workspace", false), // A3b: pruned from drawer (reachable via Settings hub)
+        NavItem("factory", "Vyom Factory", "Workspace", false), // A3b: pruned from drawer (reachable via Settings hub)
         NavItem("animations", "Animations", "Workspace", false),
         NavItem("videos", "Videos", "Workspace", false),
         NavItem("images", "Images", "Workspace", false),
@@ -88,20 +88,20 @@ internal object VyomDesignSpec {
         NavItem("sfx", "SFX", "Workspace", false),
         NavItem("tasks", "Tasks", "Assistant"),
         NavItem("control", "Control", "Assistant"),
-        NavItem("assistant_control", "Assistant Control", "Assistant"),
+        NavItem("assistant_control", "Assistant Control", "Assistant", false), // A3b: pruned from drawer (reachable via Settings hub)
         NavItem("skills", "Skills", "Assistant"),
         NavItem("contacts", "Contacts", "Assistant"),
-        NavItem("connections", "Connections", "Assistant"),
-        NavItem("audit", "Audit log", "Assistant"),
+        NavItem("connections", "Connections", "Assistant", false), // A3b: pruned from drawer (reachable via Settings hub)
+        NavItem("audit", "Audit log", "Assistant", false), // A3b: pruned from drawer (reachable via Settings hub)
         NavItem("activity", "Live activity", "Assistant"),
         NavItem("permissions", "Setup permissions", "Assistant"),
         NavItem("memory", "Memory", "Brain"),
-        NavItem("instructions", "Instructions", "Brain"),
+        NavItem("instructions", "Instructions", "Brain", false), // A3b: pruned from drawer (reachable via Settings hub)
         NavItem("voice", "Voice", "Brain"),
-        NavItem("capabilities", "Capabilities", "Brain"),
-        NavItem("system", "System", "System"),
+        NavItem("capabilities", "Capabilities", "Brain", false), // A3b: pruned from drawer (reachable via Settings hub)
+        NavItem("system", "System", "System", false), // A3b: pruned from drawer (reachable via Settings hub)
         NavItem("autonomy", "Autonomy", "System"),
-        NavItem("diagnostics", "Diagnostics", "System"),
+        NavItem("diagnostics", "Diagnostics", "System", false), // A3b: pruned from drawer (reachable via Settings hub)
         NavItem("icons", "Icons", "System", false),
         NavItem("settings", "Settings", "System")
     )
