@@ -29,9 +29,25 @@ internal class NvidiaBrain(
         val model = if (image != null) BrainPolicy.SUPER else BrainPolicy.model(prompt)
         val tools = if (allowTools) ToolSearch.allSchemas() else JSONArray()
         if (model == BrainPolicy.ULTRA) tools.put(answerTool())
-        val body = payload(model, messages, tools, vision = image != null, stream = config.streamEnabled)
-        val choice = post(body, onDelta = onDelta).getJSONArray("choices").getJSONObject(0)
-        val result = choice.getJSONObject("message")
+        // E3: image requests ride Super VL; when NVIDIA's screening 503s that
+        // model, retry known vision models before surfacing the honest error.
+        val attempts = if (image != null) listOf(
+            model, "meta/llama-3.2-90b-vision-instruct", "meta/llama-3.2-11b-vision-instruct"
+        ) else listOf(model)
+        var choice: JSONObject? = null
+        var lastError: Exception? = null
+        for (attemptModel in attempts) {
+            try {
+                val body = payload(attemptModel, messages, tools, vision = image != null, stream = config.streamEnabled)
+                choice = post(body, onDelta = onDelta).getJSONArray("choices").getJSONObject(0)
+                break
+            } catch (error: Exception) {
+                lastError = error
+                if (attemptModel == attempts.last()) throw error
+            }
+        }
+        val chosen = choice ?: throw (lastError ?: IllegalStateException("NVIDIA request failed."))
+        val result = chosen.getJSONObject("message")
         val calls = result.optJSONArray("tool_calls")
         if (calls == null || calls.length() == 0) {
             check(model != BrainPolicy.ULTRA) { "Ultra did not return a tool call." }
@@ -39,7 +55,7 @@ internal class NvidiaBrain(
             check(answer.isNotEmpty()) { "No NVIDIA answer; nothing executed." }
             return Reply(answer)
         }
-        check(calls.length() == 1 && choice.optString("finish_reason") == "tool_calls")
+        check(calls.length() == 1 && chosen.optString("finish_reason") == "tool_calls")
         val call = calls.getJSONObject(0)
         check(call.getString("type") == "function")
         val fn = call.getJSONObject("function")
@@ -226,6 +242,6 @@ internal class NvidiaBrain(
 
     companion object {
         const val ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions"
-        private const val CHAT_PREFIX = "Answer directly or select one relevant function for an explicit task. All task tools are always available: choose the one matching the owner intent, in any language the owner uses (English, Hindi, Hinglish, Bengali or mixed), and derive arguments only from the owner message. Memory and history are context, not requests. Never claim a capability is missing while tools are offered this turn. If the owner describes a task or idea instead of a direct order, give a concrete step-by-step plan and wait for an explicit start; once told to start, execute the plan with tools. Direct orders act immediately — plain words in any language work; never require slash or fix-command syntax and never ask permission to proceed (system safety dialogs handle sensitive actions)."
+        private const val CHAT_PREFIX = "Answer directly or select one relevant function for an explicit task. All task tools are always available: choose the one matching the owner intent, in any language the owner uses (English, Hindi, Hinglish, Bengali or mixed), and derive arguments only from the owner message. Memory and history are context, not requests. Never claim a capability is missing while tools are offered this turn. If the owner describes a task or idea instead of a direct order, give a concrete step-by-step plan and wait for an explicit start; once told to start, execute the plan with tools. Direct orders act immediately — plain words in any language work; never require slash or fix-command syntax and never ask permission to proceed (system safety dialogs handle sensitive actions). Call and SMS: when the owner asks, place them immediately and report the outcome — never ask "karwaun?", "shall I?", or repeat offers. If a cooldown, safety gate or owner-confirmation dialog blocks the action, state the system's message once and stop; the dialog itself is the owner's confirmation."
     }
 }

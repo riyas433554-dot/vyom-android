@@ -348,6 +348,19 @@ class SherpaTtsProvider(
         }
     }
 
+    /** E4: pre-fetch the ~65 MB Hindi model on demand (settings button). */
+    fun prefetch(onDone: (String) -> Unit) {
+        executor.execute {
+            val message = try {
+                ensureModel()
+                "Hindi voice ready — Sherpa local. Hindi replies now speak offline."
+            } catch (error: Exception) {
+                "Hindi voice download failed: ${error.message ?: "network error"}. Try again on Wi-Fi."
+            }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { onDone(message) }
+        }
+    }
+
     override fun speak(text: String, onComplete: () -> Unit, onError: (String) -> Unit) {
         if (!devanagari.containsMatchIn(text)) { fallback.speak(text, onComplete, onError); return }
         stopped = false

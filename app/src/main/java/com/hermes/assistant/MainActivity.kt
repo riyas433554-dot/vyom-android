@@ -670,6 +670,24 @@ class MainActivity : Activity() {
             }
         }
         settingsContent.addView(voicePresetButton, LinearLayout.LayoutParams(-1, dp(44)))
+        settingsContent.addView(Button(this).apply {
+            text = "DOWNLOAD HINDI VOICE · 65 MB"
+            contentDescription = "Pre-download the offline Hindi voice model"
+            setOnClickListener {
+                val provider = voiceProvider()
+                if (provider is SherpaTtsProvider) {
+                    val button = this
+                    button.text = "DOWNLOADING HINDI VOICE…"
+                    provider.prefetch { message ->
+                        button.text = "DOWNLOAD HINDI VOICE · 65 MB"
+                        status.text = message
+                        if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = voiceProvider().status()
+                    }
+                } else {
+                    status.text = "Set VOICE to Vyom Auto or Hindi Offline first."
+                }
+            }
+        }, LinearLayout.LayoutParams(-1, dp(44)))
         settingsContent.addView(TextView(this).apply { text = "ELEVENLABS KEY (OPTIONAL)"; textSize = 11f; setTextColor(Color.LTGRAY) })
         elevenLabsKeyInput = EditText(this).apply {
             hint = "ElevenLabs API key"; setSingleLine(true)

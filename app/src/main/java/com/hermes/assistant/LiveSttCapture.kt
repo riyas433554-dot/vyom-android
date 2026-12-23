@@ -31,7 +31,7 @@ internal class LiveSttCapture(
     private val onStatus: (String) -> Unit
 ) {
     private val sampleRate = 16_000
-    private val silenceMs = 700L
+    private val silenceMs = 950L // E5: fewer mid-sentence/noise commits
     private var noiseFloorRms = 180.0
     private val preRollFrames = java.util.ArrayDeque<ByteArray>()
     private var calibrationUntilMs = 0L
@@ -93,7 +93,8 @@ internal class LiveSttCapture(
                         "audio_event" -> onStatus("STT AUDIO EVENT IGNORED")
                         "committed_transcript" -> {
                             val finalText = cleanTranscript(event.optString("text"))
-                            if (finalText.isNotBlank()) onCommitted(finalText)
+                            // E5: ignore noise fragments — commits need at least two letters.
+                            if (finalText.isNotBlank() && finalText.count { it.isLetter() } >= 2) onCommitted(finalText)
                         }
                         "error", "rate_limited" -> onStatus("LIVE STT ERROR: " + (event.optString("error").ifBlank { event.optString("message_type") }))
                     }
