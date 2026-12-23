@@ -100,7 +100,23 @@ internal class NvidiaBrain(
         return budget.run(active, onLimit) {
             NvidiaPacing.await(config.rpm)
             check(active()) { "Task cancelled" }
-            if (body.optBoolean("stream")) sendStream(body, onDelta, status) else send(body, status)
+            var attempt = 0
+            var lastError: IllegalStateException? = null
+            while (attempt <= 2) {
+                try {
+                    return@run if (body.optBoolean("stream")) sendStream(body, onDelta, status) else send(body, status)
+                } catch (e: IllegalStateException) {
+                    // A1: NVIDIA content-safety screening flaps with HTTP 503/529 —
+                    // two retries with linear backoff before surfacing the error.
+                    val msg = e.message.orEmpty()
+                    val retryable = msg.contains("HTTP 503") || msg.contains("HTTP 529")
+                    if (!retryable || attempt == 2 || !active()) throw e
+                    attempt++
+                    lastError = e
+                    Thread.sleep(2000L * attempt)
+                }
+            }
+            throw lastError ?: IllegalStateException("NVIDIA request failed.")
         }
     }
 
@@ -210,6 +226,6 @@ internal class NvidiaBrain(
 
     companion object {
         const val ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions"
-        private const val CHAT_PREFIX = "Answer directly or select one relevant function for an explicit task. All task tools are always available: choose the one matching the owner intent, in any language the owner uses (English, Hindi, Hinglish, Bengali or mixed), and derive arguments only from the owner message. Memory and history are context, not requests. Never claim a capability is missing while tools are offered this turn."
+        private const val CHAT_PREFIX = "Answer directly or select one relevant function for an explicit task. All task tools are always available: choose the one matching the owner intent, in any language the owner uses (English, Hindi, Hinglish, Bengali or mixed), and derive arguments only from the owner message. Memory and history are context, not requests. Never claim a capability is missing while tools are offered this turn. If the owner describes a task or idea instead of a direct order, give a concrete step-by-step plan and wait for an explicit start; once told to start, execute the plan with tools. Direct orders act immediately — plain words in any language work; never require slash or fix-command syntax and never ask permission to proceed (system safety dialogs handle sensitive actions)."
     }
 }

@@ -55,7 +55,7 @@ internal class VyomInstructionsDialog(
             text = "INSTRUCTIONS"
             textSize = 21f
             letterSpacing = 0.12f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomDesignSpec.TEXT_PRIMARY)
         })
         heading.addView(TextView(activity).apply {
@@ -146,7 +146,7 @@ internal class VyomInstructionsDialog(
                 text = "$name\n$detail"
                 textSize = 12f
                 gravity = Gravity.CENTER
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                 setPadding(dp(8), dp(12), dp(8), dp(12))
                 minHeight = dp(68)
                 setOnClickListener {

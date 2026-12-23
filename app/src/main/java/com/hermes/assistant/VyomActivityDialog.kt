@@ -67,14 +67,14 @@ internal class VyomActivityDialog(
             text = "LIVE ACTIVITY"
             textSize = 21f
             letterSpacing = 0.12f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomDesignSpec.TEXT_PRIMARY)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
         header.addView(TextView(activity).apply {
             text = "FULL AUDIT ›"
             textSize = 13f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomDesignSpec.TEXT_SECONDARY)
             setPadding(dp(12), dp(6), dp(8), dp(6))
             setOnClickListener { dialog.dismiss(); onNavigate("audit") }
@@ -82,7 +82,7 @@ internal class VyomActivityDialog(
         header.addView(TextView(activity).apply {
             text = "CLOSE"
             textSize = 13f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomDesignSpec.CYAN)
             setPadding(dp(4), dp(6), dp(4), dp(6))
             setOnClickListener { dialog.dismiss() }
@@ -122,7 +122,7 @@ internal class VyomActivityDialog(
         this.text = text
         textSize = 12f
         letterSpacing = 0.14f
-        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         setTextColor(VyomDesignSpec.TEXT_SECONDARY)
         setPadding(0, dp(8), 0, dp(4))
     }

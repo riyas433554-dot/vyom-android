@@ -34,10 +34,12 @@ import android.graphics.Typeface
 import android.view.Gravity
 import android.view.WindowManager
 import android.view.View
+import android.view.ViewTreeObserver
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -86,6 +88,7 @@ class MainActivity : Activity() {
     private var chatWasAtBottom = true
     private var chatRenderPending = false
     private var lastChatRenderAt = 0L
+    private var pendingScrollFix: ViewTreeObserver.OnGlobalLayoutListener? = null
     private val chatRenderRunnable = Runnable {
         chatRenderPending = false
         renderChatMessagesNow()
@@ -188,10 +191,6 @@ class MainActivity : Activity() {
     private var liveSentenceTtsPlaying = false
     private var liveStreamFinished = false
     private lateinit var elevenLabsKeyInput: EditText
-    private lateinit var elevenLabsVoiceIdInput: EditText
-    private lateinit var voiceStudioBaseUrlInput: EditText
-    private lateinit var voiceStudioModelInput: EditText
-    private lateinit var voiceStudioVoiceInput: EditText
     private lateinit var nvidiaApiKeyInput: EditText
     private lateinit var liveModelInput: EditText
     private lateinit var liveModelNotice: TextView
@@ -217,9 +216,13 @@ class MainActivity : Activity() {
     private var factoryWorkerPool: VyomFactoryWorkerPool? = null
     private val tasksById = linkedMapOf<String, JSONObject>()
     private var orbitHomeView: OrbitHomeView? = null
-    private data class ChatMessage(val id: String, val text: String, var state: String, var reply: String = "", val createdAt: Long = System.currentTimeMillis(), val source: String = "vyom_chat", val sourceId: String? = null, var attachment: String? = null)
+    private data class ChatMessage(val id: String, val text: String, var state: String, var reply: String = "", val createdAt: Long = System.currentTimeMillis(), val source: String = "vyom_chat", val sourceId: String? = null, var attachment: String? = null, var attachmentPath: String? = null, var sessionId: String = "")
     private data class VyomAttachment(val file: File, val name: String, val mime: String, val isImage: Boolean)
+    private data class ChatSession(val id: String, var title: String, var createdAt: Long)
     private val chatMessages = mutableListOf<ChatMessage>()
+    private val chatSessions = mutableListOf<ChatSession>()
+    private var activeSessionId: String = ""
+    private lateinit var chatHeaderTitle: TextView
     private val chatPrefs by lazy { getSharedPreferences("vyom_chat_history", MODE_PRIVATE) }
     private var chatReady = false
     private val refreshTasksRunnable = object : Runnable {
@@ -317,7 +320,7 @@ class MainActivity : Activity() {
             background = android.graphics.drawable.GradientDrawable().apply {
                 setGradientType(android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT)
                 setGradientRadius(dp(520).toFloat())
-                setColors(intArrayOf(0x228B5CF6, VyomTheme.BACKGROUND, VyomTheme.BACKGROUND))
+                setColors(intArrayOf(0x1E2A2A38, VyomTheme.BACKGROUND, VyomTheme.BACKGROUND))
             }
             fitsSystemWindows = true
         }
@@ -334,7 +337,7 @@ class MainActivity : Activity() {
             textSize = 9f
             letterSpacing = 0.20f
             setTextColor(VyomTheme.ACCENT_CYAN)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             gravity = Gravity.CENTER
         }
         buildInfo = TextView(this).apply {
@@ -372,7 +375,7 @@ class MainActivity : Activity() {
             contentDescription = when (label) { "◉" -> "Open live voice"; else -> "Open $label" }
             gravity = Gravity.CENTER
             textSize = if (label == "◉") 22f else 10f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan"))
             setOnClickListener { action() }
         }
@@ -451,11 +454,17 @@ class MainActivity : Activity() {
         }
         loadOlderMessagesButton = Button(this).apply {
             text = "LOAD OLDER MESSAGES"
+            textSize = 11f
             visibility = View.GONE
             setOnClickListener { loadOlderChatMessages() }
         }
         jumpToLatestButton = Button(this).apply {
-            text = "↓ JUMP TO LATEST"
+            text = "↓"
+            textSize = 17f
+            minWidth = 0
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = VyomTheme.glass(this@MainActivity, 999, VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan"))
+            contentDescription = "Jump to latest message"
             visibility = View.GONE
             setOnClickListener { transcriptScroll.post { transcriptScroll.fullScroll(View.FOCUS_DOWN) } }
         }
@@ -464,10 +473,42 @@ class MainActivity : Activity() {
             val atBottom = child == null || scrollY + transcriptScroll.height >= child.height - dp(32)
             chatWasAtBottom = atBottom
             jumpToLatestButton.visibility = if (atBottom) View.GONE else View.VISIBLE
-            if (scrollY <= dp(24) && !loadingOlderMessages && chatMessages.size > renderedMessageCount) loadOlderChatMessages()
+            if (scrollY <= dp(24) && !loadingOlderMessages && activeSessionPool().size > renderedMessageCount) loadOlderChatMessages()
         }
+        val chatHeaderRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(4), dp(6), dp(2))
+        }
+        chatHeaderTitle = TextView(this).apply {
+            text = "New chat"
+            textSize = 12f
+            setTextColor(VyomDesignSpec.TEXT_SECONDARY)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        chatHeaderRow.addView(chatHeaderTitle, LinearLayout.LayoutParams(0, -2, 1f))
+        chatHeaderRow.addView(TextView(this).apply {
+            text = "🕘"
+            textSize = 16f
+            contentDescription = "Chat history"
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            setOnClickListener { showChatHistoryDialog() }
+        })
+        chatHeaderRow.addView(TextView(this).apply {
+            text = "＋"
+            textSize = 18f
+            contentDescription = "New chat"
+            setPadding(dp(10), dp(4), dp(6), dp(4))
+            setOnClickListener { newChatSession() }
+        })
+        chatPanel.addView(chatHeaderRow, LinearLayout.LayoutParams(-1, -2))
         chatPanel.addView(loadOlderMessagesButton, LinearLayout.LayoutParams(-1, dp(38)))
-        chatPanel.addView(jumpToLatestButton, LinearLayout.LayoutParams(-1, dp(38)))
+        chatPanel.addView(jumpToLatestButton, LinearLayout.LayoutParams(-2, dp(42)).apply {
+            gravity = Gravity.END
+            rightMargin = dp(14)
+            topMargin = dp(4)
+        })
         chatPanel.addView(transcriptScroll, LinearLayout.LayoutParams(-1, 0, 1f))
         attachChipRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -548,7 +589,7 @@ class MainActivity : Activity() {
         settingsContent.addView(TextView(this).apply {
             text = "PROFILE / SETTINGS"
             textSize = 22f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomDesignSpec.TEXT_PRIMARY)
             setPadding(0, dp(4), 0, dp(4))
         }, LinearLayout.LayoutParams(-1, dp(38)))
@@ -597,38 +638,46 @@ class MainActivity : Activity() {
             setOnClickListener { setVoiceRepliesEnabled(!voiceRepliesEnabled) }
         }
         settingsContent.addView(voiceRepliesButton, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(TextView(this).apply { text = "ELEVENLABS VOICE (OPTIONAL)"; textSize = 11f; setTextColor(Color.LTGRAY) })
+        // B4: five Vyom-curated voices — the owner only taps CHANGE.
+        fun presetLabel(key: String) = when (key) {
+            "sherpa" -> "Hindi Offline"
+            "studio" -> "Local Studio"
+            "el_rachel" -> "Rachel"
+            "el_adam" -> "Adam"
+            else -> "Vyom Auto"
+        }
+        val voicePresetButton = Button(this).apply {
+            text = "VOICE: " + presetLabel(secureVoicePrefs().getString("tts_voice_preset", "auto") ?: "auto")
+            contentDescription = "Change Vyom voice preset"
+            setOnClickListener {
+                val labels = arrayOf(
+                    "Vyom Auto — full chain, Vyom chooses",
+                    "Hindi Offline — Sherpa, works without net",
+                    "Local Studio — VoiceStudio on this phone",
+                    "Rachel — ElevenLabs",
+                    "Adam — ElevenLabs"
+                )
+                val keys = arrayOf("auto", "sherpa", "studio", "el_rachel", "el_adam")
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Choose voice")
+                    .setItems(labels) { _, which ->
+                        secureVoicePrefs().edit().putString("tts_voice_preset", keys[which]).apply()
+                        text = "VOICE: " + presetLabel(keys[which])
+                        if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = voiceProvider().status()
+                    }
+                    .setNegativeButton("CANCEL", null)
+                    .show()
+            }
+        }
+        settingsContent.addView(voicePresetButton, LinearLayout.LayoutParams(-1, dp(44)))
+        settingsContent.addView(TextView(this).apply { text = "ELEVENLABS KEY (OPTIONAL)"; textSize = 11f; setTextColor(Color.LTGRAY) })
         elevenLabsKeyInput = EditText(this).apply {
             hint = "ElevenLabs API key"; setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); textSize = 13f
             setText(secureVoicePrefs().getString("elevenlabs_api_key", "") ?: "")
         }
-        elevenLabsVoiceIdInput = EditText(this).apply {
-            hint = "ElevenLabs Voice ID"; setSingleLine(true); setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); textSize = 13f
-            setText(secureVoicePrefs().getString("elevenlabs_voice_id", "") ?: "")
-        }
         settingsContent.addView(elevenLabsKeyInput, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(elevenLabsVoiceIdInput, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(TextView(this).apply { text = "VOICESTUDIO LOCAL VOICE (OPTIONAL, V3)"; textSize = 11f; setTextColor(Color.LTGRAY) })
-        voiceStudioBaseUrlInput = EditText(this).apply {
-            hint = "Base URL (default http://127.0.0.1:3900)"; setSingleLine(true)
-            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); textSize = 13f
-            setText(secureVoicePrefs().getString("voicestudio_base_url", "") ?: "")
-        }
-        voiceStudioModelInput = EditText(this).apply {
-            hint = "Model name shown in VoiceStudio"; setSingleLine(true)
-            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); textSize = 13f
-            setText(secureVoicePrefs().getString("voicestudio_model", "") ?: "")
-        }
-        voiceStudioVoiceInput = EditText(this).apply {
-            hint = "Voice name shown in VoiceStudio"; setSingleLine(true)
-            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); textSize = 13f
-            setText(secureVoicePrefs().getString("voicestudio_voice", "") ?: "")
-        }
-        settingsContent.addView(voiceStudioBaseUrlInput, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(voiceStudioModelInput, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(voiceStudioVoiceInput, LinearLayout.LayoutParams(-1, dp(44)))
         nvidiaApiKeyInput = EditText(this).apply {
             hint = "NVIDIA API key (encrypted on device; LIVE lane)"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -652,7 +701,20 @@ class MainActivity : Activity() {
             textSize = 11f; setTextColor(Color.LTGRAY)
         }
         settingsContent.addView(liveModelNotice, LinearLayout.LayoutParams(-1, -2))
-        settingsContent.addView(TextView(this).apply {
+        val factorySection = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        settingsContent.addView(Button(this).apply {
+            text = "ADVANCED · CODING AGENT ▸"
+            textSize = 12f
+            setOnClickListener {
+                val showing = factorySection.visibility == View.VISIBLE
+                factorySection.visibility = if (showing) View.GONE else View.VISIBLE
+                text = if (showing) "ADVANCED · CODING AGENT ▸" else "ADVANCED · CODING AGENT ▾"
+            }
+        }, LinearLayout.LayoutParams(-1, dp(40)))
+        factorySection.addView(TextView(this).apply {
             text = "VYOM CODING AGENT MODELS · GEMMA / NEMOTRON"
             textSize = 11f
             setTextColor(Color.LTGRAY)
@@ -714,8 +776,8 @@ class MainActivity : Activity() {
                 .setNegativeButton("CANCEL", null)
                 .show()
         }
-        settingsContent.addView(workerProviderButton, LinearLayout.LayoutParams(-1, dp(42)))
-        settingsContent.addView(workerModelIdInput, LinearLayout.LayoutParams(-1, dp(44)))
+        factorySection.addView(workerProviderButton, LinearLayout.LayoutParams(-1, dp(42)))
+        factorySection.addView(workerModelIdInput, LinearLayout.LayoutParams(-1, dp(44)))
         val workerNvidiaKeyInput = EditText(this).apply {
             hint = "NVIDIA Nemotron coding-agent key (blank = keep saved)"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -726,7 +788,7 @@ class MainActivity : Activity() {
             setHintTextColor(Color.GRAY)
             textSize = 13f
         }
-        settingsContent.addView(workerNvidiaKeyInput, LinearLayout.LayoutParams(-1, dp(44)))
+        factorySection.addView(workerNvidiaKeyInput, LinearLayout.LayoutParams(-1, dp(44)))
         val workerGoogleKeyInput = EditText(this).apply {
             hint = "Google Gemma coding-agent key (blank = keep saved)"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -737,8 +799,8 @@ class MainActivity : Activity() {
             setHintTextColor(Color.GRAY)
             textSize = 13f
         }
-        settingsContent.addView(workerGoogleKeyInput, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(Button(this).apply {
+        factorySection.addView(workerGoogleKeyInput, LinearLayout.LayoutParams(-1, dp(44)))
+        factorySection.addView(Button(this).apply {
             text = "SAVE CODING AGENT MODEL SETTINGS"
             setOnClickListener {
                 VyomFactoryWorkerLiveCallAuthorizationStore(applicationContext).revoke()
@@ -770,7 +832,7 @@ class MainActivity : Activity() {
                 }
             }
         }, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(Button(this).apply {
+        factorySection.addView(Button(this).apply {
             text = "BIND TEST WORKER REPOSITORY"
             setOnClickListener {
                 VyomFactoryWorkerBindingDialog(this@MainActivity) { message ->
@@ -778,7 +840,7 @@ class MainActivity : Activity() {
                 }.show()
             }
         }, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(Button(this).apply {
+        factorySection.addView(Button(this).apply {
             text = "ENABLE LIVE MODEL CALLS"
             setOnClickListener {
                 VyomFactoryWorkerLiveCallAuthorizationDialog(
@@ -786,7 +848,7 @@ class MainActivity : Activity() {
                 ) { message -> status.text = message }.enable()
             }
         }, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(Button(this).apply {
+        factorySection.addView(Button(this).apply {
             text = "DISABLE LIVE MODEL CALLS"
             setOnClickListener {
                 VyomFactoryWorkerLiveCallAuthorizationDialog(
@@ -794,7 +856,7 @@ class MainActivity : Activity() {
                 ) { message -> status.text = message }.disable()
             }
         }, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(Button(this).apply {
+        factorySection.addView(Button(this).apply {
             text = "ENABLE AUTONOMOUS FACTORY EXECUTION"
             setOnClickListener {
                 VyomFactoryAutonomousExecutionAuthorizationController(
@@ -802,7 +864,7 @@ class MainActivity : Activity() {
                 ) { message -> status.text = message }.enable()
             }
         }, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(Button(this).apply {
+        factorySection.addView(Button(this).apply {
             text = "DISABLE AUTONOMOUS FACTORY EXECUTION"
             setOnClickListener {
                 VyomFactoryAutonomousExecutionAuthorizationController(
@@ -815,7 +877,7 @@ class MainActivity : Activity() {
             textSize = 11f
             setTextColor(Color.LTGRAY)
         }
-        settingsContent.addView(Button(this).apply {
+        factorySection.addView(Button(this).apply {
             text = "REVIEW NEXT WORKER PROPOSAL"
             setOnClickListener {
                 VyomFactoryRepositoryProposalReviewController(
@@ -823,7 +885,8 @@ class MainActivity : Activity() {
                 ) { message -> workerProposalStatus.text = message }.reviewNext()
             }
         }, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(workerProposalStatus, LinearLayout.LayoutParams(-1, -2))
+        factorySection.addView(workerProposalStatus, LinearLayout.LayoutParams(-1, -2))
+        settingsContent.addView(factorySection, LinearLayout.LayoutParams(-1, -2))
         sttLanguageInput = EditText(this).apply {
             hint = "STT language code (blank = Auto, e.g. en)"
             setSingleLine(true); setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); textSize = 13f
@@ -839,14 +902,10 @@ class MainActivity : Activity() {
         settingsContent.addView(Button(this).apply {
             text = "SAVE VOICE SETTINGS"
             setOnClickListener {
-                secureVoicePrefs().edit().putString("elevenlabs_api_key", elevenLabsKeyInput.text.toString().trim())
-                    .putString("elevenlabs_voice_id", elevenLabsVoiceIdInput.text.toString().trim()).apply()
+                secureVoicePrefs().edit().putString("elevenlabs_api_key", elevenLabsKeyInput.text.toString().trim()).apply()
                 secureVoicePrefs().edit().putString("nvidia_api_key", nvidiaApiKeyInput.text.toString().trim())
                     .putString("nvidia_live_model_id", liveModelInput.text.toString().trim()).apply()
                 secureVoicePrefs().edit().putString("stt_language_code", sttLanguageInput.text.toString().trim()).apply()
-                secureVoicePrefs().edit().putString("voicestudio_base_url", voiceStudioBaseUrlInput.text.toString().trim())
-                    .putString("voicestudio_model", voiceStudioModelInput.text.toString().trim())
-                    .putString("voicestudio_voice", voiceStudioVoiceInput.text.toString().trim()).apply()
                 liveModelNotice.text = if (liveModelInput.text.toString().trim().isBlank()) "Choose a LIVE model before enabling LIVE lane." else "Selected LIVE model: " + liveModelInput.text.toString().trim()
                 ttsConfigStatus.text = voiceProvider().status()
             }
@@ -1598,7 +1657,7 @@ class MainActivity : Activity() {
         content.addView(TextView(this).apply {
             text = "Good to see you"
             textSize = 21f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(Color.WHITE)
         }, LinearLayout.LayoutParams(-1, -2))
         content.addView(TextView(this).apply {
@@ -1724,28 +1783,6 @@ class MainActivity : Activity() {
         quickRow.addView(quickCard("Skills", "Device capabilities") { showSkillsRegistry() },
             LinearLayout.LayoutParams(0, dp(54), 1f))
         content.addView(quickRow, LinearLayout.LayoutParams(-1, -2))
-        val routeRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(8), 0, dp(6))
-        }
-        routeRow.addView(TextView(this).apply {
-            text = "AUTO ROUTER"
-            textSize = 9f
-            letterSpacing = 0.12f
-            typeface = Typeface.MONOSPACE
-            setTextColor(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan"))
-            background = VyomTheme.glass(this@MainActivity, 999, VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan"))
-            setPadding(dp(12), dp(7), dp(12), dp(7))
-        }, LinearLayout.LayoutParams(-2, -2))
-        routeRow.addView(TextView(this).apply {
-            text = if (hinglishPersona) "PERSONA · HINGLISH" else "PERSONA · ENGLISH"
-            textSize = 9f
-            typeface = Typeface.MONOSPACE
-            setTextColor(VyomDesignSpec.TEXT_SECONDARY)
-            setPadding(dp(10), 0, 0, 0)
-        })
-        content.addView(routeRow, LinearLayout.LayoutParams(-1, -2))
         val stopControl = Button(this).apply {
             text = if (controlKillSwitch) "CONTROL STOPPED" else "STOP CONTROL"
             VyomTheme.stylePill(this, this@MainActivity, "cyan", "danger")
@@ -2194,10 +2231,11 @@ class MainActivity : Activity() {
     }
 
     private fun loadOlderChatMessages() {
-        if (loadingOlderMessages || renderedMessageCount >= chatMessages.size) return
+        val poolSize = activeSessionPool().size
+        if (loadingOlderMessages || renderedMessageCount >= poolSize) return
         loadingOlderMessages = true
         val oldHeight = chatMessageList.height
-        renderedMessageCount = minOf(chatMessages.size, renderedMessageCount + 50)
+        renderedMessageCount = minOf(poolSize, renderedMessageCount + 50)
         preserveOlderScroll = true
         renderChatMessagesNow()
         transcriptScroll.post {
@@ -4048,6 +4086,17 @@ class MainActivity : Activity() {
             persistChatMessages()
             renderChatMessages()
             status.text = "VYOM • READY"
+            // C: voice mode hears the outcome too, then returns to listening.
+            if (voiceLoopEnabled && !voiceMuted && message.isNotBlank()) {
+                voiceStateMachine.replyReady()
+                if (::voiceTranscript.isInitialized) voiceTranscript.text = ""
+                speakReply(message) {
+                    if (voiceLoopEnabled && !voiceMuted) {
+                        if (voiceStateMachine.state == VoiceState.SPEAKING) voiceStateMachine.speechFinished()
+                        if (!listening) startVoiceInput()
+                    }
+                }
+            }
         }
         if (generation != uiAgentGeneration || stopped || !hasWindowFocus() || chatPanel.visibility != View.VISIBLE)
             return result("Control state changed. Nothing executed.")
@@ -4178,6 +4227,7 @@ class MainActivity : Activity() {
         chatInput.setText("")
         val item = ChatMessage(requestId, message, "queued").apply { attachment = consumed?.name }
         chatMessages.add(item)
+        chatWasAtBottom = true
         persistChatMessages()
         renderChatMessages()
         if (consumed == null && dispatchDeviceAction(message, "chat", requestId) { reply ->
@@ -4191,6 +4241,7 @@ class MainActivity : Activity() {
         if (consumed == null) {
             scheduleChatMessage(item, allowTools = true)
         } else if (consumed.isImage) {
+            item.attachmentPath = consumed.file.absolutePath
             val dataUrl = encodeChatImage(consumed.file)
             if (dataUrl == null) {
                 item.state = "error"
@@ -4319,7 +4370,7 @@ class MainActivity : Activity() {
         holder.addView(TextView(this).apply {
             text = title
             textSize = 16f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomDesignSpec.TEXT_PRIMARY)
             setPadding(0, 0, 0, dp(14))
         })
@@ -4655,6 +4706,7 @@ class MainActivity : Activity() {
             item.state = "running"
             persistChatMessages()
             renderChatMessages()
+            armRunningWatchdog(item)
             status.text = "VYOM  •  THINKING"
             val brain = NvidiaBrain(secureVoicePrefs().getString("nvidia_api_key", "").orEmpty(), nvidiaConfig,
                 active = { !isDestroyed && (generation == uiAgentGeneration && !stopped) },
@@ -4675,6 +4727,7 @@ class MainActivity : Activity() {
                 persistChatMessages()
                 status.text = "VYOM  •  THINKING"
                 renderChatMessages()
+                armRunningWatchdog(item)
             }
             try {
                 val brain = NvidiaBrain(secureVoicePrefs().getString("nvidia_api_key", "").orEmpty(), nvidiaConfig,
@@ -4806,8 +4859,28 @@ class MainActivity : Activity() {
                     value.optLong("createdAt", System.currentTimeMillis()),
                     value.optString("source", "vyom_chat"),
                     value.optString("sourceId").takeIf { it.isNotBlank() }
-                ).apply { attachment = value.optString("attachment").takeIf { it.isNotBlank() } })
+                ).apply {
+                    attachment = value.optString("attachment").takeIf { it.isNotBlank() }
+                    attachmentPath = value.optString("attachmentPath").takeIf { it.isNotBlank() }
+                })
             }
+            // B3b: sessions — migrate legacy flat history into one session.
+            val sessionsRaw = chatPrefs.getString("sessions", null)
+            if (sessionsRaw != null) {
+                val sessionArray = JSONArray(sessionsRaw)
+                for (index in 0 until sessionArray.length()) {
+                    val value = sessionArray.optJSONObject(index) ?: continue
+                    chatSessions.add(ChatSession(
+                        value.optString("id"),
+                        value.optString("title", "New chat"),
+                        value.optLong("createdAt", System.currentTimeMillis())
+                    ))
+                }
+            }
+            activeSessionId = chatPrefs.getString("active_session", "") ?: ""
+            ensureActiveSession()
+            chatMessages.forEach { if (it.sessionId.isBlank()) it.sessionId = activeSessionId }
+            persistChatMessages()
             renderChatMessages()
         } catch (_: Exception) {
             // Keep the stored history intact if it cannot be parsed.
@@ -4848,9 +4921,62 @@ class MainActivity : Activity() {
         }
     }
 
+    private val attachmentThumbCache = HashMap<String, Bitmap>()
+
+    /** A2: async thumbnail for an attached image (cached by path, main-thread only). */
+    private fun loadAttachmentThumb(path: String, target: ImageView) {
+        target.tag = path
+        attachmentThumbCache[path]?.let { cached ->
+            target.setImageBitmap(cached)
+            return
+        }
+        io.execute {
+            val bmp = runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(path, bounds)
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= 512 && bounds.outHeight / (sample * 2) >= 512) sample *= 2
+                BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+            }.getOrNull() ?: return@execute
+            runOnUiThread {
+                if (attachmentThumbCache.size > 6) attachmentThumbCache.clear()
+                attachmentThumbCache[path] = bmp
+                if (target.tag == path) target.setImageBitmap(bmp)
+            }
+        }
+    }
+
+    /** A2: fullscreen tap-to-zoom popup for an attached chat image. */
+    private fun showAttachmentImagePopup(path: String) {
+        io.execute {
+            val bmp = runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(path, bounds)
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= 1600 && bounds.outHeight / (sample * 2) >= 1600) sample *= 2
+                BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+            }.getOrNull() ?: return@execute
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                val dialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+                val image = ImageView(this).apply {
+                    setImageBitmap(bmp)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setBackgroundColor(Color.BLACK)
+                    setOnClickListener { dialog.dismiss() }
+                }
+                dialog.setContentView(image)
+                dialog.show()
+                dialog.window?.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+            }
+        }
+    }
+
     private fun persistChatMessages() {
+        ensureActiveSession()
         val saved = JSONArray()
         chatMessages.forEach { item ->
+            if (item.sessionId.isBlank()) item.sessionId = activeSessionId
             saved.put(JSONObject()
                 .put("id", item.id)
                 .put("text", item.text)
@@ -4859,9 +4985,175 @@ class MainActivity : Activity() {
                 .put("createdAt", item.createdAt)
                 .put("source", item.source)
                 .put("sourceId", item.sourceId ?: "")
-                .put("attachment", item.attachment ?: ""))
+                .put("attachment", item.attachment ?: "")
+                .put("attachmentPath", item.attachmentPath ?: "")
+                .put("sessionId", item.sessionId))
         }
-        chatPrefs.edit().putString("messages", saved.toString()).apply()
+        val active = chatSessions.firstOrNull { it.id == activeSessionId }
+        if (active != null && active.title.isBlank()) {
+            active.title = chatMessages.lastOrNull { it.sessionId == activeSessionId }
+                ?.text?.take(46)?.ifBlank { null } ?: "New chat"
+        }
+        val sessionArray = JSONArray()
+        chatSessions.forEach { session ->
+            sessionArray.put(JSONObject()
+                .put("id", session.id)
+                .put("title", session.title)
+                .put("createdAt", session.createdAt))
+        }
+        chatPrefs.edit()
+            .putString("messages", saved.toString())
+            .putString("sessions", sessionArray.toString())
+            .putString("active_session", activeSessionId)
+            .apply()
+        refreshChatHeader()
+    }
+
+    /** B3b: active session id, created on demand (fresh installs, deletes). */
+    private fun ensureActiveSession(): String {
+        if (activeSessionId.isBlank() || chatSessions.none { it.id == activeSessionId }) {
+            val first = chatSessions.firstOrNull()
+            activeSessionId = first?.id ?: UUID.randomUUID().toString().also { id ->
+                chatSessions.add(ChatSession(id, "New chat", System.currentTimeMillis()))
+            }
+        }
+        return activeSessionId
+    }
+
+    private fun activeSessionPool(): List<ChatMessage> =
+        chatMessages.filter { it.sessionId == activeSessionId || it.sessionId.isBlank() }
+
+    private fun refreshChatHeader() {
+        if (!::chatHeaderTitle.isInitialized) return
+        val title = chatSessions.firstOrNull { it.id == activeSessionId }
+            ?.title?.takeIf { it.isNotBlank() } ?: "New chat"
+        chatHeaderTitle.text = title
+    }
+
+    /** B3b: switch the visible conversation (window + render state fully reset). */
+    private fun activateSession(id: String) {
+        activeSessionId = id
+        renderedMessageCount = 50
+        renderedChatMode = ""
+        renderedSigs = emptyList()
+        renderedStateLabel = null
+        renderedReplyBubble = null
+        renderedTaskKey = null
+        renderedWindowStart = -1
+        persistChatMessages()
+        renderChatMessages()
+    }
+
+    private fun newChatSession() {
+        val id = UUID.randomUUID().toString()
+        chatSessions.add(ChatSession(id, "New chat", System.currentTimeMillis()))
+        activateSession(id)
+    }
+
+    private fun confirmDeleteSession(session: ChatSession) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Delete this chat?")
+            .setMessage(session.title)
+            .setPositiveButton("DELETE") { _, _ ->
+                chatMessages.removeAll { it.sessionId == session.id }
+                chatSessions.removeAll { it.id == session.id }
+                if (session.id == activeSessionId) {
+                    activeSessionId = ""
+                    ensureActiveSession()
+                    activateSession(activeSessionId)
+                } else {
+                    persistChatMessages()
+                }
+            }
+            .setNegativeButton("CANCEL", null)
+            .show()
+    }
+
+    /** B3b: history list — tap to open, long-press to delete, + New chat. */
+    private fun showChatHistoryDialog() {
+        ensureActiveSession()
+        persistChatMessages()
+        val dialog = android.app.Dialog(this)
+        val accent = VyomTheme.accent(this, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan")
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(14))
+            background = GradientDrawable().apply {
+                setColor(0xFF131319.toInt())
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), Color.argb(150, Color.red(accent), Color.green(accent), Color.blue(accent)))
+            }
+        }
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        head.addView(TextView(this).apply {
+            text = "CHAT HISTORY"
+            textSize = 12f
+            letterSpacing = 0.14f
+            setTextColor(VyomDesignSpec.TEXT_PRIMARY)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(TextView(this).apply {
+            text = "＋ NEW"
+            textSize = 12f
+            setTextColor(accent)
+            setPadding(dp(10), dp(6), dp(4), dp(6))
+            setOnClickListener {
+                dialog.dismiss()
+                newChatSession()
+            }
+        })
+        root.addView(head, LinearLayout.LayoutParams(-1, -2))
+        val scroll = ScrollView(this)
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(list, LinearLayout.LayoutParams(-1, -2))
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        chatSessions.sortedByDescending { it.createdAt }.forEach { session ->
+            val isActive = session.id == activeSessionId
+            val count = chatMessages.count {
+                it.sessionId == session.id || (it.sessionId.isBlank() && isActive)
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = GradientDrawable().apply {
+                    setColor(if (isActive) 0x332A2A38 else 0x1816161F)
+                    cornerRadius = dp(12).toFloat()
+                    if (isActive) setStroke(dp(1), Color.argb(120, Color.red(accent), Color.green(accent), Color.blue(accent)))
+                }
+                setOnClickListener {
+                    dialog.dismiss()
+                    activateSession(session.id)
+                }
+                setOnLongClickListener {
+                    dialog.dismiss()
+                    confirmDeleteSession(session)
+                    true
+                }
+            }
+            row.addView(TextView(this).apply {
+                text = session.title
+                textSize = 14f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(VyomDesignSpec.TEXT_PRIMARY)
+            })
+            row.addView(TextView(this).apply {
+                text = "$count message" + (if (count == 1) "" else "s")
+                textSize = 10f
+                setTextColor(VyomDesignSpec.TEXT_SECONDARY)
+            })
+            list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        }
+        dialog.setContentView(root)
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels - dp(32)).coerceAtMost(dp(380)),
+            WindowManager.LayoutParams.MATCH_PARENT
+        )
+        dialog.window?.attributes = dialog.window?.attributes?.apply { gravity = Gravity.CENTER }
     }
 
     private fun showChatNotice(message: String) {
@@ -4877,6 +5169,20 @@ class MainActivity : Activity() {
         transcript.text = message
         transcript.visibility = View.VISIBLE
         chatMessageList.addView(transcript, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    /** A1: no message may stay "running" forever — watchdog resolves it after 4 minutes. */
+    private fun armRunningWatchdog(item: ChatMessage) {
+        val id = item.id
+        mainHandler.postDelayed({
+            val target = chatMessages.firstOrNull { it.id == id } ?: return@postDelayed
+            if (target.state == "running") {
+                target.state = "error"
+                if (target.reply.isBlank()) target.reply = "Vyom took too long on this request. Send it again."
+                persistChatMessages()
+                renderChatMessages()
+            }
+        }, 240_000L)
     }
 
     private fun renderChatMessages() {
@@ -4915,14 +5221,23 @@ class MainActivity : Activity() {
         mainHandler.removeCallbacks(chatRenderRunnable)
         lastChatRenderAt = SystemClock.uptimeMillis()
 
-        fun scrollTail() {
-            if (!preserveOlderScroll) {
-                val stickToBottom = chatWasAtBottom
-                transcriptScroll.post {
-                    if (stickToBottom) transcriptScroll.fullScroll(View.FOCUS_DOWN)
-                    else jumpToLatestButton.visibility = View.VISIBLE
+        fun scrollTail(stickToBottom: Boolean, restoreScrollY: Int? = null) {
+            if (preserveOlderScroll) return
+            pendingScrollFix?.let { old -> transcriptScroll.viewTreeObserver.removeOnGlobalLayoutListener(old) }
+            val listener = object : ViewTreeObserver.OnGlobalLayoutListener {
+                override fun onGlobalLayout() {
+                    transcriptScroll.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                    if (pendingScrollFix === this) pendingScrollFix = null
+                    if (stickToBottom) {
+                        transcriptScroll.fullScroll(View.FOCUS_DOWN)
+                    } else {
+                        jumpToLatestButton.visibility = View.VISIBLE
+                        restoreScrollY?.let { transcriptScroll.scrollTo(0, it) }
+                    }
                 }
             }
+            pendingScrollFix = listener
+            transcriptScroll.viewTreeObserver.addOnGlobalLayoutListener(listener)
         }
 
         fun buildReplyViews(item: ChatMessage): Pair<TextView, LinearLayout> {
@@ -4944,7 +5259,8 @@ class MainActivity : Activity() {
             return replyBubble to replyBubbleRow
         }
 
-        if (chatMessages.isEmpty()) {
+        val pool = activeSessionPool()
+        if (pool.isEmpty()) {
             chatMessageList.removeAllViews()
             renderedChatMode = "empty"
             renderedSigs = emptyList()
@@ -4963,16 +5279,16 @@ class MainActivity : Activity() {
         val taskKey = activeTask?.let { task ->
             "${task.optString("id")}|${task.optString("status")}|${task.optString("prompt")}"
         }
-        val visibleMessages = chatMessages.takeLast(renderedMessageCount)
-        loadOlderMessagesButton.visibility = if (chatMessages.size > visibleMessages.size) View.VISIBLE else View.GONE
-        val windowStart = chatMessages.size - visibleMessages.size
+        val visibleMessages = pool.takeLast(renderedMessageCount)
+        loadOlderMessagesButton.visibility = if (pool.size > visibleMessages.size) View.VISIBLE else View.GONE
+        val windowStart = pool.size - visibleMessages.size
 
         fun addViews(item: ChatMessage) {
             val time = chatTime(item)
             val userLabel = TextView(this).apply {
                 text = "YOU  ·  $time" + (item.attachment?.let { "  ·  \uD83D\uDCCE $it" } ?: "")
                 textSize = 10f
-                setTextColor(Color.LTGRAY)
+                setTextColor(VyomDesignSpec.TEXT_SECONDARY)
                 setPadding(dp(5), dp(4), dp(5), dp(3))
             }
             val userBubble = TextView(this).apply {
@@ -4995,6 +5311,23 @@ class MainActivity : Activity() {
             }
             chatMessageList.addView(userLabel, LinearLayout.LayoutParams(-1, -2))
             chatMessageList.addView(userBubbleRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            // A2: attached image preview — tap opens the fullscreen popup.
+            val imagePath = item.attachmentPath
+            if (imagePath != null && File(imagePath).exists()) {
+                val thumbSize = dp(180)
+                val thumb = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    val shape = GradientDrawable().apply {
+                        setColor(Color.argb(60, 40, 44, 60))
+                        cornerRadius = dp(14).toFloat()
+                    }
+                    background = shape
+                    clipToOutline = true
+                    setOnClickListener { showAttachmentImagePopup(imagePath) }
+                }
+                loadAttachmentThumb(imagePath, thumb)
+                chatMessageList.addView(thumb, LinearLayout.LayoutParams(thumbSize, thumbSize).apply { bottomMargin = dp(8) })
+            }
             val stateLabel = TextView(this).apply {
                 text = chatStateLabelText(item, time)
                 textSize = 9f
@@ -5024,13 +5357,13 @@ class MainActivity : Activity() {
                 if (renderedSigs.indices.all { i -> chatMessageSig(visibleMessages[i]) == renderedSigs[i] }) {
                     for (i in renderedSigs.size until visibleMessages.size) addViews(visibleMessages[i])
                     renderedSigs = visibleMessages.map { chatMessageSig(it) }
-                    scrollTail()
+                    scrollTail(chatWasAtBottom)
                     return
                 }
             } else if (visibleMessages.size == renderedSigs.size && renderedSigs.isNotEmpty()) {
                 val lastItem = visibleMessages.last()
                 if (chatMessageSig(lastItem) == renderedSigs.last()) {
-                    scrollTail()
+                    scrollTail(chatWasAtBottom)
                     return
                 }
                 val prefixStable = (0 until renderedSigs.size - 1).all { i -> chatMessageSig(visibleMessages[i]) == renderedSigs[i] }
@@ -5055,12 +5388,14 @@ class MainActivity : Activity() {
                     }
                     renderedLastReply = lastItem.reply
                     renderedSigs = visibleMessages.map { chatMessageSig(it) }
-                    scrollTail()
+                    scrollTail(chatWasAtBottom)
                     return
                 }
             }
         }
 
+        val stickBeforeRebuild = chatWasAtBottom
+        val restoreScrollYBeforeRebuild = transcriptScroll.scrollY
         chatMessageList.removeAllViews()
         renderedStateLabel = null
         renderedReplyBubble = null
@@ -5095,7 +5430,7 @@ class MainActivity : Activity() {
         renderedTaskKey = taskKey
         renderedWindowStart = windowStart
         renderedSigs = visibleMessages.map { chatMessageSig(it) }
-        scrollTail()
+        scrollTail(stickBeforeRebuild, if (stickBeforeRebuild) null else restoreScrollYBeforeRebuild)
     }
 
     private fun markdownToHtml(input: String): String {
@@ -5243,17 +5578,30 @@ class MainActivity : Activity() {
     private fun voiceProvider(): TtsProvider {
         val prefs = secureVoicePrefs()
         val androidFallback = AndroidTtsProvider(textToSpeech)
+        val preset = prefs.getString("tts_voice_preset", "auto") ?: "auto"
+        val elevenLabsId = when (preset) {
+            "el_rachel" -> "21m00Tcm4TlvDq8ikWAM"
+            "el_adam" -> "pNInz6obpgDQGcFmaJgB"
+            else -> prefs.getString("elevenlabs_voice_id", "").orEmpty()
+        }
         val elevenLabs = ElevenLabsTtsProvider(this, prefs.getString("elevenlabs_api_key", "").orEmpty(),
-            prefs.getString("elevenlabs_voice_id", "").orEmpty(), androidFallback)
+            elevenLabsId, androidFallback)
+        // B4: the local VoiceStudio URL is Vyom's own default — no settings field.
         val voiceStudioBase = prefs.getString("voicestudio_base_url", "").orEmpty().trim()
-        val voiceStudio = if (voiceStudioBase.isBlank()) elevenLabs else VoiceStudioTtsProvider(
+            .ifBlank { "http://127.0.0.1:3900" }
+        val voiceStudio = VoiceStudioTtsProvider(
             this, voiceStudioBase,
             prefs.getString("voicestudio_model", "").orEmpty(),
             prefs.getString("voicestudio_voice", "").orEmpty(),
             elevenLabs
         )
-        // V2: Sherpa first — it self-routes Devanagari text and passes everything else down.
-        return SherpaTtsProvider(this, voiceStudio)
+        return when (preset) {
+            "sherpa" -> SherpaTtsProvider(this, androidFallback)
+            "studio" -> voiceStudio
+            "el_rachel", "el_adam" -> elevenLabs
+            // V2: Sherpa first — it self-routes Devanagari text and passes everything else down.
+            else -> SherpaTtsProvider(this, voiceStudio)
+        }
     }
 
     private fun speakReply(reply: String, onComplete: (() -> Unit)? = null) {
@@ -5371,7 +5719,7 @@ class MainActivity : Activity() {
         liveStateLabel = TextView(this).apply {
             text = if (voiceMuted) "MUTED" else if (liveGenerationActive) "THINKING" else "LISTENING"
             textSize = 18f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             gravity = Gravity.CENTER
             setTextColor(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan"))
             contentDescription = "Live voice state"
@@ -5506,8 +5854,10 @@ class MainActivity : Activity() {
                         if (liveLaneEnabled) {
                             val item = ChatMessage(UUID.randomUUID().toString(), recognized, "running")
                             chatMessages.add(item)
+                            chatWasAtBottom = true
                             persistChatMessages()
                             renderChatMessages()
+                            armRunningWatchdog(item)
                             if (dispatchDeviceAction(recognized, "voice") { reply ->
                                     item.state = "done"; item.reply = reply
                                     persistChatMessages(); renderChatMessages()
@@ -5534,7 +5884,10 @@ class MainActivity : Activity() {
                                 liveSentenceQueue.addLast(instantReply)
                                 pumpLiveSentenceTts()
                             } else {
-                                runLiveLane(recognized, item)
+                                // C: voice goes through the SAME tool brain as typed chat —
+                                // the live lane could talk but never execute (owner: bahar se
+                                // pukaro toh response bhi aaye kaam bhi kare).
+                                scheduleChatMessage(item, allowTools = true)
                             }
                         } else {
                             chatInput.setText(recognized)
@@ -6617,7 +6970,7 @@ class MainActivity : Activity() {
                 shape = GradientDrawable.RECTANGLE
                 setColor(Color.rgb(23, 23, 31))
                 cornerRadius = dp(14).toFloat()
-                setStroke(dp(1), Color.argb(130, 139, 92, 246))
+                setStroke(dp(1), Color.argb(130, 120, 120, 140))
             }
         }
         dashboard.addView(TextView(this).apply {
@@ -6846,7 +7199,7 @@ class MainActivity : Activity() {
                     shape = GradientDrawable.RECTANGLE
                     setColor(Color.rgb(20, 20, 27))
                     cornerRadius = dp(10).toFloat()
-                    setStroke(dp(1), Color.argb(80, 139, 92, 246))
+                    setStroke(dp(1), Color.argb(80, 120, 120, 140))
                 }
             }
             card.addView(TextView(this).apply {

@@ -58,7 +58,7 @@ internal class VyomAutomationsDialog(
             text = "TASK QUEUE"
             textSize = 20f
             letterSpacing = 0.12f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomDesignSpec.TEXT_PRIMARY)
         })
         titleBlock.addView(TextView(activity).apply {
@@ -89,7 +89,7 @@ internal class VyomAutomationsDialog(
             text = "$value\n$label"
             textSize = 12f
             gravity = Gravity.CENTER
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(color)
             setPadding(dp(8), dp(10), dp(8), dp(10))
             background = GradientDrawable().apply {
@@ -333,7 +333,7 @@ internal class VyomAutomationsDialog(
             card.addView(TextView(activity).apply {
                 text = task.optString("prompt", task.optString("title", "Task details unavailable"))
                 textSize = 14f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                 setTextColor(VyomDesignSpec.TEXT_PRIMARY)
                 setPadding(0, dp(8), 0, dp(5))
                 maxLines = 3

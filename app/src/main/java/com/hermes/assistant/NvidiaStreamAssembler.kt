@@ -49,7 +49,15 @@ internal class NvidiaStreamAssembler {
 
     /** Build the non-stream response envelope the existing brain code parses. */
     fun toResponse(): JSONObject {
-        val message = JSONObject().put("content", content.toString())
+        var text = content.toString()
+        // A1: NVIDIA streaming occasionally double-delivers the same completion
+        // (content == x + x exactly). Collapse one verified duplication only —
+        // never touch text that is not an exact half-repeat.
+        if (text.length >= 40 && text.length % 2 == 0) {
+            val half = text.length / 2
+            if (text.substring(0, half) == text.substring(half)) text = text.substring(0, half)
+        }
+        val message = JSONObject().put("content", text)
         if (ids.isNotEmpty() || names.isNotEmpty()) {
             val calls = JSONArray()
             val indices = (ids.keys + names.keys + args.keys).toSortedSet()

@@ -13,7 +13,7 @@ internal object VyomTheme {
     const val BACKGROUND: Int = 0xFF0E0E13.toInt()
     const val SURFACE_GLASS: Int = 0xE6171720.toInt()
     const val SURFACE_GLASS_SOFT: Int = 0xB8171720.toInt()
-    const val SURFACE_USER_BUBBLE: Int = 0xFF211C33.toInt()
+    const val SURFACE_USER_BUBBLE: Int = 0xFF20202A.toInt()
     const val SURFACE_ASSISTANT_BUBBLE: Int = 0xE6161620.toInt()
     const val SURFACE_TASK_CARD: Int = 0xC71C1C26.toInt()
     const val TEXT_PRIMARY: Int = 0xFFE8E8EF.toInt()
@@ -24,7 +24,7 @@ internal object VyomTheme {
     const val ACCENT_GREEN: Int = 0xFF34D399.toInt()
     const val ACCENT_DANGER: Int = 0xFFF43F5E.toInt()
     const val BORDER_SUBTLE: Int = 0x504C4C5E
-    const val BORDER_GLASS: Int = 0x508B5CF6
+    const val BORDER_GLASS: Int = 0x483C3C4A
     const val RADIUS_SMALL_DP = 12
     const val RADIUS_LARGE_DP = 18
     const val RADIUS_CHAT_DP = 16

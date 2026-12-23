@@ -11,7 +11,8 @@ class OrbSurfaceView(context: Context) : GLSurfaceView(context) {
         setEGLContextClientVersion(2)
         setEGLConfigChooser(8, 8, 8, 8, 16, 0)
         holder.setFormat(PixelFormat.TRANSLUCENT)
-        setZOrderMediaOverlay(true)
+        // A3a: media-overlay surfaces composite opaque on many devices — the home
+        // orb showed a black box behind the particles. In-layout GL blends normally.
         setRenderer(orbRenderer)
         renderMode = RENDERMODE_CONTINUOUSLY
         isClickable = true
