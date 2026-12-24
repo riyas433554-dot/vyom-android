@@ -190,6 +190,8 @@ class MainActivity : Activity() {
     private val liveSentenceQueue = java.util.ArrayDeque<String>()
     private var liveSentenceTtsPlaying = false
     private var liveStreamFinished = false
+    // F1: set when the user barges in mid-stream — the streamed reply must not keep speaking
+    private var voiceReplyInterrupted = false
     private lateinit var elevenLabsKeyInput: EditText
     private lateinit var nvidiaApiKeyInput: EditText
     private lateinit var liveModelInput: EditText
@@ -670,6 +672,24 @@ class MainActivity : Activity() {
             }
         }
         settingsContent.addView(voicePresetButton, LinearLayout.LayoutParams(-1, dp(44)))
+        settingsContent.addView(Button(this).apply {
+            text = "DOWNLOAD HINDI VOICE · 65 MB"
+            contentDescription = "Pre-download the offline Hindi voice model"
+            setOnClickListener {
+                val provider = voiceProvider()
+                if (provider is SherpaTtsProvider) {
+                    val button = this
+                    button.text = "DOWNLOADING HINDI VOICE…"
+                    provider.prefetch { message ->
+                        button.text = "DOWNLOAD HINDI VOICE · 65 MB"
+                        status.text = message
+                        if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = voiceProvider().status()
+                    }
+                } else {
+                    status.text = "Set VOICE to Vyom Auto or Hindi Offline first."
+                }
+            }
+        }, LinearLayout.LayoutParams(-1, dp(44)))
         settingsContent.addView(TextView(this).apply { text = "ELEVENLABS KEY (OPTIONAL)"; textSize = 11f; setTextColor(Color.LTGRAY) })
         elevenLabsKeyInput = EditText(this).apply {
             hint = "ElevenLabs API key"; setSingleLine(true)
@@ -1619,6 +1639,13 @@ class MainActivity : Activity() {
         restoreChatMessages()
         applyThemeAccent()
         showHome()
+        // F3: pre-fetch the Hindi voice on first run so it is ready before the first speak.
+        io.execute {
+            runCatching {
+                val provider = voiceProvider()
+                if (provider is SherpaTtsProvider) provider.prefetch { }
+            }
+        }
         chatReady = true
         sendButton.isEnabled = true
         if (api.hasPairingCode()) {
@@ -3800,7 +3827,13 @@ class MainActivity : Activity() {
     private val autonomy get() = Autonomy.restore(settingsPrefs.getString("owner_autonomy", null))
     private val stopped get() = controlKillSwitch || controlPrefs.getBoolean("kill_switch", false)
     private val sendTrace = ArrayDeque<String>()
-    private val telecomQuota = TelecomQuota()
+    // F2 (owner): SMS/call limits removed — daily quotas unlimited, cooldown off.
+    // G4 new-number CONFIRM and STOP remain enforced inside TelecomSafetyPolicy.decide().
+    private val telecomQuota = TelecomQuota(
+        dailyCallLimit = Int.MAX_VALUE,
+        dailyMessageLimit = Int.MAX_VALUE,
+        perNumberCooldownMs = 0L,
+    )
     private val telecomContactPrefs by lazy {
         val key = androidx.security.crypto.MasterKey.Builder(applicationContext)
             .setKeyScheme(androidx.security.crypto.MasterKey.KeyScheme.AES256_GCM).build()
@@ -4715,6 +4748,7 @@ class MainActivity : Activity() {
             return
         }
         val tools = allowTools && !stopped
+        voiceReplyInterrupted = false
         // C3: when tools are structurally off, tell the model the real reason for THIS turn.
         val fileBlock = if (fileText == null || fileName == null) "" else
             "\n\nAttached file '$fileName' from the owner (verbatim" +
@@ -4733,6 +4767,7 @@ class MainActivity : Activity() {
                 val brain = NvidiaBrain(secureVoicePrefs().getString("nvidia_api_key", "").orEmpty(), nvidiaConfig,
                     active = { !isDestroyed && (!tools || (generation == uiAgentGeneration && !stopped)) },
                     onLimit = { runOnUiThread { status.text = "NVIDIA limit reached • backing off" } })
+                var spokenUpTo = 0
                 val response = try {
                     // M3: attached-file turns seed the model pick with the full prompt so
                     // BrainPolicy.model() selects ULTRA (code analysis) deterministically.
@@ -4743,6 +4778,26 @@ class MainActivity : Activity() {
                             if (item.state == "running" && generation == uiAgentGeneration && !stopped) {
                                 item.reply = partial
                                 renderChatMessages()
+                                // F1: speak complete sentences while the answer is still streaming
+                                // so voice feels live instead of one blob after generation ends.
+                                if (voiceLoopEnabled && !voiceMuted && !voiceReplyInterrupted) {
+                                    var end = -1
+                                    for (i in spokenUpTo until partial.length) {
+                                        val c = partial[i]
+                                        val boundary = c == '.' || c == '!' || c == '?' || c == '\n' || c == '।'
+                                        if (boundary && (i + 1 >= partial.length || partial[i + 1].isWhitespace())) { end = i; break }
+                                    }
+                                    if (end >= 0) {
+                                        val sentence = partial.substring(spokenUpTo, end + 1).trim()
+                                        spokenUpTo = end + 1
+                                        if (sentence.length >= 2) {
+                                            liveGenerationActive = true
+                                            liveStreamFinished = false
+                                            liveSentenceQueue.addLast(sentence)
+                                            pumpLiveSentenceTts()
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -4758,7 +4813,21 @@ class MainActivity : Activity() {
                     item.state = "done"
                     item.reply = reply
                     persistChatMessages()
-                    if (voiceLoopEnabled) { voiceStateMachine.replyReady(); if (::voiceTranscript.isInitialized) voiceTranscript.text = ""; speakReply(reply) { if (voiceLoopEnabled) { if (voiceStateMachine.state == VoiceState.SPEAKING) voiceStateMachine.speechFinished(); if (!listening) startVoiceInput() } } } else if (voiceRepliesEnabled && !voiceLoopEnabled) speakReply(reply)
+                    if (voiceLoopEnabled) {
+                        voiceStateMachine.replyReady()
+                        if (::voiceTranscript.isInitialized) voiceTranscript.text = ""
+                        if (spokenUpTo > 0 && !voiceReplyInterrupted) {
+                            if (spokenUpTo < reply.length) {
+                                val remainder = reply.substring(spokenUpTo).trim()
+                                if (remainder.isNotEmpty()) liveSentenceQueue.addLast(remainder)
+                            }
+                            liveGenerationActive = false
+                            liveStreamFinished = true
+                            pumpLiveSentenceTts()
+                        } else if (!voiceReplyInterrupted) {
+                            speakReply(reply) { if (voiceLoopEnabled) { if (voiceStateMachine.state == VoiceState.SPEAKING) voiceStateMachine.speechFinished(); if (!listening) startVoiceInput() } }
+                        }
+                    } else if (voiceRepliesEnabled && !voiceLoopEnabled) speakReply(reply)
                     status.text = if (chatMessages.any { it.state == "queued" || it.state == "running" }) "VYOM  •  THINKING" else "VYOM  •  READY"
                     renderChatMessages()
                 }
@@ -5830,6 +5899,16 @@ class MainActivity : Activity() {
                             liveStreamFinished = false
                             if (::micIndicator.isInitialized) micIndicator.text = "LIVE • INTERRUPTED — LISTENING"
                         }
+                        if (liveGenerationActive || liveReplySpeaking || liveSentenceTtsPlaying) {
+                            // F1 barge-in for brain-streamed replies (double-clear on live lane is harmless)
+                            voiceReplyInterrupted = true
+                            liveGenerationActive = false
+                            liveReplySpeaking = false
+                            voiceTtsProvider?.stop()
+                            liveSentenceQueue.clear()
+                            liveSentenceTtsPlaying = false
+                            liveStreamFinished = false
+                        }
                     }
                 }
             },
@@ -6029,6 +6108,10 @@ class MainActivity : Activity() {
                 liveReplySpeaking = false
                 setLiveStatus("listening")
                 if (::micIndicator.isInitialized) micIndicator.text = ""
+                if (voiceLoopEnabled && !voiceMuted) {
+                    if (voiceStateMachine.state == VoiceState.SPEAKING) voiceStateMachine.speechFinished()
+                    if (!listening) startVoiceInput()
+                }
             }
             return
         }
