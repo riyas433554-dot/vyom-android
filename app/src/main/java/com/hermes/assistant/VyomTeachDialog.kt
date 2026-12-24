@@ -30,10 +30,7 @@ internal class VyomTeachDialog(
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(18), dp(20), dp(16))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xF5121F35.toInt(), VyomDesignSpec.BACKGROUND)
-            ).apply {
+            background = GradientDrawable().apply { setColor(0xFF131319.toInt()) }.apply {
                 cornerRadius = dp(26).toFloat()
                 setStroke(dp(1), 0x7722D3EE)
             }
@@ -47,7 +44,7 @@ internal class VyomTeachDialog(
             text = "TEACH VYOM"
             textSize = 20f
             letterSpacing = 0.12f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomDesignSpec.TEXT_PRIMARY)
         })
         title.addView(TextView(activity).apply {
@@ -126,9 +123,9 @@ internal class VyomTeachDialog(
                 setTextColor(VyomDesignSpec.TEXT_SECONDARY)
                 setPadding(dp(9), dp(8), dp(9), dp(8))
                 background = GradientDrawable().apply {
-                    setColor(0x33152235)
+                    setColor(0x3316161F)
                     cornerRadius = dp(12).toFloat()
-                    setStroke(dp(1), 0x506482AA)
+                    setStroke(dp(1), 0x504C4C5E)
                 }
                 setOnClickListener { answer.setText(example); answer.setSelection(answer.text.length) }
             }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(5) })

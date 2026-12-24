@@ -32,10 +32,7 @@ internal class VyomTaskDetailDialog(
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(12))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xF5121F35.toInt(), VyomDesignSpec.BACKGROUND)
-            ).apply {
+            background = GradientDrawable().apply { setColor(0xFF131319.toInt()) }.apply {
                 cornerRadius = dp(26).toFloat()
                 setStroke(dp(1), Color.argb(110, Color.red(accent), Color.green(accent), Color.blue(accent)))
             }
@@ -50,7 +47,7 @@ internal class VyomTaskDetailDialog(
         title.addView(TextView(activity).apply {
             text = "TASK #$id"
             textSize = 20f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomDesignSpec.TEXT_PRIMARY)
         })
         title.addView(TextView(activity).apply {
@@ -96,7 +93,7 @@ internal class VyomTaskDetailDialog(
                 setTextIsSelectable(true)
                 setPadding(dp(13), dp(11), dp(13), dp(11))
                 background = GradientDrawable().apply {
-                    setColor(0xAA1B2A40.toInt())
+                    setColor(0xAA1C1C26.toInt())
                     cornerRadius = dp(14).toFloat()
                 }
             }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })

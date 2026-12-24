@@ -22,6 +22,14 @@ internal data class ContentUpdateResult(
         timingDeltaMs > 0L -> "slower +${timingDeltaMs} ms"
         else -> "same"
     }
+
+    /** PASS = applied; UP TO DATE = active package already current; FAIL = rejected or probe failure. */
+    val status: String
+        get() = when {
+            passed -> "PASS"
+            message.startsWith("Version is already active") -> "UP TO DATE"
+            else -> "FAIL"
+        }
 }
 
 internal fun interface ContentUpdateProbeRunner {
@@ -112,7 +120,7 @@ internal class ContentUpdateSlotStore(private val root: File) {
                 "rollback_to does not match the currently active slot")
         }
         if (oldVersion.isNotBlank() && oldVersion == manifest.version) {
-            return ContentUpdateResult(manifest.version, false, emptyList(), null, "Version is already active")
+            return ContentUpdateResult(manifest.version, false, emptyList(), null, "Version is already active (no changes applied)")
         }
         if (oldVersion.isNotBlank() && ContentUpdateManifest.isVersion(oldVersion) &&
             ContentUpdateManifest.isVersion(manifest.version) &&
@@ -232,7 +240,7 @@ internal class ContentUpdateSlotStore(private val root: File) {
     private fun appendHistory(result: ContentUpdateResult) {
         historyFile.parentFile?.mkdirs()
         historyFile.appendText(
-            "${System.currentTimeMillis()}|${result.version}|${if (result.passed) "PASS" else "FAIL"}|deltaMs=${result.timingDeltaMs ?: "n/a"}|probes=${result.probeResults.joinToString(",") { "${it.id}:${if (it.passed) "PASS" else "FAIL"}:${it.durationMs}ms" }}|${result.message.replace('|', '/') }\n",
+            "${System.currentTimeMillis()}|${result.version}|${result.status}|deltaMs=${result.timingDeltaMs ?: "n/a"}|probes=${result.probeResults.joinToString(",") { "${it.id}:${if (it.passed) "PASS" else "FAIL"}:${it.durationMs}ms" }}|${result.message.replace('|', '/') }\n",
             Charsets.UTF_8
         )
     }

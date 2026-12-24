@@ -36,10 +36,7 @@ internal class VyomSkillsDialog(
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(12))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xF5121F35.toInt(), VyomDesignSpec.BACKGROUND)
-            ).apply {
+            background = GradientDrawable().apply { setColor(0xFF131319.toInt()) }.apply {
                 cornerRadius = dp(26).toFloat()
                 setStroke(dp(1), Color.argb(110, Color.red(VyomDesignSpec.CYAN), Color.green(VyomDesignSpec.CYAN), Color.blue(VyomDesignSpec.CYAN)))
             }
@@ -54,7 +51,7 @@ internal class VyomSkillsDialog(
             text = "SKILLS"
             textSize = 21f
             letterSpacing = 0.14f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomDesignSpec.TEXT_PRIMARY)
         })
         title.addView(TextView(activity).apply {
@@ -170,7 +167,7 @@ internal class VyomSkillsDialog(
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(14), dp(12), dp(14), dp(12))
                 background = GradientDrawable().apply {
-                    setColor(0xAA1B2A40.toInt())
+                    setColor(0xAA1C1C26.toInt())
                     cornerRadius = dp(16).toFloat()
                     setStroke(dp(1), Color.argb(65, Color.red(VyomDesignSpec.CYAN), Color.green(VyomDesignSpec.CYAN), Color.blue(VyomDesignSpec.CYAN)))
                 }
@@ -182,7 +179,7 @@ internal class VyomSkillsDialog(
             row.addView(TextView(activity).apply {
                 text = item.label
                 textSize = 14f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                 setTextColor(VyomDesignSpec.TEXT_PRIMARY)
             }, LinearLayout.LayoutParams(0, -2, 1f))
             row.addView(TextView(activity).apply {

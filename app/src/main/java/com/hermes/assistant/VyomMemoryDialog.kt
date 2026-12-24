@@ -39,10 +39,7 @@ internal class VyomMemoryDialog(
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(12))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xF5121F35.toInt(), VyomDesignSpec.BACKGROUND)
-            ).apply {
+            background = GradientDrawable().apply { setColor(0xFF131319.toInt()) }.apply {
                 cornerRadius = dp(26).toFloat()
                 setStroke(dp(1), Color.argb(110, Color.red(accent), Color.green(accent), Color.blue(accent)))
             }
@@ -57,7 +54,7 @@ internal class VyomMemoryDialog(
             text = "MEMORY"
             textSize = 21f
             letterSpacing = 0.14f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomDesignSpec.TEXT_PRIMARY)
         })
         titleBlock.addView(TextView(activity).apply {
@@ -225,7 +222,7 @@ internal class VyomMemoryDialog(
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(13), dp(11), dp(13), dp(10))
                 background = GradientDrawable().apply {
-                    setColor(0xAA1B2A40.toInt())
+                    setColor(0xAA1C1C26.toInt())
                     cornerRadius = dp(15).toFloat()
                     setStroke(dp(1), Color.argb(70, Color.red(VyomDesignSpec.AMBER), Color.green(VyomDesignSpec.AMBER), Color.blue(VyomDesignSpec.AMBER)))
                 }

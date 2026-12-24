@@ -1,5 +1,7 @@
 package com.hermes.assistant
 
+import org.json.JSONObject
+
 /** A model can select a capability but never supply its own permissions or arguments. */
 internal enum class Autonomy {
     L1, L2, L3;
@@ -23,14 +25,16 @@ internal object BrainPolicy {
         return allowed.filter { it.second.equals(name, true) }.map { it.first }.distinct().singleOrNull()
     }
 
-    enum class Tool { NATIVE, DEVICE, WEB, GITHUB, READ, WRITE, TERMUX }
+    enum class Tool { NATIVE, DEVICE, WEB, GITHUB, READ, WRITE, TERMUX, CALL, SMS }
     data class Request(val tool: Tool, val target: String, val body: String = "") {
-        val irreversible get() = tool == Tool.WRITE || (tool == Tool.TERMUX && target.startsWith("rm "))
+        val irreversible get() = tool == Tool.WRITE || (tool == Tool.TERMUX && target.startsWith("rm ")) ||
+            tool == Tool.CALL || tool == Tool.SMS
     }
     private val file = Regex("""[A-Za-z0-9][A-Za-z0-9_.-]{0,79}""")
     private val repo = Regex("""[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}""")
     private val navigation = Regex("""(?i)(?:open [\p{L}\p{N} ]{1,60} and search for|search (?:youtube|maps) for) .+""")
     private val shell = Regex("""(?:pwd|date|ls|df -h|mkdir [A-Za-z0-9_-]{1,48}|rm [A-Za-z0-9][A-Za-z0-9_.-]{0,79})""")
+    private val smsTarget = Regex("""(\+?[0-9][0-9 .()-]{4,}[0-9])\s+(.+)""")
 
     // Exact native operations only. Legacy substring matching never sees conversation text.
     fun nativeAction(prompt: String): ActionEngine.Intent? {
@@ -62,11 +66,55 @@ internal object BrainPolicy {
                 if (file.matches(name) && body.length in 1..32768) Request(Tool.WRITE, name, body) else null
             }
             "/termux" -> Request(Tool.TERMUX, target).takeIf { shell.matches(target) }
+            "/call" -> Request(Tool.CALL, target).takeIf { TelecomSafetyPolicy.canonical(it.target) != null }
+            "/sms" -> {
+                val match = smsTarget.matchEntire(target)
+                val number = match?.groupValues?.get(1).orEmpty()
+                val message = match?.groupValues?.get(2).orEmpty()
+                if (match != null && message.length in 1..1600) Request(Tool.SMS, number, message) else null
+            }
             else -> when {
                 navigation.matches(prompt) -> Request(Tool.DEVICE, prompt)
                 nativeAction(prompt) != null -> Request(Tool.NATIVE, prompt)
                 else -> null
             }
+        }
+    }
+
+    /** A plausible contact NAME target (resolved against owner-approved contacts at execution). */
+    fun isContactName(raw: String): Boolean {
+        val t = raw.trim()
+        return t.length in 2..60 && t.any { it.isLetter() } && t.all { it.isLetter() || it in " .'-," }
+    }
+
+    /**
+     * Model-emitted tool call -> validated Request. The model supplies arguments; Kotlin checks
+     * shape and allowlists here (same validators as slash commands). TelecomSafetyPolicy /
+     * DeviceActionSafetyPolicy still run downstream unchanged - this never authorizes execution.
+     */
+    fun requestFromToolCall(name: String, args: JSONObject): Request? {
+        fun s(key: String) = args.optString(key, "").trim()
+        fun telecomTargetOk(number: String) =
+            TelecomSafetyPolicy.canonical(number) != null || isContactName(number)
+        return when (name) {
+            "device" -> s("goal").takeIf { it.length in 1..500 }?.let { Request(Tool.DEVICE, it) }
+            "native" -> s("command").takeIf { nativeAction(it) != null }?.let { Request(Tool.NATIVE, it) }
+            "web" -> s("query").takeIf { it.isNotEmpty() && it.length <= 500 }?.let { Request(Tool.WEB, it) }
+            "github" -> s("repo").takeIf { repo.matches(it) }?.let { Request(Tool.GITHUB, it) }
+            "read" -> s("file").takeIf { file.matches(it) }?.let { Request(Tool.READ, it) }
+            "write" -> {
+                val target = s("file")
+                val content = args.optString("content", "")
+                if (file.matches(target) && content.length in 1..32768) Request(Tool.WRITE, target, content) else null
+            }
+            "termux" -> s("command").takeIf { shell.matches(it) }?.let { Request(Tool.TERMUX, it) }
+            "call" -> s("number").takeIf { telecomTargetOk(it) }?.let { Request(Tool.CALL, it) }
+            "sms" -> {
+                val number = s("number")
+                val message = args.optString("message", "")
+                if (telecomTargetOk(number) && message.length in 1..1600) Request(Tool.SMS, number, message) else null
+            }
+            else -> null
         }
     }
 }

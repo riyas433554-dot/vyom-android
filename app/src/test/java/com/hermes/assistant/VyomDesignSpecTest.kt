@@ -6,16 +6,49 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VyomDesignSpecTest {
-    @Test fun designTokensMatchTheSuppliedHudReference() {
-        assertEquals(0xFF070B14.toInt(), VyomDesignSpec.BACKGROUND)
-        assertEquals(0xFF0F1A2E.toInt(), VyomDesignSpec.GLASS)
+    @Test fun designTokensMatchTheObsidianGraphitePalette() {
+        assertEquals(0xFF0E0E13.toInt(), VyomDesignSpec.BACKGROUND)
+        assertEquals(0xFF16161F.toInt(), VyomDesignSpec.GLASS)
         assertEquals(0xFF22D3EE.toInt(), VyomDesignSpec.CYAN)
         assertEquals(0xFF8B5CF6.toInt(), VyomDesignSpec.VIOLET)
         assertEquals(0xFFFBBF24.toInt(), VyomDesignSpec.AMBER)
         assertEquals(0xFF34D399.toInt(), VyomDesignSpec.GREEN)
         assertEquals(0xFFF43F5E.toInt(), VyomDesignSpec.ROSE)
-        assertEquals(0xFFE6F1FF.toInt(), VyomDesignSpec.TEXT_PRIMARY)
-        assertEquals(0xFF8FA3BF.toInt(), VyomDesignSpec.TEXT_SECONDARY)
+        assertEquals(0xFFE8E8EF.toInt(), VyomDesignSpec.TEXT_PRIMARY)
+        assertEquals(0xFF9C9CAD.toInt(), VyomDesignSpec.TEXT_SECONDARY)
+    }
+
+    @Test fun spacingAndTypeGridsAreEightPointBased() {
+        assertEquals(listOf(4, 8, 16, 24, 32, 48), VyomDesignSpec.spacingGridDp)
+        VyomDesignSpec.spacingGridDp.forEach { step ->
+            assertTrue("spacing step must be a multiple of 4: $step", step % 4 == 0)
+        }
+        listOf(8, 16, 24, 32, 48).forEach { step ->
+            assertTrue("major step missing from grid: $step", VyomDesignSpec.spacingGridDp.contains(step))
+        }
+        assertEquals(listOf(10, 12, 14, 16, 18, 24, 32, 40), VyomDesignSpec.typeScaleSp)
+    }
+
+    @Test fun settingsHubGroupsRouteOnlyToExistingDestinations() {
+        val ids = VyomDesignSpec.drawerItems.map { it.id }.toSet()
+        assertEquals(listOf("assistant", "brain", "safety", "system"),
+            VyomDesignSpec.settingsHubGroups.map { it.id })
+        VyomDesignSpec.settingsHubGroups.forEach { group ->
+            assertTrue("${group.id} group must not be empty", group.destinations.isNotEmpty())
+            group.destinations.forEach { id ->
+                assertTrue("${group.id} -> unknown destination $id", ids.contains(id))
+                assertTrue("hub must not self-route: $id", id != "settings")
+            }
+        }
+        val flat = VyomDesignSpec.settingsHubGroups.flatMap { it.destinations }
+        assertEquals("hub destinations must be unique", flat.size, flat.distinct().size)
+    }
+
+    @Test fun liveActivityDestinationIsExposedAndEnabled() {
+        val item = VyomDesignSpec.drawerItems.firstOrNull { it.id == "activity" }
+        assertTrue("activity drawer destination missing", item != null && item.enabled)
+        assertEquals("Assistant", item!!.section)
+        assertTrue(VyomDesignSpec.visibleDrawerItems().any { it.id == "activity" })
     }
 
     @Test fun bottomNavigationMatchesFivePrimaryDestinations() {
@@ -81,7 +114,9 @@ class VyomDesignSpecTest {
 
     @Test fun drawerShowsOnlyImplementedDestinationsAndNeverRendersSoonPlaceholders() {
         val visibleIds = VyomDesignSpec.visibleDrawerItems().map { it.id }
-        assertTrue(visibleIds.containsAll(listOf("home", "automations", "tasks", "control", "skills", "memory")))
+        // automations left the drawer in the owner-approved prune (A3b); the Settings
+        // hub still routes to it, so the destination itself remains reachable.
+        assertTrue(visibleIds.containsAll(listOf("home", "tasks", "control", "skills", "memory")))
         assertFalse(visibleIds.any { it in setOf("animations", "videos", "images", "vfx", "cgi", "sfx", "icons") })
         assertEquals(visibleIds.size, visibleIds.distinct().size)
     }
