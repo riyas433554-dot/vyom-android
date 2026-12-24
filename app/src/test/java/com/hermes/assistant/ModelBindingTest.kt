@@ -28,6 +28,10 @@ class ModelBindingTest {
             BrainPolicy.requestFromToolCall("call", args("number" to "9876543210")))
         assertEquals(BrainPolicy.Request(BrainPolicy.Tool.SMS, "9876543210", "come home"),
             BrainPolicy.requestFromToolCall("sms", args("number" to "9876543210", "message" to "come home")))
+        assertEquals(BrainPolicy.Request(BrainPolicy.Tool.CONFIG, "orb_overlay", "on"),
+            BrainPolicy.requestFromToolCall("config", args("key" to "orb_overlay", "value" to "on")))
+        assertEquals(BrainPolicy.Request(BrainPolicy.Tool.CONFIG, "wake_always_on", ""),
+            BrainPolicy.requestFromToolCall("config", args("key" to "wake_always_on")))
     }
 
     @Test fun invalidModelCallsAreRejected() {
@@ -44,6 +48,10 @@ class ModelBindingTest {
         assertNull(BrainPolicy.requestFromToolCall("device", args("goal" to "")))
         assertNull(BrainPolicy.requestFromToolCall("web", args("query" to "")))
         assertNull(BrainPolicy.requestFromToolCall("native", args("command" to "volume x")))
+        assertNull(BrainPolicy.requestFromToolCall("config", args("key" to "factory_reset", "value" to "on")))
+        assertNull(BrainPolicy.requestFromToolCall("config", args("key" to "orb_overlay", "value" to "explode")))
+        assertNull(BrainPolicy.requestFromToolCall("config", args("value" to "on")))
+        assertNull(BrainPolicy.requestFromToolCall("config", args("key" to "wake_always_on", "value" to "yes")))
     }
 
     @Test fun contactNamesAreValidTelecomTargetsButOnlyResolveOwnerSide() {

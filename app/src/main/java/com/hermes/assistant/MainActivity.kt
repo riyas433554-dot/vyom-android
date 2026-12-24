@@ -4166,6 +4166,10 @@ class MainActivity : Activity() {
             executeClassifiedDeviceAction(action, "chat", ::result)
             return
         }
+        if (request.tool == BrainPolicy.Tool.CONFIG) {
+            return authorize("${request.tool}: ${request.target}", false, ::result,
+                { executeConfigRequest(request, generation, ::result) }, forceConfirm = false)
+        }
         if (request.tool == BrainPolicy.Tool.DEVICE) {
             if (request.target.length > 500 || !getSharedPreferences("vyom_skill_registry", MODE_PRIVATE).getBoolean("ui_agent", true)) {
                 return result("UI agent disabled or goal exceeds 500 characters.")
@@ -4209,6 +4213,55 @@ class MainActivity : Activity() {
         Autonomy.L1 -> UiAgentPolicy.ConfirmationMode.ALWAYS_ASK
         Autonomy.L2 -> UiAgentPolicy.ConfirmationMode.RISKY_ASK
         Autonomy.L3 -> UiAgentPolicy.ConfirmationMode.TRUSTED
+    }
+
+    /**
+     * J1 self-config: Vyom changes its own owner-declared settings from chat/home voice.
+     * Whitelisted keys only (validated again in BrainPolicy); mirrors the Settings-button
+     * behavior exactly for wake and the Control-panel behavior exactly for the orb overlay.
+     */
+    private fun executeConfigRequest(request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        val key = request.target
+        val value = request.body.trim().lowercase()
+        if (generation != uiAgentGeneration || stopped || isFinishing || isDestroyed)
+            return result("Control stopped or changed. Nothing changed.")
+        logControlAction("Config $key ${if (value.isEmpty()) "read" else value}", "applied", "chat")
+        when (key) {
+            "wake_always_on" -> {
+                val current = settingsPrefs.getBoolean("wake_always_on", false)
+                if (value.isEmpty()) return result("wake_always_on=${if (current) "on" else "off"}")
+                val next = value == "on"
+                settingsPrefs.edit().putBoolean("wake_always_on", next).apply()
+                if (next) {
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                        startWakeService()
+                    else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_RECORD_AUDIO)
+                } else stopWakeService()
+                val micPending = next &&
+                    checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                result("wake_always_on=$value${if (micPending) " (mic permission asked - allow it, then I can verify the service)" else ""}")
+            }
+            "orb_overlay" -> {
+                val running = VyomOrbService.running
+                if (value.isEmpty()) return result("orb_overlay=${if (running) "on" else "off"}")
+                if (value == "on") {
+                    if (running) result("orb_overlay=on already.")
+                    else if (!VyomOrbService.ensureGrant(this)) {
+                        try { startActivity(VyomOrbService.grantIntent(this)) } catch (_: Exception) {}
+                        result("orb_overlay needs the Display-over-other-apps grant. I opened the Android page - allow it, then ask me again.")
+                    } else {
+                        VyomOrbService.start(this)
+                        result("orb_overlay=on - floating orb started.")
+                    }
+                } else {
+                    if (running) {
+                        VyomOrbService.stop(this)
+                        result("orb_overlay=off.")
+                    } else result("orb_overlay=off already.")
+                }
+            }
+            else -> result("Unknown setting '$key'. Allowed: orb_overlay, wake_always_on.")
+        }
     }
 
     private fun sendMessage() {

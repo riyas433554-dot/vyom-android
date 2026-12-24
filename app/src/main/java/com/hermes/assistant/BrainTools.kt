@@ -59,6 +59,7 @@ internal object BrainTools {
             }
             BrainPolicy.Tool.NATIVE, BrainPolicy.Tool.DEVICE -> error("Use the device executor")
             BrainPolicy.Tool.CALL, BrainPolicy.Tool.SMS -> error("Use the telecom executor")
+            BrainPolicy.Tool.CONFIG -> error("Use the settings executor")
         }
     }
 }

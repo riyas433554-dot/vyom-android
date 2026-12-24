@@ -25,7 +25,7 @@ internal object BrainPolicy {
         return allowed.filter { it.second.equals(name, true) }.map { it.first }.distinct().singleOrNull()
     }
 
-    enum class Tool { NATIVE, DEVICE, WEB, GITHUB, READ, WRITE, TERMUX, CALL, SMS }
+    enum class Tool { NATIVE, DEVICE, WEB, GITHUB, READ, WRITE, TERMUX, CALL, SMS, CONFIG }
     data class Request(val tool: Tool, val target: String, val body: String = "") {
         val irreversible get() = tool == Tool.WRITE || (tool == Tool.TERMUX && target.startsWith("rm ")) ||
             tool == Tool.CALL || tool == Tool.SMS
@@ -35,6 +35,11 @@ internal object BrainPolicy {
     private val navigation = Regex("""(?i)(?:open [\p{L}\p{N} ]{1,60} and search for|search (?:youtube|maps) for) .+""")
     private val shell = Regex("""(?:pwd|date|ls|df -h|mkdir [A-Za-z0-9_-]{1,48}|rm [A-Za-z0-9][A-Za-z0-9_.-]{0,79})""")
     private val smsTarget = Regex("""(\+?[0-9][0-9 .()-]{4,}[0-9])\s+(.+)""")
+    /** Owner-declared self-config surface: only these keys exist, only these values apply. */
+    private val configValues = mapOf(
+        "orb_overlay" to setOf("on", "off"),
+        "wake_always_on" to setOf("on", "off")
+    )
 
     // Exact native operations only. Legacy substring matching never sees conversation text.
     fun nativeAction(prompt: String): ActionEngine.Intent? {
@@ -113,6 +118,12 @@ internal object BrainPolicy {
                 val number = s("number")
                 val message = args.optString("message", "")
                 if (telecomTargetOk(number) && message.length in 1..1600) Request(Tool.SMS, number, message) else null
+            }
+            "config" -> {
+                val key = s("key")
+                val value = s("value").lowercase()
+                if (key in configValues && (value.isEmpty() || value in configValues.getValue(key)))
+                    Request(Tool.CONFIG, key, value) else null
             }
             else -> null
         }

@@ -15,7 +15,8 @@ internal object ToolSearch {
         BrainPolicy.Tool.WRITE to "Write or save text to a private note file",
         BrainPolicy.Tool.TERMUX to "Run a supported Termux command and return stdout",
         BrainPolicy.Tool.CALL to "Place a phone call to a phone number or an owner-approved contact name",
-        BrainPolicy.Tool.SMS to "Send an SMS to a phone number or owner-approved contact name; text from the owner message"
+        BrainPolicy.Tool.SMS to "Send an SMS to a phone number or owner-approved contact name; text from the owner message",
+        BrainPolicy.Tool.CONFIG to "Read or change Vyom's own settings on the owner's behalf (self-config): orb_overlay, wake_always_on"
     )
     /** Full tool list offered every turn — the model selects intent; Kotlin validates arguments later. */
     fun allSchemas(): JSONArray {
@@ -51,6 +52,9 @@ internal object ToolSearch {
         add("sms", descriptions.getValue(BrainPolicy.Tool.SMS),
             JSONObject().put("number", str("Phone number or approved contact name"))
                 .put("message", str("Message text")), listOf("number", "message"))
+        add("config", descriptions.getValue(BrainPolicy.Tool.CONFIG),
+            JSONObject().put("key", str("Setting name: orb_overlay | wake_always_on"))
+                .put("value", str("'on' or 'off' to set it; omit or empty to read the current value")), listOf("key"))
         return tools
     }
 
