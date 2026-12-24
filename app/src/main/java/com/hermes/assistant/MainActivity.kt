@@ -682,7 +682,7 @@ class MainActivity : Activity() {
         }
         settingsContent.addView(voicePresetButton, LinearLayout.LayoutParams(-1, dp(44)))
         settingsContent.addView(Button(this).apply {
-            text = "DOWNLOAD HINDI VOICE · 65 MB"
+            text = "DOWNLOAD HINDI VOICE · 75 MB"
             contentDescription = "Pre-download the offline Hindi voice model"
             setOnClickListener {
                 val provider = voiceProvider()
@@ -690,7 +690,7 @@ class MainActivity : Activity() {
                     val button = this
                     button.text = "DOWNLOADING HINDI VOICE…"
                     provider.prefetch { message ->
-                        button.text = "DOWNLOAD HINDI VOICE · 65 MB"
+                        button.text = "DOWNLOAD HINDI VOICE · 75 MB"
                         status.text = message
                         if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = voiceProvider().status()
                     }
@@ -5701,7 +5701,7 @@ class MainActivity : Activity() {
         voiceTtsProvider = voiceProvider()
         if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = voiceTtsProvider?.status()
         VyomWakeGate.ttsPlaying = voiceTtsProvider != null
-        voiceTtsProvider?.speak(reply.trim(), { runOnUiThread { VyomWakeGate.ttsPlaying = false; lastTtsFinishedAt = System.currentTimeMillis(); onComplete?.invoke() } }, { error ->
+        voiceTtsProvider?.speak(TtsTextSanitizer.clean(reply), { runOnUiThread { VyomWakeGate.ttsPlaying = false; lastTtsFinishedAt = System.currentTimeMillis(); onComplete?.invoke() } }, { error ->
             runOnUiThread { VyomWakeGate.ttsPlaying = false; if (::micIndicator.isInitialized) micIndicator.text = "VOICE ERROR"; onComplete?.invoke() }
         })
     }
@@ -6143,7 +6143,7 @@ class MainActivity : Activity() {
         liveReplySpeaking = true
         setLiveStatus("speaking")
         VyomWakeGate.ttsPlaying = voiceTtsProvider != null
-        voiceTtsProvider?.speak(sentence, {
+        voiceTtsProvider?.speak(TtsTextSanitizer.clean(sentence), {
             runOnUiThread {
                 VyomWakeGate.ttsPlaying = false
                 lastTtsFinishedAt = System.currentTimeMillis()
