@@ -295,6 +295,15 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(voiceStopReceiver, voiceStopFilter, Context.RECEIVER_NOT_EXPORTED)
         else @Suppress("DEPRECATION") registerReceiver(voiceStopReceiver, voiceStopFilter)
         voiceStopReceiverRegistered = true
+        // N2: always-on wake — the wake service hands off in-process to the voice pipeline.
+        VyomWakeGate.listener = {
+            runOnUiThread {
+                if (!isDestroyed && !isFinishing && !voiceLoopEnabled) toggleVoiceInput()
+            }
+        }
+        if (settingsPrefs.getBoolean("wake_always_on", false) &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        ) startWakeService()
         api = VyomApiClient(applicationContext)
         memoryStore = VyomMemoryStore(applicationContext)
         memoryStore.ensureCorePrinciples()
@@ -688,6 +697,19 @@ class MainActivity : Activity() {
                 } else {
                     status.text = "Set VOICE to Vyom Auto or Hindi Offline first."
                 }
+            }
+        }, LinearLayout.LayoutParams(-1, dp(44)))
+        settingsContent.addView(Button(this).apply {
+            text = if (settingsPrefs.getBoolean("wake_always_on", false)) "ALWAYS-ON WAKE · ON" else "ALWAYS-ON WAKE · OFF"
+            contentDescription = "Toggle always-on wake word detection"
+            setOnClickListener {
+                val next = !settingsPrefs.getBoolean("wake_always_on", false)
+                settingsPrefs.edit().putBoolean("wake_always_on", next).apply()
+                text = if (next) "ALWAYS-ON WAKE · ON" else "ALWAYS-ON WAKE · OFF"
+                if (next) {
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startWakeService()
+                    else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_RECORD_AUDIO)
+                } else stopWakeService()
             }
         }, LinearLayout.LayoutParams(-1, dp(44)))
         settingsContent.addView(TextView(this).apply { text = "ELEVENLABS KEY (OPTIONAL)"; textSize = 11f; setTextColor(Color.LTGRAY) })
@@ -5678,8 +5700,9 @@ class MainActivity : Activity() {
         voiceTtsProvider?.stop()
         voiceTtsProvider = voiceProvider()
         if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = voiceTtsProvider?.status()
-        voiceTtsProvider?.speak(reply.trim(), { runOnUiThread { lastTtsFinishedAt = System.currentTimeMillis(); onComplete?.invoke() } }, { error ->
-            runOnUiThread { if (::micIndicator.isInitialized) micIndicator.text = "VOICE ERROR"; onComplete?.invoke() }
+        VyomWakeGate.ttsPlaying = voiceTtsProvider != null
+        voiceTtsProvider?.speak(reply.trim(), { runOnUiThread { VyomWakeGate.ttsPlaying = false; lastTtsFinishedAt = System.currentTimeMillis(); onComplete?.invoke() } }, { error ->
+            runOnUiThread { VyomWakeGate.ttsPlaying = false; if (::micIndicator.isInitialized) micIndicator.text = "VOICE ERROR"; onComplete?.invoke() }
         })
     }
     private fun toggleVoiceInput() {
@@ -6119,8 +6142,10 @@ class MainActivity : Activity() {
         liveSentenceTtsPlaying = true
         liveReplySpeaking = true
         setLiveStatus("speaking")
+        VyomWakeGate.ttsPlaying = voiceTtsProvider != null
         voiceTtsProvider?.speak(sentence, {
             runOnUiThread {
+                VyomWakeGate.ttsPlaying = false
                 lastTtsFinishedAt = System.currentTimeMillis()
                 liveSentenceTtsPlaying = false
                 liveReplySpeaking = false
@@ -6128,6 +6153,7 @@ class MainActivity : Activity() {
             }
         }, {
             runOnUiThread {
+                VyomWakeGate.ttsPlaying = false
                 liveSentenceTtsPlaying = false
                 liveReplySpeaking = false
                 pumpLiveSentenceTts()
@@ -6182,6 +6208,17 @@ class MainActivity : Activity() {
         try { stopService(Intent(this, VoiceForegroundService::class.java)) } catch (_: Exception) {}
     }
 
+    private fun startWakeService() {
+        val intent = Intent(this, VyomWakeService::class.java)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+        } catch (_: Exception) {}
+    }
+
+    private fun stopWakeService() {
+        try { stopService(Intent(this, VyomWakeService::class.java)) } catch (_: Exception) {}
+    }
+
     private fun stopVoiceInput(cancel: Boolean, updateStatus: Boolean = true) {
         listening = false
         liveSttCapture?.stop()
@@ -6203,7 +6240,10 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQUEST_RECORD_AUDIO) {
-            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startVoiceInput()
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                if (settingsPrefs.getBoolean("wake_always_on", false)) startWakeService()
+                startVoiceInput()
+            }
             else {
                 micIndicator.text = "MIC PERMISSION DENIED"
                 micIndicator.contentDescription = "Microphone permission denied"
