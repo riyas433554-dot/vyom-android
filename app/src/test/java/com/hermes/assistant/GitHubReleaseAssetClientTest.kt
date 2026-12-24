@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GitHubReleaseAssetClientTest {
-    @Test fun requestsABoundedReleaseWindowAndAvoidsTheLargeThirtyReleaseFixture() {
+    @Test fun requestsOnlyOneReleaseAndAvoidsTheLargeThirtyReleaseFixture() {
         val largeHistoricalFeed = buildString {
             append("[")
             repeat(30) { index ->
@@ -19,12 +19,12 @@ class GitHubReleaseAssetClientTest {
             append("]")
         }
         assertTrue(largeHistoricalFeed.toByteArray().size > 512 * 1024)
-        val smallWindow = """[{"id":999,"draft":false,"assets":[]},{"id":998,"draft":false,"assets":[]},{"id":997,"draft":false,"assets":[]},{"id":996,"draft":false,"assets":[]},{"id":995,"draft":false,"assets":[]}]"""
+        val newestOnly = """[{"id":999,"draft":false,"assets":[]}]"""
         val server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
-                return if (request.requestUrl?.queryParameter("per_page") == "5") {
-                    MockResponse().setResponseCode(200).setBody(smallWindow)
+                return if (request.requestUrl?.queryParameter("per_page") == "1") {
+                    MockResponse().setResponseCode(200).setBody(newestOnly)
                 } else {
                     MockResponse().setResponseCode(200).setBody(largeHistoricalFeed)
                 }
@@ -34,11 +34,11 @@ class GitHubReleaseAssetClientTest {
         try {
             val client = GitHubReleaseAssetClient(
                 tokenProvider = { "test-token" },
-                releasesUrl = server.url("/repos/riyas433554-dot/vyom-android/releases?per_page=5").toString()
+                releasesUrl = server.url("/repos/riyas433554-dot/vyom-android/releases?per_page=1").toString()
             )
-            assertEquals(smallWindow, client.readReleases(512 * 1024))
+            assertEquals(newestOnly, client.readReleases(512 * 1024))
             val request = server.takeRequest()
-            assertEquals("5", request.requestUrl?.queryParameter("per_page"))
+            assertEquals("1", request.requestUrl?.queryParameter("per_page"))
             assertEquals("Bearer test-token", request.getHeader("Authorization"))
         } finally {
             server.shutdown()

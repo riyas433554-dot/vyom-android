@@ -19,19 +19,7 @@ class OrbRenderer : GLSurfaceView.Renderer {
     @Volatile var liteMode: Boolean = false
     @Volatile var audioLevel: Float = 0f
 
-    private val particleCount = 4200
-    private val sphereCount = 3000 // core particle sphere
-    private val haloEnd = 3600      // soft halo shell (faint, larger radius)
-    // energy arcs: 3 tilted rings x 200 points, each orbiting at its own speed
-    private val arcStride = 200
-    private val arcPhase = FloatArray(3)
-    private val arcU = arrayOf(
-        floatArrayOf(1f, 0f, 0f), floatArrayOf(1f, 0f, 0f), floatArrayOf(0f, 1f, 0f)
-    )
-    private val arcV = arrayOf(
-        floatArrayOf(0f, 1f, 0f), floatArrayOf(0f, 0f, 1f), floatArrayOf(0f, 0f, 1f)
-    )
-    private val arcSpeed = floatArrayOf(0.018f, -0.026f, 0.013f)
+    private val particleCount = 3000
     private val positions = FloatArray(particleCount * 3)
     private val colors = FloatArray(particleCount * 4)
     private val random = Random(73)
@@ -49,9 +37,7 @@ class OrbRenderer : GLSurfaceView.Renderer {
     private lateinit var colorBuffer: FloatBuffer
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        // E1: clear to the Obsidian page color (#0E0E13) — transparent clears
-        // composite as an opaque black box on some devices (owner's screenshots).
-        GLES20.glClearColor(0.0549f, 0.0549f, 0.0745f, 1f)
+        GLES20.glClearColor(0f, 0f, 0f, 0f)
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE)
 
@@ -90,7 +76,7 @@ class OrbRenderer : GLSurfaceView.Renderer {
         colorBuffer = ByteBuffer.allocateDirect(colors.size * 4)
             .order(ByteOrder.nativeOrder()).asFloatBuffer()
 
-        for (i in 0 until sphereCount) {
+        for (i in 0 until particleCount) {
             val index = i * 3
             val z = random.nextFloat() * 2f - 1f
             val theta = random.nextFloat() * (Math.PI.toFloat() * 2f)
@@ -104,29 +90,6 @@ class OrbRenderer : GLSurfaceView.Renderer {
             colors[ci + 1] = 0.83f
             colors[ci + 2] = 0.93f
             colors[ci + 3] = 0.85f
-        }
-        // B2: faint halo shell — same sphere distribution, pushed out for glow.
-        for (i in sphereCount until haloEnd) {
-            val index = i * 3
-            val z = random.nextFloat() * 2f - 1f
-            val theta = random.nextFloat() * (Math.PI.toFloat() * 2f)
-            val r = (1f - z * z).coerceAtLeast(0f).let { sqrt(it) } * 1.24f
-            positions[index] = cos(theta) * r
-            positions[index + 1] = sin(theta) * r
-            positions[index + 2] = z * 1.24f
-            val ci = i * 4
-            colors[ci] = 0.13f
-            colors[ci + 1] = 0.83f
-            colors[ci + 2] = 0.93f
-            colors[ci + 3] = 0.12f
-        }
-        // B2: arcs get placeholder positions here; onDrawFrame orbits them.
-        for (i in haloEnd until particleCount) {
-            val ci = i * 4
-            colors[ci] = 0.13f
-            colors[ci + 1] = 0.83f
-            colors[ci + 2] = 0.93f
-            colors[ci + 3] = 0.62f
         }
     }
 
@@ -158,34 +121,7 @@ class OrbRenderer : GLSurfaceView.Renderer {
             colors[ci] = rgb[0]
             colors[ci + 1] = rgb[1]
             colors[ci + 2] = rgb[2]
-            val baseAlpha = when {
-                i < sphereCount -> 0.85f
-                i < haloEnd -> 0.12f
-                else -> 0.62f
-            }
-            colors[ci + 3] = when (visualMode) {
-                4 -> baseAlpha * 0.4f
-                5 -> (baseAlpha * 1.13f).coerceAtMost(1f)
-                else -> baseAlpha
-            }
-        }
-
-        // B2: energy arcs orbit at their own speeds — the orb feels alive.
-        val arcRadius = 1.34f
-        for (k in 0 until 3) {
-            val u = arcU[k]
-            val v = arcV[k]
-            val phase = arcPhase[k]
-            for (j in 0 until arcStride) {
-                val t = phase + j.toFloat() / arcStride * (Math.PI.toFloat() * 2f)
-                val c = cos(t)
-                val s = sin(t)
-                val idx = (haloEnd + k * arcStride + j) * 3
-                positions[idx] = (c * u[0] + s * v[0]) * arcRadius
-                positions[idx + 1] = (c * u[1] + s * v[1]) * arcRadius
-                positions[idx + 2] = (c * u[2] + s * v[2]) * arcRadius
-            }
-            arcPhase[k] += arcSpeed[k] * (if (reduceMotion || liteMode) 0.25f else 1f)
+            colors[ci + 3] = if (visualMode == 4) 0.34f else if (visualMode == 5) 0.96f else 0.85f
         }
 
         positionBuffer.clear()
@@ -195,11 +131,7 @@ class OrbRenderer : GLSurfaceView.Renderer {
 
         GLES20.glUseProgram(program)
         GLES20.glUniformMatrix4fv(matrixHandle, 1, false, vp, 0)
-        GLES20.glUniform1f(
-            pointSizeHandle,
-            (if (liteMode) 3.5f else 5.5f) + audioLevel.coerceIn(0f, 1f) * 5f +
-                (if (liteMode) 0f else sin(angle * 2f) * 0.7f) // B2: slow breathing
-        )
+        GLES20.glUniform1f(pointSizeHandle, (if (liteMode) 3.5f else 5.5f) + audioLevel.coerceIn(0f, 1f) * 5f)
         GLES20.glEnableVertexAttribArray(positionHandle)
         GLES20.glEnableVertexAttribArray(colorHandle)
         GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT, false, 0, positionBuffer)

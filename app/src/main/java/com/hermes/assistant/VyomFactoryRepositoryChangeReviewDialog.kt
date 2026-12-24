@@ -34,7 +34,7 @@ internal class VyomFactoryRepositoryChangeReviewDialog(
             content.addView(TextView(activity).apply {
                 text = label
                 textSize = 11f
-                typeface = Typeface.DEFAULT
+                typeface = Typeface.DEFAULT_BOLD
                 setPadding(0, 10, 0, 2)
             })
             content.addView(TextView(activity).apply {

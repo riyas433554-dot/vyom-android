@@ -13,24 +13,17 @@ import java.util.zip.ZipInputStream
  * On-device English Vosk fallback. The small model is downloaded once on first use,
  * extracted into app-private storage, and then reused offline. No audio leaves the device.
  */
-internal class VoskOfflineStt(private val context: Context, private val lang: String = "en") : AutoCloseable {
+internal class VoskOfflineStt(private val context: Context) : AutoCloseable {
     private var model: Model? = null
     private var recognizer: Recognizer? = null
 
-    private val modelDirName = if (lang == "hi") "vosk-model-small-hi-0.22" else "vosk-model-small-en-us-0.15"
-    private val modelUrl = if (lang == "hi") {
-        "https://alphacephei.com/vosk/models/vosk-model-small-hi-0.22.zip"
-    } else {
-        "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
-    }
-
     fun prepare(onStatus: (String) -> Unit): Boolean {
         return try {
-            val root = File(context.filesDir, modelDirName)
+            val root = File(context.filesDir, "vosk-model-small-en-us-0.15")
             if (!File(root, "am").exists()) {
-                onStatus(if (lang == "hi") "DOWNLOADING OFFLINE HINDI MODEL · 42 MB" else "DOWNLOADING OFFLINE ENGLISH MODEL")
+                onStatus("DOWNLOADING OFFLINE ENGLISH MODEL")
                 val zip = File(context.cacheDir, "vosk-model.zip")
-                val connection = (URL(modelUrl).openConnection() as HttpURLConnection).apply {
+                val connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 15000
                     readTimeout = 60000
                     instanceFollowRedirects = true

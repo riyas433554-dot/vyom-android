@@ -43,7 +43,10 @@ internal class VyomAuditLogDialog(
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(12))
-            background = GradientDrawable().apply { setColor(0xFF131319.toInt()) }.apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xF5121F35.toInt(), VyomDesignSpec.BACKGROUND)
+            ).apply {
                 cornerRadius = dp(26).toFloat()
                 setStroke(dp(1), Color.argb(110, Color.red(VyomDesignSpec.ROSE), Color.green(VyomDesignSpec.ROSE), Color.blue(VyomDesignSpec.ROSE)))
             }
@@ -57,7 +60,7 @@ internal class VyomAuditLogDialog(
             text = "AUDIT LOG"
             textSize = 21f
             letterSpacing = 0.12f
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setTextColor(VyomDesignSpec.TEXT_PRIMARY)
         })
         title.addView(TextView(activity).apply {
@@ -107,7 +110,7 @@ internal class VyomAuditLogDialog(
                 setPadding(dp(8), dp(8), dp(8), dp(8))
                 setTextColor(if (filter == key) VyomDesignSpec.BACKGROUND else VyomDesignSpec.TEXT_SECONDARY)
                 background = GradientDrawable().apply {
-                    setColor(if (filter == key) VyomDesignSpec.ROSE else 0x441E1E2A)
+                    setColor(if (filter == key) VyomDesignSpec.ROSE else 0x441B2B42)
                     cornerRadius = dp(999).toFloat()
                 }
                 setOnClickListener {
@@ -116,7 +119,7 @@ internal class VyomAuditLogDialog(
                         if (child is TextView) {
                             val active = child.text.toString().equals(key, true)
                             child.setTextColor(if (active) VyomDesignSpec.BACKGROUND else VyomDesignSpec.TEXT_SECONDARY)
-                            (child.background as? GradientDrawable)?.setColor(if (active) VyomDesignSpec.ROSE else 0x441E1E2A)
+                            (child.background as? GradientDrawable)?.setColor(if (active) VyomDesignSpec.ROSE else 0x441B2B42)
                         }
                     }
                     render()
@@ -225,7 +228,7 @@ internal class VyomAuditLogDialog(
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(13), dp(11), dp(13), dp(10))
                 background = GradientDrawable().apply {
-                    setColor(0xAA1C1C26.toInt())
+                    setColor(0xAA1B2A40.toInt())
                     cornerRadius = dp(15).toFloat()
                     setStroke(dp(1), Color.argb(70, Color.red(color), Color.green(color), Color.blue(color)))
                 }
@@ -236,7 +239,7 @@ internal class VyomAuditLogDialog(
             card.addView(TextView(activity).apply {
                 text = action
                 textSize = 13f
-                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 setTextColor(VyomDesignSpec.TEXT_PRIMARY)
             })
             card.addView(TextView(activity).apply {

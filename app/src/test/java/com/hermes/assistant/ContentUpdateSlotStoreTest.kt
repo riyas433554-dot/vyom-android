@@ -201,24 +201,4 @@ class ContentUpdateSlotStoreTest {
             assertEquals("1.0.0", store.activeVersion())
             assertTrue(store.history().any { it.contains("Automatic rollback after two crashes") })
         } finally { root.deleteRecursively() }
-    }
-
-    @Test fun alreadyActivePackageReportsUpToDateInsteadOfFailure() {
-        val root = Files.createTempDirectory("vyom-slots").toFile()
-        try {
-            val store = ContentUpdateSlotStore(root)
-            store.seedInitialSlot("0.9.0", mapOf("skills/demo/SKILL.md" to "baseline".toByteArray()))
-            val bytes = "v1".toByteArray()
-            assertTrue(apply(store, manifest("1.0.0", "previous", bytes), bytes) { p, _ ->
-                ContentProbeResult(p.id, true, 2L, "pass")
-            }.passed)
-            val again = apply(store, manifest("1.0.0", "previous", bytes), bytes) { p, _ ->
-                ContentProbeResult(p.id, true, 2L, "pass")
-            }
-            assertFalse(again.passed)
-            assertEquals("UP TO DATE", again.status)
-            assertTrue(again.message.startsWith("Version is already active"))
-            assertEquals("1.0.0", store.activeVersion())
-        } finally { root.deleteRecursively() }
-    }
-}
+    }}

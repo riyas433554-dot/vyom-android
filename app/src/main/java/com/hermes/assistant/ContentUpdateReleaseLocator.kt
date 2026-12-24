@@ -2,24 +2,20 @@ package com.hermes.assistant
 
 import org.json.JSONArray
 
-/** Resolves the signed content package from the newest non-draft release that carries it.
- *  Branch releases may publish without the content asset, so older releases are scanned. */
+/** Resolves the signed content package from the single newest release returned by per_page=1. */
 internal object ContentUpdateReleaseLocator {
     private const val EXPECTED_PREFIX = "/riyas433554-dot/vyom-android/releases/download/"
     private const val ASSET_NAME = "vyom-content-update-demo.zip"
 
     fun latestPackageAssetId(releasesJson: String): Long? {
-        val releases = JSONArray(releasesJson)
-        for (releaseIndex in 0 until releases.length()) {
-            val release = releases.optJSONObject(releaseIndex) ?: continue
-            if (release.optBoolean("draft", true)) continue
-            val assets = release.optJSONArray("assets") ?: continue
-            for (index in 0 until assets.length()) {
-                val asset = assets.optJSONObject(index) ?: continue
-                if (asset.optString("name") != ASSET_NAME) continue
-                val id = asset.optLong("id", 0L)
-                if (id > 0L && isTrustedPackageUrl(asset.optString("browser_download_url"))) return id
-            }
+        val release = JSONArray(releasesJson).optJSONObject(0) ?: return null
+        if (release.optBoolean("draft", true)) return null
+        val assets = release.optJSONArray("assets") ?: return null
+        for (index in 0 until assets.length()) {
+            val asset = assets.optJSONObject(index) ?: continue
+            if (asset.optString("name") != ASSET_NAME) continue
+            val id = asset.optLong("id", 0L)
+            if (id > 0L && isTrustedPackageUrl(asset.optString("browser_download_url"))) return id
         }
         return null
     }

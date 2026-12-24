@@ -10,41 +10,32 @@ import android.widget.Button
  * Palette and component geometry follow the supplied "Vyom — Design System v2 + screens" reference.
  */
 internal object VyomTheme {
-    const val BACKGROUND: Int = 0xFF0E0E13.toInt()
-    const val SURFACE_GLASS: Int = 0xE6171720.toInt()
-    const val SURFACE_GLASS_SOFT: Int = 0xB8171720.toInt()
-    const val SURFACE_USER_BUBBLE: Int = 0xFF20202A.toInt()
-    const val SURFACE_ASSISTANT_BUBBLE: Int = 0xE6161620.toInt()
-    const val SURFACE_TASK_CARD: Int = 0xC71C1C26.toInt()
-    const val TEXT_PRIMARY: Int = 0xFFE8E8EF.toInt()
-    const val TEXT_SECONDARY: Int = 0xFF9C9CAD.toInt()
+    const val BACKGROUND: Int = 0xFF070B14.toInt()
+    const val SURFACE_GLASS: Int = 0xE6101A2E.toInt()
+    const val SURFACE_GLASS_SOFT: Int = 0xB80F1A2E.toInt()
+    const val SURFACE_USER_BUBBLE: Int = 0xFF142C43.toInt()
+    const val SURFACE_ASSISTANT_BUBBLE: Int = 0xE60F1A2E.toInt()
+    const val SURFACE_TASK_CARD: Int = 0xC7182846.toInt()
+    const val TEXT_PRIMARY: Int = 0xFFE6F1FF.toInt()
+    const val TEXT_SECONDARY: Int = 0xFF8FA3BF.toInt()
     const val ACCENT_CYAN: Int = 0xFF22D3EE.toInt()
     const val ACCENT_VIOLET: Int = 0xFF8B5CF6.toInt()
     const val ACCENT_AMBER: Int = 0xFFFBBF24.toInt()
     const val ACCENT_GREEN: Int = 0xFF34D399.toInt()
     const val ACCENT_DANGER: Int = 0xFFF43F5E.toInt()
-    const val BORDER_SUBTLE: Int = 0x504C4C5E
-    const val BORDER_GLASS: Int = 0x483C3C4A
+    const val BORDER_SUBTLE: Int = 0x506482AA
+    const val BORDER_GLASS: Int = 0x4722D3EE
     const val RADIUS_SMALL_DP = 12
     const val RADIUS_LARGE_DP = 18
     const val RADIUS_CHAT_DP = 16
-    const val RADIUS_XL_DP = 24
-    const val RADIUS_PILL_DP = 999
     const val SPACE_XS_DP = 4
     const val SPACE_SM_DP = 8
     const val SPACE_MD_DP = 12
     const val SPACE_LG_DP = 16
-    const val SPACE_XL_DP = 24
-    const val SPACE_2XL_DP = 32
-    const val SPACE_3XL_DP = 48
-    const val TYPE_CAPTION_SP = 10
     const val TYPE_SMALL_SP = 12
-    const val TYPE_LABEL_SP = 14
     const val TYPE_BODY_SP = 16
-    const val TYPE_SUBTITLE_SP = 18
     const val TYPE_TITLE_SP = 24
     const val TYPE_HERO_SP = 32
-    const val TYPE_DISPLAY_SP = 40
     const val GLASS_BLUR_MIN_DP = 20
     const val GLASS_BLUR_MAX_DP = 40
 
@@ -58,8 +49,10 @@ internal object VyomTheme {
 
     fun panel(context: Context, theme: String = "cyan"): GradientDrawable {
         val color = accent(context, theme)
-        return GradientDrawable().apply {
-            setColor(0xFF171720.toInt())
+        return GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.rgb(24, 40, 70), Color.rgb(15, 26, 46))
+        ).apply {
             cornerRadius = RADIUS_LARGE_DP * context.resources.displayMetrics.density
             setStroke((context.resources.displayMetrics.density).toInt().coerceAtLeast(1),
                 Color.argb(105, Color.red(color), Color.green(color), Color.blue(color)))
@@ -93,13 +86,14 @@ internal object VyomTheme {
                 setStroke((density).toInt().coerceAtLeast(1),
                     Color.argb(150, Color.red(color), Color.green(color), Color.blue(color)))
             }
-            "danger" -> GradientDrawable().apply {
-                setColor(ACCENT_DANGER)
+            "danger" -> GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0xFFF95C75.toInt(), ACCENT_DANGER)).apply {
                 cornerRadius = 999f * density
             }
             else -> {
-                GradientDrawable().apply {
-                    setColor(color)
+                val start = Color.rgb((Color.red(color) * 0.55f).toInt(),
+                    (Color.green(color) * 0.55f).toInt(), (Color.blue(color) * 0.55f).toInt())
+                GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(start, color)).apply {
                     cornerRadius = 999f * density
                     setStroke((density).toInt().coerceAtLeast(1), color)
                 }

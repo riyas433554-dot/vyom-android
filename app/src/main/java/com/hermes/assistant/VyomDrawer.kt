@@ -36,7 +36,10 @@ internal class VyomDrawer(
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(18), dp(18), dp(14))
-            background = GradientDrawable().apply { setColor(0xFF131319.toInt()) }.apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xF5121F35.toInt(), 0xF8070B14.toInt())
+            ).apply {
                 cornerRadius = dp(26).toFloat()
                 setStroke(dp(1), Color.argb(170, Color.red(accent), Color.green(accent), Color.blue(accent)))
             }
@@ -51,7 +54,7 @@ internal class VyomDrawer(
             text = "VYOM"
             textSize = 22f
             letterSpacing = 0.18f
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setTextColor(VyomDesignSpec.TEXT_PRIMARY)
         })
         brand.addView(TextView(activity).apply {
@@ -119,7 +122,7 @@ internal class VyomDrawer(
                     gravity = Gravity.CENTER_VERTICAL
                     setPadding(dp(12), dp(10), dp(12), dp(10))
                     background = GradientDrawable().apply {
-                        setColor(if (item.enabled) 0x33201B33 else 0x1816161F)
+                        setColor(if (item.enabled) 0x331B3550 else 0x180F1A2E)
                         cornerRadius = dp(13).toFloat()
                         if (item.id == "home") setStroke(dp(1), Color.argb(90, Color.red(accent), Color.green(accent), Color.blue(accent)))
                     }
@@ -141,7 +144,7 @@ internal class VyomDrawer(
                 row.addView(TextView(activity).apply {
                     text = item.label
                     textSize = 14f
-                    typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                     setTextColor(if (item.enabled) VyomDesignSpec.TEXT_PRIMARY else VyomDesignSpec.TEXT_SECONDARY)
                 }, LinearLayout.LayoutParams(0, -2, 1f))
                 list.addView(row, LinearLayout.LayoutParams(-1, dp(44)).apply {

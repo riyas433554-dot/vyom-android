@@ -31,8 +31,8 @@ internal class LiveSttCapture(
     private val onStatus: (String) -> Unit
 ) {
     private val sampleRate = 16_000
-    private val silenceMs = 950L // E5: fewer mid-sentence/noise commits
-    private var noiseFloorRms = 140.0
+    private val silenceMs = 700L
+    private var noiseFloorRms = 180.0
     private val preRollFrames = java.util.ArrayDeque<ByteArray>()
     private var calibrationUntilMs = 0L
     private var lastMeterUpdateMs = 0L
@@ -54,19 +54,13 @@ internal class LiveSttCapture(
     private var noiseSuppressor: NoiseSuppressor? = null
     private var automaticGainControl: AutomaticGainControl? = null
 
-    /** Offline fallback language: Hindi-first for the owner (blank = Auto still means hi offline). */
-    private fun offlineLang(): String {
-        val l = languageCode.lowercase()
-        return if (l.startsWith("hi") || l.startsWith("bn") || l.isBlank()) "hi" else "en"
-    }
-
     fun start() {
         if (running) return
         running = true
         if (apiKey.isBlank()) {
             onStatus("NO LIVE STT KEY — PREPARING OFFLINE ENGLISH STT")
             thread(name = "vyom-vosk-prepare") {
-                val fallback = VoskOfflineStt(context, offlineLang())
+                val fallback = VoskOfflineStt(context)
                 if (fallback.prepare(onStatus)) {
                     offlineStt?.close()
                     offlineStt = fallback
@@ -99,8 +93,7 @@ internal class LiveSttCapture(
                         "audio_event" -> onStatus("STT AUDIO EVENT IGNORED")
                         "committed_transcript" -> {
                             val finalText = cleanTranscript(event.optString("text"))
-                            // E5: ignore noise fragments — commits need at least two letters.
-                            if (finalText.isNotBlank() && finalText.count { it.isLetter() } >= 2) onCommitted(finalText)
+                            if (finalText.isNotBlank()) onCommitted(finalText)
                         }
                         "error", "rate_limited" -> onStatus("LIVE STT ERROR: " + (event.optString("error").ifBlank { event.optString("message_type") }))
                     }
@@ -110,7 +103,7 @@ internal class LiveSttCapture(
                 socketReady = false
                 onStatus("LIVE STT FAILED — PREPARING OFFLINE ENGLISH STT")
                 thread(name = "vyom-vosk-prepare") {
-                    val fallback = VoskOfflineStt(context, offlineLang())
+                    val fallback = VoskOfflineStt(context)
                     if (fallback.prepare(onStatus)) {
                         offlineStt?.close()
                         offlineStt = fallback
@@ -135,7 +128,7 @@ internal class LiveSttCapture(
         onStatus("$message — PREPARING OFFLINE ENGLISH STT")
         thread(name = "vyom-vosk-prepare") {
             if (!running || offlineReady) return@thread
-            val fallback = VoskOfflineStt(context, offlineLang())
+            val fallback = VoskOfflineStt(context)
             if (fallback.prepare(onStatus) && running) {
                 offlineStt?.close()
                 offlineStt = fallback
@@ -190,8 +183,7 @@ internal class LiveSttCapture(
                     noiseFloorRms = (noiseFloorRms * 0.82) + (rms * 0.18)
                 }
                 val calibrating = now < calibrationUntilMs
-                // G4: owner's real voice sat under the old 280 floor — hear quiet speech.
-                val activeThreshold = (noiseFloorRms * 2.1).coerceIn(180.0, 1450.0)
+                val activeThreshold = (noiseFloorRms * 2.4).coerceIn(280.0, 1450.0)
                 if (!segmentActive) {
                     preRollFrames.addLast(bytes)
                     while (preRollFrames.size > 3) preRollFrames.removeFirst()

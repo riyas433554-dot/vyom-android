@@ -10,10 +10,6 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven {
-            url = uri("https://jitpack.io")
-            content { includeGroup("com.github.k2-fsa.sherpa-onnx") }
-        }
     }
 }
 rootProject.name = "HermesAssistant"

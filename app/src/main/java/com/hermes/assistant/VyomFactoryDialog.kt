@@ -149,7 +149,8 @@ internal class VyomFactoryDialog(
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(14))
-            background = GradientDrawable().apply { setColor(0xFF131319.toInt()) }.apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xF5121F35.toInt(), 0xF8070B14.toInt())).apply {
                 cornerRadius = dp(24).toFloat()
                 setStroke(dp(1), Color.argb(160, Color.red(accent), Color.green(accent), Color.blue(accent)))
             }
@@ -158,7 +159,7 @@ internal class VyomFactoryDialog(
         val heading = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         heading.addView(TextView(activity).apply {
             text = "VYOM FACTORY"; textSize = 21f; letterSpacing = 0.14f
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL); setTextColor(VyomDesignSpec.TEXT_PRIMARY)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD); setTextColor(VyomDesignSpec.TEXT_PRIMARY)
         })
         heading.addView(TextView(activity).apply {
             text = "LIVE TASK REGISTRY · GITHUB ISSUES"; textSize = 9f
@@ -1445,7 +1446,7 @@ internal class VyomFactoryDialog(
             }
             card.addView(TextView(activity).apply {
                 text = "#${task.number} · ${task.title}"; textSize = 13f
-                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 setTextColor(VyomDesignSpec.TEXT_PRIMARY)
             })
             card.addView(TextView(activity).apply {

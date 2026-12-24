@@ -31,15 +31,9 @@ class ContentUpdateReleaseLocatorTest {
         assertNull(ContentUpdateReleaseLocator.latestPackageAssetId(releases.toString()))
     }
 
-    @Test fun scansPastNewestReleaseWhenItCarriesNoContentPackage() {
+    @Test fun neverFallsBackToOlderReleaseWhenNewestHasNoPackage() {
         val releases = JSONArray().put(JSONObject().put("draft", false).put("assets", JSONArray()))
             .put(JSONObject().put("draft", false).put("assets", JSONArray().put(asset(600L, "older"))))
-        assertEquals(600L, ContentUpdateReleaseLocator.latestPackageAssetId(releases.toString()))
-    }
-
-    @Test fun skipsDraftReleasesWhileScanningForTheContentPackage() {
-        val releases = JSONArray().put(JSONObject().put("draft", true).put("assets", JSONArray().put(asset(700L, "draft"))))
-            .put(JSONObject().put("draft", false).put("assets", JSONArray().put(asset(701L, "published"))))
-        assertEquals(701L, ContentUpdateReleaseLocator.latestPackageAssetId(releases.toString()))
+        assertNull(ContentUpdateReleaseLocator.latestPackageAssetId(releases.toString()))
     }
 }
