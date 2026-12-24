@@ -20,6 +20,20 @@ interface TtsProvider {
     fun status(): String
 }
 
+/**
+ * G3: TTS must read words, not symbols. Strips emoji, markdown/price/sign
+ * characters and collapses whitespace before any provider speaks.
+ */
+object TtsTextSanitizer {
+    private val emoji = Regex("[\\x{1F000}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{2B00}-\\x{2BFF}\\x{FE0F}\\x{200D}\\x{2190}-\\x{21FF}\\x{2700}-\\x{27BF}]")
+    private val signs = Regex("[*_`#~|\\[\\]{}<>]")
+    fun clean(text: String): String = text
+        .replace(emoji, " ")
+        .replace(signs, " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+}
+
 class AndroidTtsProvider(private val engine: TextToSpeech?) : TtsProvider {
     override fun speak(text: String, onComplete: () -> Unit, onError: (String) -> Unit) {
         val tts = engine
@@ -29,7 +43,14 @@ class AndroidTtsProvider(private val engine: TextToSpeech?) : TtsProvider {
         val sentenceEnd = Regex("(?<=[.!?。！？])\\s+").find(fullText)
         val chunk = if (sentenceEnd != null && sentenceEnd.range.first in 1..700) fullText.substring(0, sentenceEnd.range.first).trim() else fullText.take(700)
         val remaining = fullText.removePrefix(chunk).trim()
-        tts.language = Locale("en", "IN")
+        // G2: pick the engine voice by script — Devanagari->Hindi, Bengali->Bengali,
+        // else Indian English; and speak at a natural (faster) pace.
+        tts.language = when {
+            Regex("[\\u0900-\\u097F]").containsMatchIn(fullText) -> Locale("hi", "IN")
+            Regex("[\\u0980-\\u09FF]").containsMatchIn(fullText) -> Locale("bn", "IN")
+            else -> Locale("en", "IN")
+        }
+        tts.setSpeechRate(1.12f)
         tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
             override fun onDone(utteranceId: String?) {
@@ -295,7 +316,7 @@ class VoiceStudioTtsProvider(
  * V2 (owner GO): in-app sherpa-onnx Hindi TTS.
  * Routing: only Devanagari text goes here; Latin/Hinglish falls through the
  * chain untouched. Model files are fetched on first Hindi reply from the
- * rhasspy/piper-voices Hugging Face repo (hi_IN pratham medium) into
+ * csukuangfj/vits-piper-hi_IN-pratham-medium (sherpa-packaged: onnx + tokens.txt + espeak) into
  * filesDir/sherpa_hi with LFS SHA-256 verification of the .onnx and size
  * checks for the rest; a marker file makes later replies offline.
  * Any failure falls back down the chain — never blocks a reply.
@@ -319,7 +340,7 @@ class SherpaTtsProvider(
 
     override fun status(): String =
         if (marker.exists()) "Sherpa Hindi local ready"
-        else "Sherpa Hindi: model not fetched yet (first Hindi reply downloads ~65 MB once)"
+        else "Sherpa Hindi: model not fetched yet (downloads ~75 MB once)"
 
     private fun requestAudioFocus(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -428,10 +449,14 @@ class SherpaTtsProvider(
         return com.k2fsa.sherpa.onnx.OfflineTts(config = config)
     }
 
-    /** One-shot fetch of hi_IN pratham medium from rhasspy/piper-voices (HF tree API + resolve URLs). */
+    /** One-shot fetch of the sherpa-packaged hi_IN pratham medium model (HF tree API + resolve URLs). */
     private fun ensureModel() {
         if (marker.exists()) return
-        val baseApi = "https://huggingface.co/api/models/rhasspy/piper-voices/tree/main/hi/hi_IN/pratham/medium?recursive=1"
+        // G1: the raw rhasspy tree has no tokens.txt/espeak-ng-data (engine cannot
+        // start) and resolve URLs 404'd on device. csukuangfj (sherpa maintainer)
+        // hosts the sherpa-packaged layout: onnx + tokens.txt + espeak-ng-data at root.
+        val repo = "csukuangfj/vits-piper-hi_IN-pratham-medium"
+        val baseApi = "https://huggingface.co/api/models/$repo/tree/main?recursive=1"
         val tree = JSONArray(getUrl(baseApi))
         var onnxRel: String? = null
         var tokensRel: String? = null
@@ -446,7 +471,7 @@ class SherpaTtsProvider(
             val expectedSize = entry.optLong("size", -1L)
             if (!dest.exists() || (expectedSize > 0 && dest.length() != expectedSize)) {
                 val tmp = File(dest.parentFile, dest.name + ".part")
-                download("https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/pratham/medium/" + rel, tmp)
+                download("https://huggingface.co/$repo/resolve/main/" + rel, tmp)
                 if (expectedSize > 0 && tmp.length() != expectedSize) {
                     tmp.delete()
                     throw IllegalStateException("Size mismatch for " + rel)
