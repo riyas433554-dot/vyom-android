@@ -157,6 +157,8 @@ class MainActivity : Activity() {
     private var hinglishPersona = true
     private var listening = false
     private var voiceLoopEnabled = false
+    // H1: orb overlay auto-started with the voice session (Gemini-style bubble)
+    private var orbAttachedToVoice = false
     @Volatile private var controlKillSwitch = false
     private var voiceActionAckInFlight = false
     private var voiceStopReceiverRegistered = false
@@ -5711,6 +5713,10 @@ class MainActivity : Activity() {
             liveLaneEnabled = false
             voiceStateMachine.stop()
             stopVoiceForegroundService()
+            if (orbAttachedToVoice) {
+                VyomOrbService.stop(this)
+                orbAttachedToVoice = false
+            }
             voiceTtsProvider?.stop()
             nemotronLiveClient?.cancel()
             nemotronLiveClient = null
@@ -5736,6 +5742,14 @@ class MainActivity : Activity() {
         liveLaneEnabled = true
         voiceStateMachine.start()
         startVoiceForegroundService()
+        // H1: attach the floating orb so the owner keeps commanding Vyom over other apps.
+        orbAttachedToVoice = false
+        if (VyomOrbService.ensureGrant(this)) {
+            VyomOrbService.start(this)
+            orbAttachedToVoice = true
+        } else {
+            Toast.makeText(this, "Voice bubble needs \"Display over other apps\" — enable it in Settings > Orb overlay.", Toast.LENGTH_LONG).show()
+        }
         if (::voiceTranscript.isInitialized) voiceTranscript.text = ""
         speakReply("Haan, main sun raha hoon. Boliye.") {
             if (voiceLoopEnabled && !voiceMuted) startVoiceInput()
@@ -5935,7 +5949,9 @@ class MainActivity : Activity() {
                     }
                 }
             },
-            onCommitted = { recognized ->
+            onCommitted = { rawRecognized ->
+                // H2a: fix STT app-name mishearings ("youbute" -> YouTube) before dispatch.
+                val recognized = VyomCommandFuzz.correct(rawRecognized, packageManager)
                 runOnUiThread {
                     if (liveCaptionsEnabled) liveCaptionView?.text = recognized
                     if (voiceLoopEnabled && !voiceMuted && recognized.isNotBlank()) {
