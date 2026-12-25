@@ -70,7 +70,7 @@ internal object ToolSearch {
         add("deep_research", descriptions.getValue(BrainPolicy.Tool.RESEARCH),
             JSONObject().put("topic", str("Research topic in the owner's words")), listOf("topic"))
         add("autopolis_status", descriptions.getValue(BrainPolicy.Tool.AUTOPOLIS),
-            JSONObject(), emptyList())
+            JSONObject().put("scope", str("Status scope: 'summary' (default) - counts plus currently running items")), emptyList())
         return tools
     }
 
