@@ -47,12 +47,13 @@ internal object BrainPolicy {
         return ActionEngine.classify(prompt)?.takeIf { it.operation in setOf(
             ActionEngine.Operation.VOLUME_DELTA, ActionEngine.Operation.VOLUME_MUTE, ActionEngine.Operation.VOLUME_UNMUTE,
             ActionEngine.Operation.TORCH, ActionEngine.Operation.SET_TIMER, ActionEngine.Operation.SET_ALARM,
-            ActionEngine.Operation.OPEN_SETTINGS
+            ActionEngine.Operation.OPEN_SETTINGS, ActionEngine.Operation.BRIGHTNESS_SET,
+            ActionEngine.Operation.BRIGHTNESS_DELTA
         ) }
     }
 
     private val nativeCommand = Regex(
-        """(?i)(?:volume (?:up|down)|mute|unmute|turn (?:on|off) (?:torch|flashlight)|open (?:wi-fi |display |bluetooth )?settings|set (?:a )?timer for [1-9]\d{0,3} (?:seconds?|minutes?|hours?)|set (?:an )?alarm for \d{1,2}:\d{2})"""
+        """(?i)(?:volume (?:up|down)|brightness (?:up|down|badhao|badha de|badha do|kam karo|ghatao)|increase brightness|decrease brightness|mute|unmute|turn (?:on|off) (?:torch|flashlight)|open (?:wi-fi |display |bluetooth )?settings|set (?:a )?timer for [1-9]\d{0,3} (?:seconds?|minutes?|hours?)|set (?:an )?alarm for \d{1,2}:\d{2})"""
     )
 
     // Restrict side effects to explicit owner requests. Questions, quotes and drafts have no tools.

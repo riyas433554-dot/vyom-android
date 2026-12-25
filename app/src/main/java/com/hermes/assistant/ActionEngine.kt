@@ -4,7 +4,7 @@ import android.provider.Settings
 
 object ActionEngine {
     enum class Risk { SAFE, CONFIRM, BLOCKED }
-    enum class Operation { OPEN_SETTINGS, OPEN_APP, VOLUME_DELTA, VOLUME_SET, VOLUME_MUTE, VOLUME_UNMUTE, BRIGHTNESS_SET, TORCH, SET_ALARM, SET_TIMER, DIAL, SMS, SHARE, DELETE, UNINSTALL, INSTALL, INSTALL_PLAY_STORE, BLOCK }
+    enum class Operation { OPEN_SETTINGS, OPEN_APP, VOLUME_DELTA, VOLUME_SET, VOLUME_MUTE, VOLUME_UNMUTE, BRIGHTNESS_SET, BRIGHTNESS_DELTA, TORCH, SET_ALARM, SET_TIMER, DIAL, SMS, SHARE, DELETE, UNINSTALL, INSTALL, INSTALL_PLAY_STORE, BLOCK }
     data class Intent(val name: String, val risk: Risk, val operation: Operation, val target: String = "", val value: Int = 0, val settingsAction: String? = null)
     private val financeTargets = Regex("""\b(bank|banking|payment|pay|upi)\b""", RegexOption.IGNORE_CASE)
     private val credentialTargets = Regex("""\b(otp|password|passcode|pin code)\b""", RegexOption.IGNORE_CASE)
@@ -63,6 +63,13 @@ object ActionEngine {
         settings.firstOrNull { it.first.containsMatchIn(s) }?.let { return it.second }
         DeviceCommandConfig.percentValue(s, "volume_set")?.let { return Intent("Set media volume", Risk.SAFE, Operation.VOLUME_SET, value = it) }
         DeviceCommandConfig.percentValue(s, "brightness_set")?.let { return Intent("Set screen brightness", Risk.SAFE, Operation.BRIGHTNESS_SET, value = it) }
+        // Casual brightness deltas ("brightness badha de thoda", "screen kam karo") — no number needed.
+        if (Regex("""\b(brightness|screen)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s) &&
+            Regex("""\b(badha(?:o|do|de)?|badhao|increase|raise|up|zyada|thoda)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s))
+            return Intent("Increase brightness", Risk.SAFE, Operation.BRIGHTNESS_DELTA, value = 1)
+        if (Regex("""\b(brightness|screen)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s) &&
+            Regex("""\b(kam(?:\s+karo)?|ghatao|decrease|lower|down|dim(?:\s+kar(?:o|do))?)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s))
+            return Intent("Decrease brightness", Risk.SAFE, Operation.BRIGHTNESS_DELTA, value = -1)
         // Compatibility aliases keep common Hinglish commands deterministic even if an older on-device vocabulary is loaded.
         if (Regex("""\b(awaaz|sound|volume)\s+(band|mute)\b|^mute$""", RegexOption.IGNORE_CASE).containsMatchIn(s))
             return Intent("Mute media volume", Risk.SAFE, Operation.VOLUME_MUTE)

@@ -6163,6 +6163,7 @@ class MainActivity : Activity() {
         learnFromLlm(prompt)
         val livePrompt = personaPrompt(prompt)
         voiceTtsProvider?.stop()
+        voiceTtsProvider = voiceProvider()
         nemotronLiveClient?.cancel()
         val client = NemotronLiveClient(key, modelId)
         nemotronLiveClient = client
@@ -7810,7 +7811,7 @@ class MainActivity : Activity() {
                 }.show()
             return
         }
-        if (source == "voice" && action.operation in setOf(ActionEngine.Operation.VOLUME_DELTA, ActionEngine.Operation.VOLUME_SET, ActionEngine.Operation.BRIGHTNESS_SET, ActionEngine.Operation.TORCH)) {
+        if (source == "voice" && action.operation in setOf(ActionEngine.Operation.VOLUME_DELTA, ActionEngine.Operation.VOLUME_SET, ActionEngine.Operation.BRIGHTNESS_SET, ActionEngine.Operation.BRIGHTNESS_DELTA, ActionEngine.Operation.TORCH)) {
             voiceActionAckInFlight = true
             speakReply("Checking: " + action.name) {
                 voiceActionAckInFlight = false
