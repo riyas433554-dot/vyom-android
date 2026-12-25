@@ -32,7 +32,7 @@ internal object BrowserUrl {
  * O: Vyom's own full-screen browser (research-sheet R8 item). The owner
  * drives it; Vyom opens pages here when asked instead of handing off.
  */
-internal class VyomBrowserScreen(private val activity: Activity, initialUrl: String) {
+internal class VyomBrowserScreen(private val activity: Activity, private val initialUrl: String) {
     fun show() {
         val density = activity.resources.displayMetrics.density
         fun dp(value: Int): Int = (value * density).toInt()
@@ -73,7 +73,7 @@ internal class VyomBrowserScreen(private val activity: Activity, initialUrl: Str
             }
         }, LinearLayout.LayoutParams(-2, dp(44)))
         bar.addView(Button(activity).apply {
-            text = "\u2715"
+            text = "X"
             setOnClickListener { dialog.dismiss() }
         }, LinearLayout.LayoutParams(-2, dp(44)))
         root.addView(bar)

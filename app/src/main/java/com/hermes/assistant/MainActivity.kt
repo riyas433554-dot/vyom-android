@@ -4664,7 +4664,19 @@ class MainActivity : Activity() {
 
     // O: built-in browser (R8) - opens Vyom's own browser screen.
     private fun executeOpenWebsite(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
-        result("probe stub")
+        if (stopped || generation != uiAgentGeneration) {
+            return result("STOP CONTROL on hai - browser nahi khola gaya.")
+        }
+        val url = BrowserUrl.normalize(request.target)
+        if (url == null) {
+            return result("Website/search samajh nahi aaya. Kuch nahi khola.")
+        }
+        traceSend(item.id, "browser:open")
+        logControlAction("Open website", "opened", "chat")
+        result("Browser khol diya: $url")
+        runOnUiThread {
+            if (!isDestroyed) VyomBrowserScreen(this, url).show()
+        }
     }
 
     // O: one-shot local screen capture into chat (never uploaded).
