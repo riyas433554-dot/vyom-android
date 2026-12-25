@@ -16,10 +16,7 @@ internal object ToolSearch {
         BrainPolicy.Tool.TERMUX to "Run a supported Termux command and return stdout",
         BrainPolicy.Tool.CALL to "Place a phone call to a phone number or an owner-approved contact name",
         BrainPolicy.Tool.SMS to "Send an SMS to a phone number or owner-approved contact name; text from the owner message",
-        BrainPolicy.Tool.CONFIG to "Read or change Vyom's own settings on the owner's behalf (self-config): orb_overlay, wake_always_on",
-        BrainPolicy.Tool.CONNECT to "Message a client on WhatsApp, Telegram or Instagram: a draft opens in that app and the owner taps Send (Telegram may send via the owner's bot token after confirmation)",
-        BrainPolicy.Tool.RESEARCH to "Deep multi-angle research on a topic (overview, latest, market/price, suppliers, risks) with sources",
-        BrainPolicy.Tool.AUTOPOLIS to "Report Autopolis work status: local task queue plus Vyom Factory complaints held on this device"
+        BrainPolicy.Tool.CONFIG to "Read or change Vyom's own settings on the owner's behalf (self-config): orb_overlay, wake_always_on"
     )
     /** Full tool list offered every turn — the model selects intent; Kotlin validates arguments later. */
     fun allSchemas(): JSONArray {
@@ -58,19 +55,6 @@ internal object ToolSearch {
         add("config", descriptions.getValue(BrainPolicy.Tool.CONFIG),
             JSONObject().put("key", str("Setting name: orb_overlay | wake_always_on"))
                 .put("value", str("'on' or 'off' to set it; omit or empty to read the current value")), listOf("key"))
-        add("whatsapp_message", descriptions.getValue(BrainPolicy.Tool.CONNECT),
-            JSONObject().put("contact", str("Phone number or owner-approved contact name"))
-                .put("message", str("Message text")), listOf("contact", "message"))
-        add("telegram_message", descriptions.getValue(BrainPolicy.Tool.CONNECT),
-            JSONObject().put("chat", str("Telegram @username or numeric chat id"))
-                .put("message", str("Message text")), listOf("chat", "message"))
-        add("instagram_message", descriptions.getValue(BrainPolicy.Tool.CONNECT),
-            JSONObject().put("username", str("Instagram username"))
-                .put("message", str("Message text")), listOf("username", "message"))
-        add("deep_research", descriptions.getValue(BrainPolicy.Tool.RESEARCH),
-            JSONObject().put("topic", str("Research topic in the owner's words")), listOf("topic"))
-        add("autopolis_status", descriptions.getValue(BrainPolicy.Tool.AUTOPOLIS),
-            JSONObject().put("scope", str("Status scope: 'summary' (default) - counts plus currently running items")), emptyList())
         return tools
     }
 

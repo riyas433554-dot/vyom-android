@@ -4161,12 +4161,6 @@ class MainActivity : Activity() {
         if (request.tool == BrainPolicy.Tool.CALL || request.tool == BrainPolicy.Tool.SMS) {
             return executeTelecomRequest(item, request, generation, ::result)
         }
-        if (request.tool == BrainPolicy.Tool.CONNECT) {
-            return executeConnectorRequest(item, request, generation, ::result)
-        }
-        if (request.tool == BrainPolicy.Tool.AUTOPOLIS) {
-            return executeAutopolisStatus(item, generation, ::result)
-        }
         if (request.tool == BrainPolicy.Tool.NATIVE) {
             val action = BrainPolicy.nativeAction(request.target) ?: return result("Unsupported device command.")
             executeClassifiedDeviceAction(action, "chat", ::result)
@@ -4199,7 +4193,7 @@ class MainActivity : Activity() {
                 val reply = try {
                     check(!stopped && generation == uiAgentGeneration && !isDestroyed) { "Control stopped or changed." }
                     val output = BrainTools.run(this, request, overwrite)
-                    if (request.tool !in setOf(BrainPolicy.Tool.TERMUX, BrainPolicy.Tool.WEB, BrainPolicy.Tool.RESEARCH) || stopped ||
+                    if (request.tool !in setOf(BrainPolicy.Tool.TERMUX, BrainPolicy.Tool.WEB) || stopped ||
                         generation != uiAgentGeneration || MemoryCapturePolicy.isSensitive(output)) output
                     else try {
                         val summary = brain.summarize(item.text, memoryStore.contextFor(item.text), output)

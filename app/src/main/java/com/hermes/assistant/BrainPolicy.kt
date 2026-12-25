@@ -25,10 +25,10 @@ internal object BrainPolicy {
         return allowed.filter { it.second.equals(name, true) }.map { it.first }.distinct().singleOrNull()
     }
 
-    enum class Tool { NATIVE, DEVICE, WEB, GITHUB, READ, WRITE, TERMUX, CALL, SMS, CONFIG, CONNECT, RESEARCH, AUTOPOLIS }
+    enum class Tool { NATIVE, DEVICE, WEB, GITHUB, READ, WRITE, TERMUX, CALL, SMS, CONFIG }
     data class Request(val tool: Tool, val target: String, val body: String = "") {
         val irreversible get() = tool == Tool.WRITE || (tool == Tool.TERMUX && target.startsWith("rm ")) ||
-            tool == Tool.CALL || tool == Tool.SMS || tool == Tool.CONNECT
+            tool == Tool.CALL || tool == Tool.SMS
     }
     private val file = Regex("""[A-Za-z0-9][A-Za-z0-9_.-]{0,79}""")
     private val repo = Regex("""[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}""")
@@ -60,7 +60,7 @@ internal object BrainPolicy {
     fun request(prompt: String): Request? {
         val verb = prompt.substringBefore(' ').lowercase()
         val target = prompt.substringAfter(' ', "").trim()
-        if (target.isEmpty() && verb != "/autopolis") return null
+        if (target.isEmpty()) return null
         return when (verb) {
             "/device" -> Request(Tool.DEVICE, target)
             "/web" -> Request(Tool.WEB, target).takeIf { target.length <= 500 }
@@ -79,31 +79,12 @@ internal object BrainPolicy {
                 val message = match?.groupValues?.get(2).orEmpty()
                 if (match != null && message.length in 1..1600) Request(Tool.SMS, number, message) else null
             }
-            "/whatsapp" -> connectorSlash("whatsapp", target)
-            "/telegram" -> connectorSlash("telegram", target)
-            "/instagram" -> connectorSlash("instagram", target)
-            "/research" -> Request(Tool.RESEARCH, target).takeIf { target.length in 3..500 }
-            "/autopolis" -> Request(Tool.AUTOPOLIS, "status")
             else -> when {
                 navigation.matches(prompt) -> Request(Tool.DEVICE, prompt)
                 nativeAction(prompt) != null -> Request(Tool.NATIVE, prompt)
                 else -> null
             }
         }
-    }
-
-    /** Slash fast path for client channels: "<destination> <message...>". */
-    private fun connectorSlash(channel: String, rest: String): Request? {
-        val dest = rest.substringBefore(' ').trim()
-        val message = rest.substringAfter(' ', "").trim()
-        if (dest.isBlank() || message.length !in 1..1600) return null
-        val ok = when (channel) {
-            "whatsapp" -> TelecomSafetyPolicy.canonical(dest) != null || isContactName(dest)
-            "telegram" -> ClientConnectors.telegramUserUrl(dest) != null || ClientConnectors.isTelegramChatId(dest)
-            "instagram" -> ClientConnectors.isInstagramUsername(dest.removePrefix("@"))
-            else -> false
-        }
-        return if (ok) Request(Tool.CONNECT, "$channel:$dest", message) else null
     }
 
     /** A plausible contact NAME target (resolved against owner-approved contacts at execution). */
@@ -139,26 +120,6 @@ internal object BrainPolicy {
                 val message = args.optString("message", "")
                 if (telecomTargetOk(number) && message.length in 1..1600) Request(Tool.SMS, number, message) else null
             }
-            "whatsapp_message" -> {
-                val contact = s("contact")
-                val message = args.optString("message", "")
-                if ((TelecomSafetyPolicy.canonical(contact) != null || isContactName(contact)) && message.length in 1..1600)
-                    Request(Tool.CONNECT, "whatsapp:$contact", message) else null
-            }
-            "telegram_message" -> {
-                val chat = s("chat")
-                val message = args.optString("message", "")
-                if ((ClientConnectors.telegramUserUrl(chat) != null || ClientConnectors.isTelegramChatId(chat)) && message.length in 1..1600)
-                    Request(Tool.CONNECT, "telegram:$chat", message) else null
-            }
-            "instagram_message" -> {
-                val user = s("username").removePrefix("@")
-                val message = args.optString("message", "")
-                if (ClientConnectors.isInstagramUsername(user) && message.length in 1..1600)
-                    Request(Tool.CONNECT, "instagram:$user", message) else null
-            }
-            "deep_research" -> s("topic").takeIf { it.length in 3..500 }?.let { Request(Tool.RESEARCH, it) }
-            "autopolis_status" -> Request(Tool.AUTOPOLIS, "status")
             "config" -> {
                 val key = s("key")
                 val value = s("value").lowercase()
