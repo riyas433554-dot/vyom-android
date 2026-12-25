@@ -4599,48 +4599,12 @@ class MainActivity : Activity() {
 
     // O: built-in browser (R8) - opens Vyom's own browser screen.
     private fun executeOpenWebsite(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
-        if (stopped || generation != uiAgentGeneration) {
-            return result("STOP CONTROL on hai - browser nahi khola gaya.")
-        }
-        val url = BrowserUrl.normalize(request.target)
-        if (url == null) {
-            return result("Website/search samajh nahi aaya. Kuch nahi khola.")
-        }
-        traceSend(item.id, "browser:open")
-        logControlAction("Open website", "opened", "chat")
-        result("Browser khol diya: $url")
-        runOnUiThread {
-            if (!isDestroyed) VyomBrowserScreen(this, url).show()
-        }
+        result("probe stub")
     }
 
     // O: one-shot local screen capture into chat (never uploaded).
     private fun executeShowScreen(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
-        if (stopped || generation != uiAgentGeneration) {
-            return result("STOP CONTROL on hai - screen capture nahi hua.")
-        }
-        val service = VyomAccessibilityService.current()
-        if (service == null) {
-            return result("Accessibility service on nahi hai - Setup permissions se on karo. Screen capture nahi ho paya.")
-        }
-        item.state = "running"
-        persistChatMessages()
-        renderChatMessages()
-        service.captureLocalScreenshot { file, _, error ->
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                if (file != null) {
-                    item.attachment = file.name
-                    item.attachmentPath = file.absolutePath
-                    traceSend(item.id, "screen:captured")
-                    logControlAction("Show screen", "captured", "chat")
-                    result("Screen capture ready hai - upar dekho. (Local capture hai, upload nahi hua.)")
-                } else {
-                    traceSend(item.id, "screen:failed")
-                    result("Screen capture fail: ${error ?: "unknown error"}")
-                }
-            }
-        }
+        result("probe stub")
     }
 
     private fun telegramHttp(method: String, url: String, jsonBody: String?): Pair<Int, String> {
