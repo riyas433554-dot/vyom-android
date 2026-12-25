@@ -30,9 +30,9 @@ internal class VyomTeachDialog(
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(18), dp(20), dp(16))
-            background = GradientDrawable().apply { setColor(0xFF131319.toInt()) }.apply {
+            background = GradientDrawable().apply { setColor(0xFF0C0F24.toInt()) }.apply {
                 cornerRadius = dp(26).toFloat()
-                setStroke(dp(1), 0x7722D3EE)
+                setStroke(dp(1), 0x772DD4BF)
             }
         }
         val header = LinearLayout(activity).apply {
@@ -123,7 +123,7 @@ internal class VyomTeachDialog(
                 setTextColor(VyomDesignSpec.TEXT_SECONDARY)
                 setPadding(dp(9), dp(8), dp(9), dp(8))
                 background = GradientDrawable().apply {
-                    setColor(0x3316161F)
+                    setColor(0x33111430)
                     cornerRadius = dp(12).toFloat()
                     setStroke(dp(1), 0x504C4C5E)
                 }

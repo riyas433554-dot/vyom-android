@@ -134,3 +134,24 @@ Install verified latest? yes/no (if no → STOP and install first)
 ```
 
 **Rules for the assistant compiling the report:** only observed behavior; quote errors verbatim; no guessing; mark BLOCKED when the prerequisite (permission/model download/approval) was missing and say which; never mark PASS on expectation alone.
+
+---
+
+## Batch M rows (Aurora redesign + connectors) — added 2026-12-13
+
+Expected refusals still apply (T11). STOP CONTROL blocks everything below.
+
+| ID | Test | Steps | Expected |
+|---|---|---|---|
+| M1 | Aurora identity | App kholo; orb dekho; voice session chalao; koi task chalao | Idle orb violet, sunte hue teal, sochte hue lavender, bolte hue amber, task chalte hue magenta. Status/nav bars deep indigo. Purana graphite-cyan kahin nahi. |
+| M2 | WhatsApp draft | "Rahul ko WhatsApp par message kar do: rate final hai" (Rahul approved contact me) | WhatsApp chat draft ke saath khulta hai; Vyom bolta hai "abhi kuch bheja nahi, Send dabao". Bina Send dabaye kuch nahi jata. |
+| M3 | WhatsApp unknown | Aise naam ko bolo jo Contacts me nahi | Refusal: approved contacts me add karne ko kehta hai; kuch nahi khulta/bheja jata. |
+| M4 | Telegram draft | "Telegram par @some_user ko message kar do: catalog bheja" | Telegram chat khulta hai, message clipboard me copy; paste+Send tum karte ho. |
+| M5 | Telegram bot send | Connections me BotFather token save karo; numeric chat id par message bolna | Confirmation dialog aata hai; haan bolne par hi message jata hai, na bolne par nahi. |
+| M6 | Instagram | "Instagram par @oil.store ko message kar do: price list bhejo" | Instagram khulta hai (@oil.store), message clipboard me. Honest note: DM auto-send API nahi hai. |
+| M7 | Slash fast paths | `/whatsapp 9876543210 hello dealer` phir `/research bulk oil suppliers india` phir `/autopolis` | Teeno kaam karte hain bina model ke. `/autopolis` status deta hai. |
+| M8 | Deep research | "Deep research karo: India me bulk oil wholesale suppliers aur rates" | 5 angles (overview/latest/market/suppliers/risks) se report aati hai jisme source URLs hon. Ek hi search par atki hui shallow report FAIL hai. |
+| M9 | Autopolis status + panel | (a) Chat me "autopolis ka kaam kitna hua" (b) Voice session me yahi pucho (c) Settings > Connections > POP-UP PANEL button | (a) Chat me counts + chal rahe tasks. (b) Jawab ke saath screen par pop-up panel bhi aata hai OPEN VYOM/CLOSE ke saath. (c) Kisi bhi app ke upar panel khulta hai. |
+| M10 | Connections screen | Settings hub > SYSTEM > Connections | Call/SMS, WhatsApp, Telegram (token save), Instagram, Home Assistant (URL+token save, TEST CONNECTION), Autopolis cards dikhte hain. |
+| M11 | Home Assistant test | HA URL daalo (jaise http://192.168.x.x:8123) + long-lived token, TEST dabao | Sahi details par "HOME ASSISTANT OK"; galat par HTTP error text. Token phone par hi save hota hai. |
+| M12 | STOP CONTROL | Upar kuch bhi chalane se pehle STOP dabao | Saare connectors "STOP CONTROL on hai" bolkar rukte hain, kuch open/send nahi hota. |

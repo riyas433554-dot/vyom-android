@@ -14,7 +14,7 @@ import android.widget.TextView
 
 /**
  * Shared full-screen frame for the consolidated Vyom screens (Autonomy,
- * Diagnostics, Capabilities). Graphite surface, rounded cards, accent stroke —
+ * Diagnostics, Capabilities). Aurora indigo surface, rounded cards, accent stroke —
  * depth comes from elevation, never gradients. Pure presentation; no policy.
  *
  * Views are built in the constructor so callers can populate [body] before

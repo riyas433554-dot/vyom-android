@@ -36,7 +36,7 @@ internal class VyomDrawer(
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(18), dp(18), dp(14))
-            background = GradientDrawable().apply { setColor(0xFF131319.toInt()) }.apply {
+            background = GradientDrawable().apply { setColor(0xFF0C0F24.toInt()) }.apply {
                 cornerRadius = dp(26).toFloat()
                 setStroke(dp(1), Color.argb(170, Color.red(accent), Color.green(accent), Color.blue(accent)))
             }
@@ -119,7 +119,7 @@ internal class VyomDrawer(
                     gravity = Gravity.CENTER_VERTICAL
                     setPadding(dp(12), dp(10), dp(12), dp(10))
                     background = GradientDrawable().apply {
-                        setColor(if (item.enabled) 0x33201B33 else 0x1816161F)
+                        setColor(if (item.enabled) 0x33241C52 else 0x18111430)
                         cornerRadius = dp(13).toFloat()
                         if (item.id == "home") setStroke(dp(1), Color.argb(90, Color.red(accent), Color.green(accent), Color.blue(accent)))
                     }

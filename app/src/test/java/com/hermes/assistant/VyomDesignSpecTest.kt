@@ -6,16 +6,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VyomDesignSpecTest {
-    @Test fun designTokensMatchTheObsidianGraphitePalette() {
-        assertEquals(0xFF0E0E13.toInt(), VyomDesignSpec.BACKGROUND)
-        assertEquals(0xFF16161F.toInt(), VyomDesignSpec.GLASS)
-        assertEquals(0xFF22D3EE.toInt(), VyomDesignSpec.CYAN)
-        assertEquals(0xFF8B5CF6.toInt(), VyomDesignSpec.VIOLET)
-        assertEquals(0xFFFBBF24.toInt(), VyomDesignSpec.AMBER)
+    @Test fun designTokensMatchTheAuroraPalette() {
+        assertEquals(0xFF05060F.toInt(), VyomDesignSpec.BACKGROUND)
+        assertEquals(0xFF0C0F24.toInt(), VyomDesignSpec.GLASS)
+        assertEquals(0xFF2DD4BF.toInt(), VyomDesignSpec.CYAN)
+        assertEquals(0xFF7C5CFF.toInt(), VyomDesignSpec.VIOLET)
+        assertEquals(0xFFF59E0B.toInt(), VyomDesignSpec.AMBER)
         assertEquals(0xFF34D399.toInt(), VyomDesignSpec.GREEN)
-        assertEquals(0xFFF43F5E.toInt(), VyomDesignSpec.ROSE)
-        assertEquals(0xFFE8E8EF.toInt(), VyomDesignSpec.TEXT_PRIMARY)
-        assertEquals(0xFF9C9CAD.toInt(), VyomDesignSpec.TEXT_SECONDARY)
+        assertEquals(0xFFFF5C7A.toInt(), VyomDesignSpec.ROSE)
+        assertEquals(0xFFEEF2FF.toInt(), VyomDesignSpec.TEXT_PRIMARY)
+        assertEquals(0xFF9AA3C7.toInt(), VyomDesignSpec.TEXT_SECONDARY)
+        assertEquals(0xFFD946EF.toInt(), VyomDesignSpec.MAGENTA_FLARE)
+        assertEquals(0xFFA78BFA.toInt(), VyomDesignSpec.LAVENDER)
+        assertEquals(VyomDesignSpec.CYAN, VyomDesignSpec.AURORA_TEAL)
+        assertEquals(VyomDesignSpec.VIOLET, VyomDesignSpec.NEBULA_VIOLET)
+        assertEquals(VyomDesignSpec.AMBER, VyomDesignSpec.SOLAR_AMBER)
     }
 
     @Test fun spacingAndTypeGridsAreEightPointBased() {

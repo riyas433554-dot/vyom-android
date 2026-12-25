@@ -11,7 +11,7 @@ import org.junit.Test
 class ToolSearchTest {
     @Test fun fullToolListIsOfferedEveryTurn() {
         val schemas = ToolSearch.allSchemas()
-        assertEquals(10, schemas.length())
+        assertEquals(15, schemas.length())
         val names = (0 until schemas.length())
             .map { schemas.getJSONObject(it).getJSONObject("function").getString("name") }.toSet()
         assertEquals(setOf("device", "native", "web", "github", "read", "write", "termux", "call", "sms", "config"), names)

@@ -49,9 +49,9 @@ class OrbRenderer : GLSurfaceView.Renderer {
     private lateinit var colorBuffer: FloatBuffer
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        // E1: clear to the Obsidian page color (#0E0E13) — transparent clears
+        // E1: clear to the Aurora space-ink page color (#05060F) — transparent clears
         // composite as an opaque black box on some devices (owner's screenshots).
-        GLES20.glClearColor(0.0549f, 0.0549f, 0.0745f, 1f)
+        GLES20.glClearColor(0.0196f, 0.0235f, 0.0588f, 1f)
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE)
 
@@ -115,17 +115,17 @@ class OrbRenderer : GLSurfaceView.Renderer {
             positions[index + 1] = sin(theta) * r
             positions[index + 2] = z * 1.24f
             val ci = i * 4
-            colors[ci] = 0.13f
-            colors[ci + 1] = 0.83f
-            colors[ci + 2] = 0.93f
+            colors[ci] = 0.176f
+            colors[ci + 1] = 0.831f
+            colors[ci + 2] = 0.749f
             colors[ci + 3] = 0.12f
         }
         // B2: arcs get placeholder positions here; onDrawFrame orbits them.
         for (i in haloEnd until particleCount) {
             val ci = i * 4
-            colors[ci] = 0.13f
-            colors[ci + 1] = 0.83f
-            colors[ci + 2] = 0.93f
+            colors[ci] = 0.176f
+            colors[ci + 1] = 0.831f
+            colors[ci + 2] = 0.749f
             colors[ci + 3] = 0.62f
         }
     }
@@ -146,12 +146,12 @@ class OrbRenderer : GLSurfaceView.Renderer {
         Matrix.multiplyMM(vp, 0, projection, 0, view, 0)
 
         val rgb = when (visualMode) {
-            1 -> floatArrayOf(0.984f, 0.749f, 0.141f) // task/control: #FBBF24
-            2 -> floatArrayOf(0.545f, 0.361f, 0.965f) // reasoning/speaking: #8B5CF6
+            1 -> floatArrayOf(0.851f, 0.275f, 0.937f) // task/control: magenta flare #D946EF
+            2 -> floatArrayOf(0.486f, 0.361f, 1.0f) // thinking/speaking: nebula violet #7C5CFF
             3 -> floatArrayOf(0.204f, 0.827f, 0.6f) // completed: #34D399
-            4 -> floatArrayOf(0.56f, 0.64f, 0.75f) // muted/offline: #8FA3BF
-            5 -> floatArrayOf(0.957f, 0.247f, 0.369f) // error: #F43F5E
-            else -> floatArrayOf(0.133f, 0.827f, 0.933f) // ready/listening: #22D3EE
+            4 -> floatArrayOf(0.604f, 0.639f, 0.780f) // muted/offline: #9AA3C7
+            5 -> floatArrayOf(1.0f, 0.36f, 0.478f) // error: signal rose #FF5C7A
+            else -> floatArrayOf(0.176f, 0.831f, 0.749f) // ready/listening: aurora teal #2DD4BF
         }
         for (i in 0 until particleCount) {
             val ci = i * 4
