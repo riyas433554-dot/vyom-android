@@ -93,7 +93,7 @@ internal object OutreachTelegram {
  */
 internal object OutreachReplyClassifier {
     private fun wordRegex(words: List<String>) =
-        Regex("""\b(${words.joinToString("|") { Regex.escape(it) }})\b""")
+        Regex("""\\b(${words.joinToString("|") { Regex.escape(it) }})\\b""")
 
     private val accept = wordRegex(listOf("ok", "okay", "haan", "bilkul", "yes", "done", "agreed", "manzoor", "fine", "chalega", "ready", "confirm", "theek hai", "acceptable", "good"))
     private val reject = wordRegex(listOf("nahi", "not possible", "cannot", "reject", "impossible", "nahi hoga"))

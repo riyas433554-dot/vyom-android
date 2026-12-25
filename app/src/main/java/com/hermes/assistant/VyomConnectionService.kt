@@ -23,7 +23,7 @@ internal class VyomConnectionService : ConnectionService() {
         endImmediately(connectionId)
 
     private fun endImmediately(connectionId: String): Connection {
-        val connection = createConnection(connectionId)
+        val connection = object : Connection() {}
         connection.setDisconnected(
             DisconnectCause(
                 DisconnectCause.ERROR,
