@@ -49,6 +49,31 @@ internal class VyomSettingsHub(
                 bottomMargin = dp(10)
             })
         }
+        // O: daily proactive report toggle + local-endpoint status.
+        val prefs = activity.getSharedPreferences("vyom_settings", Context.MODE_PRIVATE)
+        val extra = frame.card()
+        extra.addView(frame.sectionLabel("PROACTIVE"))
+        fun hubRow(label: String, onClick: () -> Unit) {
+            extra.addView(TextView(activity).apply {
+                text = label
+                textSize = 15f
+                setTextColor(VyomDesignSpec.TEXT_PRIMARY)
+                setPadding(0, dp(8), 0, dp(8))
+                setOnClickListener { onClick() }
+            })
+        }
+        hubRow("Daily report  \u00b7  " + if (prefs.getBoolean(ReportScheduler.PREF_ENABLED, false)) "ON (roz 9:00)" else "OFF") {
+            val on = !prefs.getBoolean(ReportScheduler.PREF_ENABLED, false)
+            prefs.edit().putBoolean(ReportScheduler.PREF_ENABLED, on).apply()
+            if (on) VyomReportReceiver.schedule(activity) else VyomReportReceiver.cancel(activity)
+            Toast.makeText(activity, if (on) "Daily report ON - roz 9:00 baje notification aayega" else "Daily report OFF", Toast.LENGTH_SHORT).show()
+            frame.dialog.dismiss()
+            show()
+        }
+        hubRow("Local LLM endpoint  \u00b7  " + (LocalEndpoint.resolve(prefs.getString("local_llm_endpoint", "")) ?: "NVIDIA cloud")) {
+            Toast.makeText(activity, "Endpoint/model badalne ke liye Secrets me local_llm_endpoint aur local_llm_model set karo; khaali = NVIDIA cloud.", Toast.LENGTH_LONG).show()
+        }
+        frame.body.addView(extra, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         frame.show()
     }
 }

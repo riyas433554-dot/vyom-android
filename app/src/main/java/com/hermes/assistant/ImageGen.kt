@@ -17,22 +17,28 @@ internal object ImageGen {
     fun endpoint(modelPath: String): String? =
         if (modelPath in allowedModels) "https://ai.api.nvidia.com/v1/genai/$modelPath" else null
 
-    private fun esc(value: String): String = buildString {
-        for (c in value) when (c) {
-            '"' -> append("\"")
-            '\\' -> append("\\\\")
-            '\n' -> append("\n")
-            '\r' -> append("\r")
-            '\t' -> append("\t")
-            else -> if (c < ' ') append(String.format("\\u%04x", c.code)) else append(c)
+    private fun esc(value: String): String {
+        val sb = StringBuilder()
+        for (c in value) {
+            when (c) {
+                '"' -> sb.append('\\').append('"')
+                '\\' -> sb.append('\\').append('\\')
+                '\n' -> sb.append('\\').append('n')
+                '\r' -> sb.append('\\').append('r')
+                '\t' -> sb.append('\\').append('t')
+                else -> if (c < ' ') sb.append(String.format("\\u%04x", c.code)) else sb.append(c)
+            }
         }
+        return sb.toString()
     }
 
     fun requestBody(prompt: String, width: Int = 1024, height: Int = 1024, steps: Int = 4, seed: Long = 0): String {
         val w = width.coerceIn(512, 1024)
         val h = height.coerceIn(512, 1024)
         val s = steps.coerceIn(1, 4)
-        return "{\"prompt\":\"${esc(prompt)}",\"width\":$w,\"height\":$h,\"steps\":$s,\"cfg_scale\":0.0,\"seed\":$seed}"
+        val safePrompt = if (prompt.isBlank()) "a simple landscape" else prompt
+        return "{\"prompt\":\"" + esc(safePrompt) + "\",\"width\":" + w +
+            ",\"height\":" + h + ",\"steps\":" + s + ",\"cfg_scale\":0.0,\"seed\":" + seed + "}"
     }
 
     /** base64 of artifacts[0] when the shape matches; null otherwise. */
