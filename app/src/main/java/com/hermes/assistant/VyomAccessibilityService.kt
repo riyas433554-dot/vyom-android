@@ -165,11 +165,6 @@ class VyomAccessibilityService : AccessibilityService() {
     fun showAgentFinished(message: String): Boolean =
         showAgentOverlay(message, listOf("CLOSE" to { hideAgentOverlay() }))
 
-    /** M: proactive report panel - Vyom surfaces a finding over whatever screen
-     *  the owner is on. The action button is owner-tapped; nothing runs silently. */
-    fun showReportPanel(message: String, actionLabel: String, onAction: () -> Unit): Boolean =
-        showAgentOverlay(message, listOf(actionLabel to onAction, "CLOSE" to { hideAgentOverlay() }))
-
     fun hideAgentOverlay() {
         val manager = getSystemService(WINDOW_SERVICE) as WindowManager
         agentOverlayTargetMarkers.toList().forEach { marker ->
@@ -194,7 +189,7 @@ class VyomAccessibilityService : AccessibilityService() {
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 setShape(GradientDrawable.OVAL)
-                setColor(0xE62DD4BF.toInt())
+                setColor(0xE622D3EE.toInt())
                 setStroke((2 * density).toInt().coerceAtLeast(1), Color.WHITE)
             }
             elevation = 12 * density
@@ -224,9 +219,9 @@ class VyomAccessibilityService : AccessibilityService() {
             orientation = LinearLayout.VERTICAL
             setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
             background = GradientDrawable().apply {
-                setColor(0xF00A0D21.toInt())
+                setColor(0xF0101A2E.toInt())
                 cornerRadius = 18 * density
-                setStroke((1 * density).toInt(), 0xFF2DD4BF.toInt())
+                setStroke((1 * density).toInt(), 0xFF22D3EE.toInt())
             }
             elevation = 8 * density
         }

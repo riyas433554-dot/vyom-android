@@ -364,7 +364,7 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(8), dp(14), dp(12))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xE60C0F24.toInt())
+                setColor(0xE6171720.toInt())
                 cornerRadius = dp(VyomTheme.RADIUS_LARGE_DP).toFloat()
                 setStroke(dp(1), Color.argb(125, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
             }
@@ -375,7 +375,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xD90C0F24.toInt())
+                setColor(0xD9171720.toInt())
                 cornerRadius = dp(34).toFloat()
                 setStroke(dp(1), Color.argb(115, Color.red(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan")), Color.green(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan")), Color.blue(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan"))))
             }
@@ -1723,7 +1723,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xC7111430.toInt())
+                setColor(0xC71C1C26.toInt())
                 cornerRadius = dp(VyomTheme.RADIUS_CHAT_DP).toFloat()
                 setStroke(dp(1), Color.argb(140, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
             }
@@ -1780,7 +1780,7 @@ class MainActivity : Activity() {
                 setPadding(dp(9), dp(8), dp(9), dp(8))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    setColor(0xB80C0F24.toInt())
+                    setColor(0xB8171720.toInt())
                     cornerRadius = dp(999).toFloat()
                     setStroke(dp(1), Color.argb(65, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
                 }
@@ -1819,7 +1819,7 @@ class MainActivity : Activity() {
                 setPadding(dp(10), dp(8), dp(8), dp(8))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    setColor(0xC7111430.toInt())
+                    setColor(0xC71C1C26.toInt())
                     cornerRadius = dp(VyomTheme.RADIUS_SMALL_DP).toFloat()
                     setStroke(dp(1), Color.argb(65, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
                 }
@@ -2157,7 +2157,7 @@ class MainActivity : Activity() {
             "audit" -> showAuditLog()
             "activity" -> showLiveActivity()
             "permissions" -> showAppAccessPanel()
-            "connections" -> showConnectionsScreen()
+            "connections" -> showTab(false, true)
             "settings" -> showSettingsHub()
             "memory" -> showMemoryManager()
             "contacts" -> showContactsScreen()
@@ -4220,34 +4220,6 @@ class MainActivity : Activity() {
      * Whitelisted keys only (validated again in BrainPolicy); mirrors the Settings-button
      * behavior exactly for wake and the Control-panel behavior exactly for the orb overlay.
      */
-    // M: client connectors — WhatsApp / Telegram / Instagram.
-    // Nothing here sends silently: WhatsApp opens a wa.me draft (owner taps
-    // Send inside WhatsApp), Instagram opens the profile with the message on
-    // the clipboard (no official DM send API), and the Telegram Bot API path
-    // runs only behind the authorize() confirmation dialog. STOP CONTROL
-    // blocks every channel, same as telecom.
-    private fun executeConnectorRequest(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
-        result("Connector (bisect stub)")
-    }
-
-    private fun copyMessageToClipboard(message: String) {
-        try {
-            val clipboard = getSystemService(android.content.ClipboardManager::class.java) ?: return
-            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Vyom message", message))
-        } catch (_: Exception) { }
-    }
-
-    // M: "autopolis ka kaam kitna hua" — local task queue + Factory complaints,
-    // formatted by AutopolisStatus. Voice-asked status also pops the report
-    // panel over the current screen (owner-tapped OPEN VYOM / CLOSE).
-    private fun executeAutopolisStatus(item: ChatMessage, generation: Int, result: (String) -> Unit) {
-        result("Autopolis (bisect stub)")
-    }
-
-    private fun showConnectionsScreen() {
-        Toast.makeText(this, "Connections (bisect stub)", Toast.LENGTH_LONG).show()
-    }
-
     private fun executeConfigRequest(request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
         val key = request.target
         val value = request.body.trim().lowercase()
@@ -5270,7 +5242,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(14))
             background = GradientDrawable().apply {
-                setColor(0xFF0C0F24.toInt())
+                setColor(0xFF131319.toInt())
                 cornerRadius = dp(24).toFloat()
                 setStroke(dp(1), Color.argb(150, Color.red(accent), Color.green(accent), Color.blue(accent)))
             }
@@ -5309,7 +5281,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 background = GradientDrawable().apply {
-                    setColor(if (isActive) 0x33241C52 else 0x18111430)
+                    setColor(if (isActive) 0x332A2A38 else 0x1816161F)
                     cornerRadius = dp(12).toFloat()
                     if (isActive) setStroke(dp(1), Color.argb(120, Color.red(accent), Color.green(accent), Color.blue(accent)))
                 }
