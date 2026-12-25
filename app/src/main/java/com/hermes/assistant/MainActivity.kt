@@ -4138,7 +4138,8 @@ class MainActivity : Activity() {
     // O: local/OpenAI-compatible endpoint override (Ollama/LM Studio etc.).
     // Empty pref = NVIDIA cloud. Refreshed on every chat tool call.
     private fun refreshBrainEndpoint() {
-        // probe stub
+        NvidiaBrain.endpointOverride = LocalEndpoint.resolve(settingsPrefs.getString("local_llm_endpoint", ""))
+        NvidiaBrain.localModelOverride = LocalEndpoint.model(settingsPrefs.getString("local_llm_model", ""))
     }
 
     private fun executeBrainTool(item: ChatMessage, request: BrainPolicy.Request, generation: Int, brain: NvidiaBrain,
@@ -7586,6 +7587,13 @@ class MainActivity : Activity() {
 
     private fun renderTasks() {
         val allTasks = tasksById.values.toList().asReversed()
+        // O: keep the daily-report snapshot fresh for VyomReportReceiver.
+        settingsPrefs.edit()
+            .putString("report_snapshot", AutopolisStatus.summarize(
+                allTasks.map { AutopolisStatus.TaskRow(it.optString("prompt", "Task"), it.optString("status", "queued")) },
+                emptyList(), null))
+            .putLong("report_snapshot_at", System.currentTimeMillis())
+            .apply()
         orbitHomeView?.setTaskSnapshots(allTasks.take(5).map { task ->
             val title = task.optString("prompt", "Task ${task.optString("id")}")
                 .lineSequence().firstOrNull().orEmpty().ifBlank { "Task ${task.optString("id")}" }
