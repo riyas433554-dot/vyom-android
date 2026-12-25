@@ -21,7 +21,11 @@ internal object ToolSearch {
         BrainPolicy.Tool.RESEARCH to "Deep multi-angle research on a topic (overview, latest, market/price, suppliers, risks) with sources",
         BrainPolicy.Tool.AUTOPOLIS to "Report Autopolis work status: local task queue plus Vyom Factory complaints held on this device",
         BrainPolicy.Tool.ARTIFACT to "Show the latest task-generated video, image or file artifact in a pop-up panel over the current screen (the owner taps the button to open it)",
-        BrainPolicy.Tool.HOMEASSISTANT to "Control a Home Assistant device (light, switch, fan) by entity id and an allowlisted service; a confirmation dialog always runs first"
+        BrainPolicy.Tool.HOMEASSISTANT to "Control a Home Assistant device (light, switch, fan) by entity id and an allowlisted service; a confirmation dialog always runs first",
+        BrainPolicy.Tool.IMAGE to "Generate an image from a text prompt with NVIDIA GenAI (FLUX) and show it in chat",
+        BrainPolicy.Tool.OUTREACH to "Supplier/dealer outreach over Telegram (owner's bot): research the goal, draft the message, send only after a confirmation dialog; later steps fetch the reply and apply the negotiation mandate rules",
+        BrainPolicy.Tool.BROWSER to "Open a website or web search in Vyom's built-in browser screen",
+        BrainPolicy.Tool.SCREEN to "Capture the current phone screen locally and show it in chat (never uploaded)"
     )
     /** Full tool list offered every turn — the model selects intent; Kotlin validates arguments later. */
     fun allSchemas(): JSONArray {
@@ -78,6 +82,18 @@ internal object ToolSearch {
         add("home_assistant", descriptions.getValue(BrainPolicy.Tool.HOMEASSISTANT),
             JSONObject().put("entity_id", str("Home Assistant entity id, e.g. light.living_room"))
                 .put("service", str("Service: light.turn_on | light.turn_off | light.toggle | switch.turn_on | switch.turn_off | switch.toggle | fan.turn_on | fan.turn_off | fan.toggle")), listOf("entity_id", "service"))
+        add("generate_image", descriptions.getValue(BrainPolicy.Tool.IMAGE),
+            JSONObject().put("prompt", str("Image prompt in the owner's words")), listOf("prompt"))
+        add("open_website", descriptions.getValue(BrainPolicy.Tool.BROWSER),
+            JSONObject().put("query", str("Website URL or search words")), listOf("query"))
+        add("show_screen", descriptions.getValue(BrainPolicy.Tool.SCREEN),
+            JSONObject().put("scope", str("Always 'now' - captures the current screen once")), emptyList())
+        add("start_outreach", descriptions.getValue(BrainPolicy.Tool.OUTREACH),
+            JSONObject().put("chat", str("Telegram numeric chat id of the dealer/supplier"))
+                .put("goal", str("Business goal, e.g. 'bulk oil wholesale supplier jo khud deliver kare'"))
+                .put("terms", str("Owner mandate terms separated by ';', e.g. 'hamara rate; supplier delivery; payment 30 din'")), listOf("chat", "goal", "terms"))
+        add("outreach_step", descriptions.getValue(BrainPolicy.Tool.OUTREACH),
+            JSONObject().put("confirm", str("'true' only when the owner explicitly confirmed a deviation; otherwise 'false'")), emptyList())
         return tools
     }
 

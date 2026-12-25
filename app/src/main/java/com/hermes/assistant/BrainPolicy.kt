@@ -25,10 +25,10 @@ internal object BrainPolicy {
         return allowed.filter { it.second.equals(name, true) }.map { it.first }.distinct().singleOrNull()
     }
 
-    enum class Tool { NATIVE, DEVICE, WEB, GITHUB, READ, WRITE, TERMUX, CALL, SMS, CONFIG, CONNECT, RESEARCH, AUTOPOLIS, ARTIFACT, HOMEASSISTANT }
+    enum class Tool { NATIVE, DEVICE, WEB, GITHUB, READ, WRITE, TERMUX, CALL, SMS, CONFIG, CONNECT, RESEARCH, AUTOPOLIS, ARTIFACT, HOMEASSISTANT, IMAGE, OUTREACH, BROWSER, SCREEN }
     data class Request(val tool: Tool, val target: String, val body: String = "") {
         val irreversible get() = tool == Tool.WRITE || (tool == Tool.TERMUX && target.startsWith("rm ")) ||
-            tool == Tool.CALL || tool == Tool.SMS || tool == Tool.CONNECT || tool == Tool.HOMEASSISTANT
+            tool == Tool.CALL || tool == Tool.SMS || tool == Tool.CONNECT || tool == Tool.HOMEASSISTANT || tool == Tool.OUTREACH
     }
     private val file = Regex("""[A-Za-z0-9][A-Za-z0-9_.-]{0,79}""")
     private val repo = Regex("""[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}""")
@@ -111,6 +111,7 @@ internal object BrainPolicy {
             "/research" -> Request(Tool.RESEARCH, target).takeIf { target.length in 3..500 }
             "/autopolis" -> Request(Tool.AUTOPOLIS, "status")
             "/show" -> Request(Tool.ARTIFACT, "show", target.lowercase().take(40))
+            "/image" -> Request(Tool.IMAGE, target).takeIf { target.length in 3..500 }
             else -> when {
                 navigation.matches(prompt) -> Request(Tool.DEVICE, prompt)
                 nativeAction(prompt) != null -> Request(Tool.NATIVE, prompt)
@@ -194,6 +195,20 @@ internal object BrainPolicy {
                 if (ClientConnectors.isValidHomeAssistantEntity(entity) && ClientConnectors.isValidHomeAssistantService(service))
                     Request(Tool.HOMEASSISTANT, service, entity) else null
             }
+            "generate_image" -> s("prompt").takeIf { it.length in 3..500 }?.let { Request(Tool.IMAGE, it) }
+            "open_website" -> s("query").takeIf { it.length in 1..500 }?.let { Request(Tool.BROWSER, it) }
+            "show_screen" -> Request(Tool.SCREEN, "now")
+            "start_outreach" -> {
+                val chat = s("chat")
+                val goal = s("goal")
+                val terms = s("terms").split(';').map { it.trim() }.filter { it.length in 1..60 }.take(8)
+                if (ClientConnectors.isTelegramChatId(chat) && goal.length in 3..300 && terms.isNotEmpty())
+                    Request(Tool.OUTREACH, "start:$chat", goal + "|" + terms.joinToString(";")) else null
+            }
+            "outreach_step" -> Request(
+                Tool.OUTREACH, "step",
+                if (s("confirm").lowercase() in setOf("true", "yes", "haan", "confirm")) "confirm" else ""
+            )
             "config" -> {
                 val key = s("key")
                 val value = s("value").lowercase()

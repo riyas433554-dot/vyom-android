@@ -4135,8 +4135,16 @@ class MainActivity : Activity() {
         })
     }
 
+    // O: local/OpenAI-compatible endpoint override (Ollama/LM Studio etc.).
+    // Empty pref = NVIDIA cloud. Refreshed on every chat tool call.
+    private fun refreshBrainEndpoint() {
+        NvidiaBrain.endpointOverride = LocalEndpoint.resolve(settingsPrefs.getString("local_llm_endpoint", ""))
+        NvidiaBrain.localModelOverride = LocalEndpoint.model(settingsPrefs.getString("local_llm_model", ""))
+    }
+
     private fun executeBrainTool(item: ChatMessage, request: BrainPolicy.Request, generation: Int, brain: NvidiaBrain,
         fromOwnerShortcut: Boolean = false) {
+        refreshBrainEndpoint()
         fun result(message: String) {
             item.state = "done"
             item.reply = message
@@ -4172,6 +4180,18 @@ class MainActivity : Activity() {
         }
         if (request.tool == BrainPolicy.Tool.HOMEASSISTANT) {
             return executeHomeAssistant(item, request, generation, ::result)
+        }
+        if (request.tool == BrainPolicy.Tool.IMAGE) {
+            return executeImageGen(item, request, generation, ::result)
+        }
+        if (request.tool == BrainPolicy.Tool.BROWSER) {
+            return executeOpenWebsite(item, request, generation, ::result)
+        }
+        if (request.tool == BrainPolicy.Tool.SCREEN) {
+            return executeShowScreen(item, request, generation, ::result)
+        }
+        if (request.tool == BrainPolicy.Tool.OUTREACH) {
+            return executeOutreach(item, request, generation, ::result)
         }
         if (request.tool == BrainPolicy.Tool.NATIVE) {
             val chain = BrainPolicy.nativeChain(request.target)
@@ -4570,6 +4590,293 @@ class MainActivity : Activity() {
                 }
             }
         }, forceConfirm = true)
+    }
+
+    // O: NVIDIA GenAI image generation - same stored key, GenAI host.
+    private fun executeImageGen(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        if (stopped || generation != uiAgentGeneration) {
+            return result("STOP CONTROL on hai - image nahi banayi gayi.")
+        }
+        val prompt = request.target.trim()
+        val key = secureVoicePrefs().getString("nvidia_api_key", "").orEmpty()
+        if (key.isBlank()) {
+            return result("NVIDIA API key save nahi hai. Pehle key save karo, phir image banao.")
+        }
+        val endpoint = ImageGen.endpoint(ImageGen.FAST_MODEL)!!
+        item.state = "running"
+        persistChatMessages()
+        renderChatMessages()
+        io.execute {
+            var reply = "Image generation fail: unknown error"
+            var savedFile: File? = null
+            try {
+                val conn = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    connectTimeout = 15000
+                    readTimeout = 120000
+                    setRequestProperty("Authorization", "Bearer $key")
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Accept", "application/json")
+                }
+                conn.outputStream.use { it.write(ImageGen.requestBody(prompt).toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { r -> r.readText() }.orEmpty()
+                conn.disconnect()
+                if (code !in 200..299) {
+                    reply = "Image generation fail (HTTP $code): ${ImageGen.errorDetail(text)}. GenAI host par is model/key ka entitlement check karo."
+                } else {
+                    val b64 = ImageGen.parseBase64(text)
+                    if (b64 == null) {
+                        reply = "Image response samajh nahi aaya (base64 nahi mila). Kuch save nahi hua."
+                    } else {
+                        val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                        val dir = File(filesDir, "generated").apply { mkdirs() }
+                        val file = File(dir, "img-${System.currentTimeMillis()}.jpg")
+                        file.writeBytes(bytes)
+                        savedFile = file
+                        reply = "Image ban gayi - upar dekho. (FLUX.1-schnell, NVIDIA GenAI)"
+                    }
+                }
+            } catch (e: Exception) {
+                reply = "Image generation fail: ${e.message ?: e.javaClass.simpleName}"
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                val file = savedFile
+                traceSend(item.id, if (file != null) "image:generated" else "image:failed")
+                logControlAction("Generate image", if (file != null) "generated" else "failed", "chat")
+                if (file != null) {
+                    item.attachment = file.name
+                    item.attachmentPath = file.absolutePath
+                }
+                result(reply)
+                if (file != null) {
+                    VyomAccessibilityService.current()?.showReportPanel("Image taiyar hai: ${prompt.take(60)}", "OPEN VYOM") {
+                        VyomAccessibilityService.current()?.hideAgentOverlay()
+                        val launch = packageManager.getLaunchIntentForPackage(packageName)
+                        if (launch != null) startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
+            }
+        }
+    }
+
+    // O: built-in browser (R8) - opens Vyom's own browser screen.
+    private fun executeOpenWebsite(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        if (stopped || generation != uiAgentGeneration) {
+            return result("STOP CONTROL on hai - browser nahi khola gaya.")
+        }
+        val url = BrowserUrl.normalize(request.target)
+        if (url == null) {
+            return result("Website/search samajh nahi aaya. Kuch nahi khola.")
+        }
+        traceSend(item.id, "browser:open")
+        logControlAction("Open website", "opened", "chat")
+        result("Browser khol diya: $url")
+        runOnUiThread {
+            if (!isDestroyed) VyomBrowserScreen(this, url).show()
+        }
+    }
+
+    // O: one-shot local screen capture into chat (never uploaded).
+    private fun executeShowScreen(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        if (stopped || generation != uiAgentGeneration) {
+            return result("STOP CONTROL on hai - screen capture nahi hua.")
+        }
+        val service = VyomAccessibilityService.current()
+        if (service == null) {
+            return result("Accessibility service on nahi hai - Setup permissions se on karo. Screen capture nahi ho paya.")
+        }
+        item.state = "running"
+        persistChatMessages()
+        renderChatMessages()
+        service.captureLocalScreenshot { file, _, error ->
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (file != null) {
+                    item.attachment = file.name
+                    item.attachmentPath = file.absolutePath
+                    traceSend(item.id, "screen:captured")
+                    logControlAction("Show screen", "captured", "chat")
+                    result("Screen capture ready hai - upar dekho. (Local capture hai, upload nahi hua.)")
+                } else {
+                    traceSend(item.id, "screen:failed")
+                    result("Screen capture fail: ${error ?: "unknown error"}")
+                }
+            }
+        }
+    }
+
+    private fun telegramHttp(method: String, url: String, jsonBody: String?): Pair<Int, String> {
+        val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 10000
+            readTimeout = 20000
+            if (jsonBody != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+            }
+        }
+        if (jsonBody != null) conn.outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) }
+        val code = conn.responseCode
+        val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { r -> r.readText() }.orEmpty()
+        conn.disconnect()
+        return code to text
+    }
+
+    // O: supplier outreach over the owner's Telegram bot. Every outbound
+    // message passes a confirmation dialog; mandate decisions come from
+    // OutreachNegotiationPolicy. Session lives in secureVoicePrefs.
+    private fun executeOutreach(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        if (stopped || generation != uiAgentGeneration) {
+            return result("STOP CONTROL on hai - outreach nahi chalega.")
+        }
+        if (request.target.startsWith("start:")) executeOutreachStart(item, request, generation, result)
+        else executeOutreachStep(item, request, generation, result)
+    }
+
+    private fun executeOutreachStart(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        val chatId = request.target.removePrefix("start:").trim()
+        val goal = request.body.substringBefore('|').trim()
+        val labels = request.body.substringAfter('|', "").split(';').map { it.trim() }.filter { it.isNotEmpty() }
+        val token = secureVoicePrefs().getString(ClientConnectors.TELEGRAM_TOKEN_PREF, "").orEmpty()
+        if (ClientConnectors.telegramSendUrl(token, chatId) == null) {
+            return result("Telegram bot token save nahi hai ya chat id sahi nahi hai. Connections me BotFather token save karo (numeric chat id use karo). Kuch nahi bheja gaya.")
+        }
+        val terms = OutreachSession.termIds(labels)
+        if (terms.isEmpty()) return result("Kam se kam ek shart (term) do. Kuch nahi bheja gaya.")
+        io.execute {
+            // Baseline: old updates are discarded so only the dealer's NEW replies count.
+            val baseline = try {
+                val (code, text) = telegramHttp("GET", "https://api.telegram.org/bot$token/getUpdates?timeout=0", null)
+                if (code in 200..299) OutreachTelegram.nextOffset(OutreachTelegram.parseUpdates(text), 0L) else 0L
+            } catch (_: Exception) { 0L }
+            val research = runCatching { DeepResearcher.run(goal) }.getOrDefault("(research fail)")
+            val draft = OutreachDrafts.intro(goal, terms)
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                authorize("Outreach pehla message ($chatId) bhej dun?\n\n${draft.take(220)}", true, result, {
+                    io.execute {
+                        val reply = try {
+                            val url = ClientConnectors.telegramSendUrl(token, chatId)!!
+                            val (code, text) = telegramHttp("POST", url, ClientConnectors.telegramSendBody(chatId, draft))
+                            if (code in 200..299) {
+                                val session = OutreachSession(chatId, goal, terms, emptyMap(), baseline, 1, "active")
+                                secureVoicePrefs().edit().putString("outreach_session", session.toJson()).apply()
+                                "Outreach shuru - pehla message bhej diya. Dealer ke reply par 'outreach aage badhao' bolna.\n\nResearch notes (owner ke liye):\n${research.take(600)}"
+                            } else "Telegram send fail (HTTP $code): ${text.take(140)}"
+                        } catch (e: Exception) { "Telegram send fail: ${e.message ?: e.javaClass.simpleName}" }
+                        runOnUiThread {
+                            if (isDestroyed) return@runOnUiThread
+                            traceSend(item.id, "outreach:start")
+                            logControlAction("Outreach start $chatId", "started", "chat")
+                            result(reply)
+                        }
+                    }
+                }, forceConfirm = true)
+            }
+        }
+    }
+
+    private fun executeOutreachStep(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        val prefs = secureVoicePrefs()
+        val session = OutreachSession.fromJson(prefs.getString("outreach_session", null))
+        if (session == null) {
+            return result("Koi outreach session nahi hai. Pehle start_outreach se shuru karo (dealer ka numeric Telegram chat id + shartein).")
+        }
+        if (session.status != "active") {
+            return result("Ye outreach session '${session.status}' hai - naya shuru karo agar dobara baat karni hai.")
+        }
+        val token = prefs.getString(ClientConnectors.TELEGRAM_TOKEN_PREF, "").orEmpty()
+        if (ClientConnectors.telegramSendUrl(token, session.chatId) == null) {
+            return result("Telegram bot token save nahi hai. Connections me save karo. Kuch nahi bheja gaya.")
+        }
+        val ownerConfirmed = request.body.trim() == "confirm"
+        io.execute {
+            var failure: String? = null
+            var latestDealerText: String? = null
+            var merged = session.responses
+            var newOffset = session.offset
+            try {
+                val (code, text) = telegramHttp("GET", "https://api.telegram.org/bot$token/getUpdates?offset=${session.offset}&timeout=0", null)
+                if (code !in 200..299) {
+                    failure = "Telegram updates fail (HTTP $code): ${text.take(140)}"
+                } else {
+                    val all = OutreachTelegram.parseUpdates(text)
+                    newOffset = OutreachTelegram.nextOffset(all, session.offset)
+                    val latest = all.filter { it.chatId == session.chatId }.lastOrNull()
+                    if (latest == null) {
+                        failure = "Dealer ka koi naya reply nahi aaya abhi. Session active hai (round ${session.rounds})."
+                    } else {
+                        latestDealerText = latest.text
+                        merged = session.responses + OutreachReplyClassifier.classify(latest.text, session.terms)
+                    }
+                }
+            } catch (e: Exception) {
+                failure = "Outreach step fail: ${e.message ?: e.javaClass.simpleName}"
+            }
+            val failText = failure
+            val dealerText = latestDealerText
+            val mergedResponses = merged
+            val resolvedOffset = newOffset
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (failText != null) {
+                    result(failText)
+                    return@runOnUiThread
+                }
+                val verdict = OutreachNegotiationPolicy.decide(session.terms, mergedResponses, ownerConfirmedDeviation = ownerConfirmed)
+                val dealerSnippet = dealerText?.take(140).orEmpty()
+                fun save(status: String, rounds: Int) {
+                    val updated = session.copy(responses = mergedResponses, offset = resolvedOffset, rounds = rounds, status = status)
+                    prefs.edit().putString("outreach_session", updated.toJson()).apply()
+                }
+                traceSend(item.id, "outreach:step:${verdict.decision.name.lowercase()}")
+                logControlAction("Outreach step", verdict.decision.name.lowercase(), "chat")
+                fun sendDraft(draft: String, doneStatus: String, doneText: String) {
+                    authorize("Outreach message bhej dun?\n\n${draft.take(220)}", true, result, {
+                        io.execute {
+                            val sendReply = try {
+                                val url = ClientConnectors.telegramSendUrl(token, session.chatId)
+                                if (url == null) "Telegram bot token missing - kuch nahi bheja."
+                                else {
+                                    val (code, text) = telegramHttp("POST", url, ClientConnectors.telegramSendBody(session.chatId, draft))
+                                    if (code in 200..299) doneText else "Telegram send fail (HTTP $code): ${text.take(140)}"
+                                }
+                            } catch (e: Exception) { "Telegram send fail: ${e.message ?: e.javaClass.simpleName}" }
+                            runOnUiThread {
+                                if (isDestroyed) return@runOnUiThread
+                                if (sendReply == doneText) save(doneStatus, session.rounds + 1)
+                                result(sendReply)
+                            }
+                        }
+                    }, forceConfirm = true)
+                }
+                when (verdict.decision) {
+                    OutreachNegotiationPolicy.Decision.STOP_NO_DEAL -> {
+                        save("closed-no-deal", session.rounds + 1)
+                        result("Dealer ne sab mana kar diya - baat band, koi deal nahi.\nDealer: \"$dealerSnippet\"\n${verdict.reason}")
+                    }
+                    OutreachNegotiationPolicy.Decision.PROCEED_WITHIN_MANDATE -> {
+                        sendDraft(OutreachDrafts.closing(), "done", "Sab terms andar accepted - closing message bhej diya. Session done.")
+                    }
+                    OutreachNegotiationPolicy.Decision.NEEDS_OWNER_CONFIRMATION -> {
+                        if (ownerConfirmed) {
+                            val openLabels = session.terms.filter { mergedResponses[it.id] != OutreachNegotiationPolicy.TermResponse.ACCEPTED }.map { it.label }
+                            sendDraft(
+                                OutreachDrafts.next(openLabels.ifEmpty { listOf("final confirmation") }),
+                                "active",
+                                "Owner-confirmation ke saath aage badha - message bhej diya. Baaki points: ${openLabels.joinToString(", ").ifBlank { "koi nahi" }}"
+                            )
+                        } else {
+                            save("active-deviation", session.rounds)
+                            result("Dealer reply: \"$dealerSnippet\"\n${verdict.reason}\nBina tumhari confirmation ke main kuch nahi bhejunga. Agar theek hai to bolo: 'confirm karke aage badhao'.")
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun executeConfigRequest(request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
@@ -7516,6 +7823,13 @@ class MainActivity : Activity() {
 
     private fun renderTasks() {
         val allTasks = tasksById.values.toList().asReversed()
+        // O: keep the daily-report snapshot fresh for VyomReportReceiver.
+        settingsPrefs.edit()
+            .putString("report_snapshot", AutopolisStatus.summarize(
+                allTasks.map { AutopolisStatus.TaskRow(it.optString("prompt", "Task"), it.optString("status", "queued")) },
+                emptyList(), null))
+            .putLong("report_snapshot_at", System.currentTimeMillis())
+            .apply()
         orbitHomeView?.setTaskSnapshots(allTasks.take(5).map { task ->
             val title = task.optString("prompt", "Task ${task.optString("id")}")
                 .lineSequence().firstOrNull().orEmpty().ifBlank { "Task ${task.optString("id")}" }

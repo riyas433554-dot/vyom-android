@@ -171,3 +171,15 @@ Expected refusals still apply (T11). STOP CONTROL blocks everything below.
 | N7 | Voice model retry | Voice screen se Hindi voice / offline model download karo (network slow ho to) | Ek baar fail hone par khud retry hota hai (3 koshish, "RETRY" status dikhta hai) — pehle ek fail = pura install fail tha. |
 | N8 | New launcher icon | Home screen par Vyom icon dekho | Purple-teal particle orb wala naya Aurora icon (purana wala nahi). |
 | N9 | Chains par safety | Chain ke beech me STOP CONTROL dabao | Chain wahin ruk jati hai, bache hue steps execute nahi hote. |
+
+## Batch O rows
+O1 | image banao: "ek poori racing car ki tasveer banao" (key saved ho to) | chat me image attachment aata hai, panel pop-up hota hai. Key na ho to clear "key save karo" reply. Galat key/entitlement ho to HTTP code + detail dikhta hai.
+O2 | browser: "google kholo" ya model website khole | Vyom ka apna full-screen browser khulta hai, address bar se dusra site/search chalega, X band karega.
+O3 | screen: "abhi screen dikhao" | chat me screenshot attachment aata hai (sirf local, upload nahi). Accessibility OFF ho to setup wala clear message aata hai.
+O4 | outreach start: Connections me Telegram bot token save karke "supplier ko outreach shuru karo, chat 123456789, terms: rate fixed hai; delivery 7 din me" | pehle confirmation dialog draft dikhata hai; haan bolne par message jata hai aur session save hota hai. Research notes chat me aate hain.
+O5 | outreach step: dealer ke Telegram bot reply ke baad "outreach aage badhao" | naya reply padhta hai, har term ka status dikhata hai; sab accepted = closing message (+confirm); ek deviation = owner confirmation maangta hai ("confirm karke aage badhao" bolne par hi aage); sab reject = STOP_NO_DEAL, koi message nahi.
+O6 | daily report: Settings hub -> PROACTIVE -> Daily report ON | roz 9:00 notification aata hai (Vyom ka task snapshot). Phone reboot ho to alarm dobara lag jata hai (voice services boot par start NAHI hote).
+O7 | local LLM: Secrets me local_llm_endpoint + local_llm_model set karke chat karo | simple chat local server se jata hai; khaali karne par wapas NVIDIA cloud. (Tools local par best-effort hain.)
+O8 | N3-A: Settings hub me koi "in-app calling" option nahi dikhna chahiye | ConnectionService scaffold dormant hai; calls system dialer se hi hote hain (koi fake in-app calling UI nahi).
+O9 | "image banao" bina key | "NVIDIA API key save nahi hai" clear reply, koi crash nahi.
+O10 | STOP CONTROL ON karke image/outreach/browser/screen bolna | har tool "STOP CONTROL on hai" dekar rukta hai.
