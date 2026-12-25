@@ -64,6 +64,20 @@ internal class VyomMemoryStore(context: Context) {
         write(safe)
     }
 
+    /** K2: append LLM-extracted facts with the same sensitivity and dedupe guards as learnFrom. */
+    fun addFacts(items: List<String>) {
+        if (!isEnabled() || items.isEmpty()) return
+        val current = facts()
+        val fresh = items.map { it.trim().take(300) }
+            .filter { it.isNotBlank() && !isSensitive(it) }
+            .filter { candidate -> current.none {
+                it.equals(candidate, true) || it.contains(candidate, true) || candidate.contains(it, true)
+            } }
+            .distinctBy { it.lowercase() }
+        if (fresh.isEmpty()) return
+        write((current + fresh).takeLast(MAX_FACTS))
+    }
+
     fun clearFacts() { prefs.edit().remove(KEY_FACTS).apply() }
     private fun write(items: List<String>) { prefs.edit().putString(KEY_FACTS, JSONArray(items).toString()).apply() }
 

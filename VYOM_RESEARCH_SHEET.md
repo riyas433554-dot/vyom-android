@@ -44,12 +44,41 @@ Restriction 3 alag jagah se aati hai — **ek hi jagah nahi hai**:
 | Standout | Deep agentic work, 49.1% FrontierCode xhigh | Native **audio+video** understanding, persistent mode (ghanton tak kaam) |
 | Cyber safeguards | **HAAN** — pen-test/exploit queries **block → Opus 4.8 par route** | Haan (standard) + "Respecting Warnings" me 29.3% misbehavior (system card) |
 
-**Recommendation for Vyom brain (BrainPolicy me add):**
-1. **Primary cloud brain = `gpt-6.3-astra`** — fastest, audio samajhta hai (voice ke liye), function-calling + MCP supported, same $8/$40.
-2. **Deep-reasoning tier = `claude-fable-5-2`** — hardest planning/research tasks.
-3. **Free default = NVIDIA Nemotron** (aaj ki tarah) — key na ho to chalta rahe.
-4. **Honesty:** dono me **cyber safeguards inbuilt hain** — "zero refusal" chahiye to cloud nahi, **local model** chahiye (section 4).
-5. **Owner action needed:** dono ke **paid API keys** apne account se doge tabhi integrate hoga (keys chat me mat bhejna — app settings me dalenge).
+**OWNER DECISION (2026-12-25): NVIDIA HI, koi paid key nahi.** Astra/Fable sirf reference (research kiya tha) — integrate NAHI. Sirf free/open-source.
+
+### 3b. NVIDIA RESTRICTION PLAYBOOK (research-verified, Dec 2026)
+
+**Sach:** `404 Function not found for account` = NVIDIA ka **per-account entitlement** — `/v1/models` = global catalog (entitlement nahi), uska NVCF function aapke org ke liye provisioned hi nahi. Missing permission = **"Public API Endpoints"** (free/personal orgs me aksar off). Request galat nahi thi — inference worker tak pahuncha hi nahi.
+
+**Free account par VERIFIED kaam kar rahe models (NVIDIA forum test, 24 Dec 2026):**
+| Model | Note |
+|---|---|
+| `nvidia/nemotron-3-ultra-550b-a55b` | Vyom ULTRA ✅ |
+| **`nvidia/nemotron-3.5-super-vl-120b-a12b`** | **VL = VISION — Vyom SUPER ✅ (image ke liye yahi chahiye)** |
+| `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | omni multimodal reasoning |
+| `nvidia/nemotron-3.5-lightning-30b-a3b` | fast text |
+| `qwen/qwen4-35b-a3b`, `poolside/laguna-xs-2.1`, `thinkingmachines/inkling-2-mini` | third-party working |
+| `mistralai/mistral-large-4-1t-a52b`, `meta/muse-glimmer-30b` | ek aur account me working |
+
+**404 = entitled NAHI:** `meta/llama-3.2-90b-vision-instruct`, `meta/llama-3.2-11b-vision-instruct`, `meta/llama-3.3-70b-instruct`, `google/gemma-3-*`, `moonshotai/kimi-*`, `z-ai/glm-*`, `openai/gpt-oss-*` — **ye sab Vyom ki fallback chains me the = K1 fix (replace)**.
+
+**Enable ke 3 official raste (free):**
+1. **NVIDIA Forums → NIM → Access/Accounts** post: "Please enable **Public API Endpoints** for organization <id> on free tier" (draft = K4).
+2. **build.nvidia.com** model page → "Request access" jahan offer ho.
+3. **Naya key se kuch nahi hota** — entitlement account par hai, key par nahi (verified).
+
+### 4b. MEMORY RESEARCH — "samjhne ki memory" (open-source, free)
+
+| Framework | License/Stars | Kya karta hai | Vyom fit |
+|---|---|---|---|
+| **Mem0** `mem0ai/mem0` | **Apache-2.0 ~67k★** | Har exchange se durable facts ("prefers hinglish", "Samim = friend") + entity linking + retrieval | ✅ **BEST FIT** — pipeline Kotlin me native port; extraction = free NVIDIA call; store = `VyomMemoryStore` already exists |
+| **Letta/MemGPT** `letta-ai/letta` | Apache-2.0 ~25k★ | Agent khud memory blocks edit karta hai | ⚠️ Runtime overhaul — baad me |
+| **Graphiti** `getzep/graphiti` | Apache-2.0 ~32k★ | Temporal knowledge graph | ❌ Neo4j chahiye — phone par nahi |
+| Cognee / LangMem | OSS | similar layers | research only |
+
+**Vyom ki asli state (grep):** `VyomMemoryStore` (encrypted, `contextFor(query)`, searchable/editable dialog ✅), `MemoryCapturePolicy`, injection = chat prompt (`facts = memoryStore.contextFor(message)`) + tool summarize. **Missing = Mem0-style durable fact extraction pass** → K2 target.
+
+**K2 plan (open-source methodology, zero new deps):** owner message ke baad ek free NVIDIA call → durable facts extract → `VyomMemoryStore` append (entity-keyed) → har turn top-k inject. = "jaise main samajh ke kaam karta hoon" — preferences/relations yaad, casual references ("uska number", "wahi wala kaam") resolve.
 
 ---
 
@@ -111,7 +140,11 @@ Restriction 3 alag jagah se aati hai — **ek hi jagah nahi hai**:
 | **R0** | **vC19 release** (image fix I1+I2) | owner: "Release" | ⏳ owner |
 | **R1** | Install **vC18** (voice + wake fixes) | owner device | ⏳ owner |
 | **R2** | Batch J: `vyom_config` self-control tool + Orb settings row + contact prompt fix | owner GO (pehle "no" tha, concept confirm kiya) | ⏳ owner |
-| **R3** | **GPT-6.3 Astra / Fable 5.2** as brain tiers | Owner ke paid API keys (app settings me) | ⏳ owner keys |
+| ~~R3~~ | ~~Astra/Fable brain tiers~~ | **OWNER: NVIDIA hi chalega — paid key nahi** | 🔴 OFF |
+| **K1** | Fallback chains = sirf verified-working free models (meta vision/70b hatao; lightning/qwen4 lagao); SUPER-VL = image default | Code, no permission | 🟢 GO par |
+| **K2** | Mem0-style memory: durable fact extraction → VyomMemoryStore → top-k injection (free NVIDIA key) | Code, no permission | 🟢 GO par |
+| **K3** | Maturity: casual comprehension, referential memory ("uska/wahi"), conversation continuity | Prompt + K2 | 🟢 GO par |
+| **K4** | NVIDIA forum request draft: "Public API Endpoints" enable | Owner posts (free/official) | ⏳ owner |
 | **R4** | **Fast-path commands** (call/SMS/timer = bina LLM) + latency audit | Code work — creator pattern apply | 🟢 ban sakta hai |
 | **R5** | **Local model endpoint** (Ollama base-URL in BrainPolicy) | PC/Ollama owner ke paas | ⏳ owner hardware |
 | **R6** | Multi-device: LAN pairing / ADB control (dusra phone-laptop) | Naya feature batch + permissions | 🟢 GO par |

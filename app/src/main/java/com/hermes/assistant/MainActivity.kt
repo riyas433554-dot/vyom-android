@@ -4264,6 +4264,19 @@ class MainActivity : Activity() {
         }
     }
 
+    /** K2: Mem0-style durable fact extraction when the regex pass finds nothing (free NVIDIA, fire-and-forget). */
+    private fun learnFromLlm(message: String) {
+        if (message.length !in 20..600) return
+        if (MemoryCapturePolicy.isSensitive(message)) return
+        if (MemoryCapturePolicy.extract(message).isNotEmpty()) return
+        io.execute {
+            val facts = try { brain.extractFacts(message) } catch (_: Exception) { emptyList() }
+            if (facts.isNotEmpty()) runOnUiThread {
+                if (!isFinishing && !isDestroyed) memoryStore.addFacts(facts)
+            }
+        }
+    }
+
     private fun sendMessage() {
         val consumed = pendingAttachment
         val message = chatInput.text.toString().trim()
@@ -4333,7 +4346,7 @@ class MainActivity : Activity() {
             scheduleGitHubCodingAgentMessage(codingItem, codingTask)
             return
         }
-        if (message.isNotBlank()) memoryStore.learnFrom(message)
+        if (message.isNotBlank()) { memoryStore.learnFrom(message); learnFromLlm(message) }
         chatInput.setText("")
         val item = ChatMessage(requestId, message, "queued").apply { attachment = consumed?.name }
         chatMessages.add(item)
@@ -6143,6 +6156,7 @@ class MainActivity : Activity() {
             return
         }
         memoryStore.learnFrom(prompt)
+        learnFromLlm(prompt)
         val livePrompt = personaPrompt(prompt)
         voiceTtsProvider?.stop()
         nemotronLiveClient?.cancel()

@@ -29,11 +29,12 @@ internal class NvidiaBrain(
         val model = if (image != null) BrainPolicy.SUPER else BrainPolicy.model(prompt)
         val tools = if (allowTools) ToolSearch.allSchemas() else JSONArray()
         if (model == BrainPolicy.ULTRA) tools.put(answerTool())
-        // E3: image requests ride Super VL; when NVIDIA's screening 503s that
-        // model, retry known vision models before surfacing the honest error.
-        val attempts = if (image != null) listOf(
-            model, "meta/llama-3.2-90b-vision-instruct", "meta/llama-3.2-11b-vision-instruct"
-        ) else listOf(model, BrainPolicy.SUPER, "meta/llama-3.3-70b-instruct").distinct()
+        // K1: NVIDIA free-tier entitlement (Dec 2026 forum-verified) — image rides
+        // Super VL (the vision model personal accounts can actually call); text falls
+        // through entitled models only. meta/* IDs return 404 "Function not found
+        // for account" on free orgs and only burn the retry.
+        val attempts = if (image != null) listOf(model)
+        else listOf(model, BrainPolicy.SUPER, "nvidia/nemotron-3.5-lightning-30b-a3b", "qwen/qwen4-35b-a3b").distinct()
         var choice: JSONObject? = null
         var lastError: Exception? = null
         var usedModel = model
@@ -89,6 +90,26 @@ internal class NvidiaBrain(
             .put(message("user", data.toString()))
         val result = post(payload(BrainPolicy.SUPER, messages)).getJSONArray("choices").getJSONObject(0).getJSONObject("message")
         return result.getString("content").trim().ifEmpty { output }
+    }
+
+    /** K2: Mem0-style durable fact extraction on the free NVIDIA tier (no tools, one small call). */
+    fun extractFacts(message: String): List<String> {
+        val text = message.trim().take(1200)
+        if (text.isEmpty()) return emptyList()
+        val messages = JSONArray()
+            .put(message("system", "Extract at most 3 durable facts about the owner from the message. Keep only lasting preferences, relations, projects or corrections. Skip greetings, questions, commands and one-off tasks. Reply with only a JSON array of short strings, or empty []."))
+            .put(message("user", text))
+        val content = try {
+            post(payload(BrainPolicy.SUPER, messages)).getJSONArray("choices")
+                .getJSONObject(0).getJSONObject("message").optString("content", "")
+        } catch (_: Exception) { return emptyList() }
+        val start = content.indexOf('[')
+        val end = content.lastIndexOf(']')
+        if (start < 0 || end <= start) return emptyList()
+        return try {
+            val array = JSONArray(content.substring(start, end + 1))
+            (0 until array.length()).mapNotNull { i -> array.optString(i).trim().takeIf { it.isNotBlank() } }
+        } catch (_: Exception) { emptyList() }
     }
 
     fun decide(context: JSONObject, image: String?): JSONObject {
