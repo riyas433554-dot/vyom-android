@@ -11,7 +11,8 @@ internal object LocalEndpoint {
         if (text.isBlank() || text.length > 300) return null
         val withScheme = if (text.startsWith("http://") || text.startsWith("https://")) text else "http://$text"
         val host = withScheme.substringAfter("://").substringBefore('/').substringBefore('?')
-        if (!host.contains('.') && host != "localhost") return null
+        val hostname = host.substringBefore(':')
+        if (!hostname.contains('.') && hostname != "localhost") return null
         return withScheme.trimEnd('/')
     }
 
