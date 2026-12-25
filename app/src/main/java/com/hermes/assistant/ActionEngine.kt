@@ -65,11 +65,12 @@ object ActionEngine {
         DeviceCommandConfig.percentValue(s, "brightness_set")?.let { return Intent("Set screen brightness", Risk.SAFE, Operation.BRIGHTNESS_SET, value = it) }
         // Casual brightness deltas ("brightness badha de thoda", "screen kam karo") — no number needed.
         if (Regex("""\b(brightness|screen)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s) &&
-            Regex("""\b(badha(?:o|do|de)?|badhao|increase|raise|up|zyada|thoda)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s))
-            return Intent("Increase brightness", Risk.SAFE, Operation.BRIGHTNESS_DELTA, value = 1)
-        if (Regex("""\b(brightness|screen)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s) &&
             Regex("""\b(kam(?:\s+karo)?|ghatao|decrease|lower|down|dim(?:\s+kar(?:o|do))?)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s))
             return Intent("Decrease brightness", Risk.SAFE, Operation.BRIGHTNESS_DELTA, value = -1)
+        // (down-check intentionally first: "thoda kam" must decrease, not increase)
+        if (Regex("""\b(brightness|screen)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s) &&
+            Regex("""\b(badha(?:o|do|de)?|badhao|increase|raise|up|zyada|thoda)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s))
+            return Intent("Increase brightness", Risk.SAFE, Operation.BRIGHTNESS_DELTA, value = 1)
         // Compatibility aliases keep common Hinglish commands deterministic even if an older on-device vocabulary is loaded.
         if (Regex("""\b(awaaz|sound|volume)\s+(band|mute)\b|^mute$""", RegexOption.IGNORE_CASE).containsMatchIn(s))
             return Intent("Mute media volume", Risk.SAFE, Operation.VOLUME_MUTE)
@@ -83,6 +84,10 @@ object ActionEngine {
         if (Regex("""\b(turn on|switch on|enable)\s+(?:the\s+)?(torch|flashlight)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s))
             return Intent("Turn torch on", Risk.SAFE, Operation.TORCH, value = 1)
         if (Regex("""\b(turn off|switch off|disable)\s+(?:the\s+)?(torch|flashlight)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s))
+            return Intent("Turn torch off", Risk.SAFE, Operation.TORCH, value = 0)
+        if (Regex("""\b(torch|flashlight)\s+(on|chalu|jalao|khol)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s))
+            return Intent("Turn torch on", Risk.SAFE, Operation.TORCH, value = 1)
+        if (Regex("""\b(torch|flashlight)\s+(off|band|bujha)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s))
             return Intent("Turn torch off", Risk.SAFE, Operation.TORCH, value = 0)
         when (DeviceCommandConfig.matchCommand(s)) {
             "volume_up" -> return Intent("Increase media volume", Risk.SAFE, Operation.VOLUME_DELTA, value = 1)

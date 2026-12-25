@@ -495,31 +495,52 @@ class SherpaTtsProvider(
     }
 
     private fun getUrl(url: String): String {
-        val connection = URL(url).openConnection() as HttpURLConnection
-        connection.connectTimeout = 15000
-        connection.readTimeout = 30000
-        try {
-            val code = connection.responseCode
-            if (code !in 200..299) throw IllegalStateException("HF HTTP " + code)
-            return connection.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            connection.disconnect()
+        var lastError: Exception? = null
+        for (attempt in 1..3) {
+            val connection = URL(url).openConnection() as HttpURLConnection
+            connection.connectTimeout = 15000
+            connection.readTimeout = 30000
+            try {
+                val code = connection.responseCode
+                if (code !in 200..299) throw IllegalStateException("HF HTTP " + code)
+                return connection.inputStream.bufferedReader().use { it.readText() }
+            } catch (e: Exception) {
+                lastError = e
+                if (attempt < 3) Thread.sleep(attempt * 1500L)
+            } finally {
+                connection.disconnect()
+            }
         }
+        throw lastError ?: IllegalStateException("HF request failed")
     }
 
     private fun download(url: String, dest: File) {
-        val connection = URL(url).openConnection() as HttpURLConnection
-        connection.connectTimeout = 15000
-        connection.readTimeout = 120000
-        try {
-            val code = connection.responseCode
-            if (code !in 200..299) throw IllegalStateException("HF download HTTP " + code)
-            connection.inputStream.use { input ->
-                dest.outputStream().use { output -> input.copyTo(output) }
+        // N: one flaky connection used to kill the whole 75 MB voice install.
+        // Retry each file 3 times with backoff; partial files are deleted so
+        // the SHA-256/size gate in ensureModel only ever sees complete files.
+        var lastError: Exception? = null
+        for (attempt in 1..3) {
+            try {
+                val connection = URL(url).openConnection() as HttpURLConnection
+                connection.connectTimeout = 15000
+                connection.readTimeout = 120000
+                try {
+                    val code = connection.responseCode
+                    if (code !in 200..299) throw IllegalStateException("HF download HTTP " + code)
+                    connection.inputStream.use { input ->
+                        dest.outputStream().use { output -> input.copyTo(output) }
+                    }
+                } finally {
+                    connection.disconnect()
+                }
+                return
+            } catch (e: Exception) {
+                lastError = e
+                try { dest.delete() } catch (_: Exception) {}
+                if (attempt < 3) Thread.sleep(attempt * 1500L)
             }
-        } finally {
-            connection.disconnect()
         }
+        throw lastError ?: IllegalStateException("Download failed")
     }
 
     private fun sha256Hex(file: File): String {

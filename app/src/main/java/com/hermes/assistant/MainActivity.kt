@@ -4167,7 +4167,18 @@ class MainActivity : Activity() {
         if (request.tool == BrainPolicy.Tool.AUTOPOLIS) {
             return executeAutopolisStatus(item, generation, ::result)
         }
+        if (request.tool == BrainPolicy.Tool.ARTIFACT) {
+            return executeArtifactShow(item, request, generation, ::result)
+        }
+        if (request.tool == BrainPolicy.Tool.HOMEASSISTANT) {
+            return executeHomeAssistant(item, request, generation, ::result)
+        }
         if (request.tool == BrainPolicy.Tool.NATIVE) {
+            val chain = BrainPolicy.nativeChain(request.target)
+            if (chain != null) {
+                runNativeChain(chain, generation, ::result)
+                return
+            }
             val action = BrainPolicy.nativeAction(request.target) ?: return result("Unsupported device command.")
             executeClassifiedDeviceAction(action, "chat", ::result)
             return
@@ -4445,6 +4456,120 @@ class MainActivity : Activity() {
                 }
             }
         ).show()
+    }
+
+    // N: sequential multi-step native chain - STOP/generation rechecked before
+    // every step; a step needing a confirmation dialog pauses the chain there
+    // and resumes only after the owner's tap.
+    private fun runNativeChain(chain: List<ActionEngine.Intent>, generation: Int, result: (String) -> Unit) {
+        val replies = mutableListOf<String>()
+        fun step(index: Int) {
+            if (index >= chain.size) {
+                result(replies.joinToString("\n"))
+                return
+            }
+            if (stopped || generation != uiAgentGeneration) {
+                result("STOP CONTROL on hai - chain step ${index + 1}/${chain.size} par roki. Ho gaya kaam: ${replies.size} step.")
+                return
+            }
+            val intent = chain[index]
+            executeClassifiedDeviceAction(intent, "chat") { reply ->
+                replies.add("${index + 1}. ${intent.name} - $reply")
+                step(index + 1)
+            }
+        }
+        step(0)
+    }
+
+    // N: "agents ne kaisi video banayi, dikhao" - the latest matching task
+    // artifact surfaces in a pop-up panel over the current screen; the
+    // owner-tapped button opens it. Nothing opens without that tap.
+    private fun executeArtifactShow(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        if (stopped || generation != uiAgentGeneration) {
+            return result("STOP CONTROL on hai - artifact nahi dikhaya gaya.")
+        }
+        val query = request.body.trim().lowercase()
+        val tasks = tasksById.values.map { task ->
+            val title = listOf("title", "prompt", "name")
+                .firstNotNullOfOrNull { key -> task.optString(key).takeIf { it.isNotBlank() } } ?: "Task"
+            val resultObj = task.opt("result")
+            val body = when (resultObj) {
+                null, JSONObject.NULL -> task.toString()
+                else -> resultObj.toString()
+            }
+            title to body
+        }.reversed()
+        val artifact = ArtifactShow.pick(tasks, query)
+        if (artifact == null) {
+            traceSend(item.id, "artifact:none")
+            logControlAction("Show artifact '$query'", "not-found", "chat")
+            return result("Abhi kisi task me koi ${if (query.isBlank()) "" else "$query "}artifact/video link nahi mila. Pehle koi task complete hone do, phir 'video dikhao' bolna.")
+        }
+        traceSend(item.id, "artifact:${artifact.kind}")
+        logControlAction("Show artifact ${artifact.kind}", "found", "chat")
+        val summary = "Latest ${artifact.kind} - ${artifact.title.take(60)}\n${artifact.url}"
+        val label = when (artifact.kind) {
+            "video" -> "OPEN VIDEO"
+            "image" -> "OPEN IMAGE"
+            else -> "OPEN FILE"
+        }
+        result(summary)
+        val shown = VyomAccessibilityService.current()?.showReportPanel(summary, label) {
+            VyomAccessibilityService.current()?.hideAgentOverlay()
+            openHttpsLink(artifact.url)
+        } ?: false
+        if (!shown) {
+            Toast.makeText(this, "Pop-up panel nahi khula - Accessibility service on karo (Setup permissions). Link chat me hai.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // N: Home Assistant control - confirmation dialog first, always. Only the
+    // allowlisted services in ClientConnectors can reach the hub.
+    private fun executeHomeAssistant(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        if (stopped || generation != uiAgentGeneration) {
+            return result("STOP CONTROL on hai - Home Assistant ko kuch nahi bheja gaya.")
+        }
+        val service = request.target.trim()
+        val entity = request.body.trim()
+        val prefs = secureVoicePrefs()
+        val base = prefs.getString(ClientConnectors.HA_URL_PREF, "").orEmpty()
+        val token = prefs.getString(ClientConnectors.HA_TOKEN_PREF, "").orEmpty()
+        val url = ClientConnectors.homeAssistantServiceUrl(base, service)
+        if (url == null || !ClientConnectors.isValidHomeAssistantEntity(entity)) {
+            traceSend(item.id, "homeassistant:invalid")
+            return result("Home Assistant link ya service/entity sahi nahi hai. Connections screen me HA URL + token save karo, aur sahi entity bolo (jaise light.living_room). Kuch nahi bheja gaya.")
+        }
+        authorize("Home Assistant: $service $entity", true, result, {
+            item.state = "running"
+            persistChatMessages()
+            renderChatMessages()
+            io.execute {
+                val reply = try {
+                    val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        doOutput = true
+                        connectTimeout = 8000
+                        readTimeout = 10000
+                        setRequestProperty("Content-Type", "application/json")
+                        if (token.isNotBlank()) setRequestProperty("Authorization", "Bearer ${token.trim()}")
+                    }
+                    conn.outputStream.use { it.write(ClientConnectors.homeAssistantServiceBody(entity).toByteArray(Charsets.UTF_8)) }
+                    val code = conn.responseCode
+                    val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { r -> r.readText() }.orEmpty()
+                    conn.disconnect()
+                    if (code in 200..299) "Home Assistant ko bhej diya: $service $entity."
+                    else "Home Assistant fail (HTTP $code): ${text.take(140)}"
+                } catch (e: Exception) {
+                    "Home Assistant connect fail: ${e.message ?: e.javaClass.simpleName}"
+                }
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    traceSend(item.id, "homeassistant:call")
+                    logControlAction("HA $service $entity", "called", "chat")
+                    result(reply)
+                }
+            }
+        }, forceConfirm = true)
     }
 
     private fun executeConfigRequest(request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {

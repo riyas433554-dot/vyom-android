@@ -19,7 +19,9 @@ internal object ToolSearch {
         BrainPolicy.Tool.CONFIG to "Read or change Vyom's own settings on the owner's behalf (self-config): orb_overlay, wake_always_on",
         BrainPolicy.Tool.CONNECT to "Message a client on WhatsApp, Telegram or Instagram: a draft opens in that app and the owner taps Send (Telegram may send via the owner's bot token after confirmation)",
         BrainPolicy.Tool.RESEARCH to "Deep multi-angle research on a topic (overview, latest, market/price, suppliers, risks) with sources",
-        BrainPolicy.Tool.AUTOPOLIS to "Report Autopolis work status: local task queue plus Vyom Factory complaints held on this device"
+        BrainPolicy.Tool.AUTOPOLIS to "Report Autopolis work status: local task queue plus Vyom Factory complaints held on this device",
+        BrainPolicy.Tool.ARTIFACT to "Show the latest task-generated video, image or file artifact in a pop-up panel over the current screen (the owner taps the button to open it)",
+        BrainPolicy.Tool.HOMEASSISTANT to "Control a Home Assistant device (light, switch, fan) by entity id and an allowlisted service; a confirmation dialog always runs first"
     )
     /** Full tool list offered every turn — the model selects intent; Kotlin validates arguments later. */
     fun allSchemas(): JSONArray {
@@ -71,6 +73,11 @@ internal object ToolSearch {
             JSONObject().put("topic", str("Research topic in the owner's words")), listOf("topic"))
         add("autopolis_status", descriptions.getValue(BrainPolicy.Tool.AUTOPOLIS),
             JSONObject().put("scope", str("Status scope: 'summary' (default) - counts plus currently running items")), emptyList())
+        add("show_artifact", descriptions.getValue(BrainPolicy.Tool.ARTIFACT),
+            JSONObject().put("query", str("'video', 'image', a title word, or empty for the latest artifact")), emptyList())
+        add("home_assistant", descriptions.getValue(BrainPolicy.Tool.HOMEASSISTANT),
+            JSONObject().put("entity_id", str("Home Assistant entity id, e.g. light.living_room"))
+                .put("service", str("Service: light.turn_on | light.turn_off | light.toggle | switch.turn_on | switch.turn_off | switch.toggle | fan.turn_on | fan.turn_off | fan.toggle")), listOf("entity_id", "service"))
         return tools
     }
 

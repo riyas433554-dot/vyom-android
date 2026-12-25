@@ -158,4 +158,30 @@ internal object ClientConnectors {
         if (host.isBlank()) return null
         return base + if (path.startsWith("/")) path else "/$path"
     }
+
+    // N: Home Assistant control - allowlisted services only. The executor still
+    // runs an owner confirmation dialog before any of these is called.
+
+    private val haEntity = Regex("""[a-z][a-z0-9_]*\.[a-z0-9_]+""")
+    private val haServices = setOf(
+        "light.turn_on", "light.turn_off", "light.toggle",
+        "switch.turn_on", "switch.turn_off", "switch.toggle",
+        "fan.turn_on", "fan.turn_off", "fan.toggle"
+    )
+
+    fun isValidHomeAssistantEntity(raw: String): Boolean = haEntity.matches(raw.trim())
+
+    fun isValidHomeAssistantService(raw: String): Boolean = haServices.contains(raw.trim())
+
+    /** REST service-call URL. Null for anything outside the allowlist. */
+    fun homeAssistantServiceUrl(rawBase: String, service: String): String? {
+        if (!isValidHomeAssistantService(service)) return null
+        val domain = service.substringBefore('.')
+        val action = service.substringAfter('.')
+        return homeAssistantUrl(rawBase, "/api/services/$domain/$action")
+    }
+
+    /** service-call JSON body; the entity id is validated by the caller. */
+    fun homeAssistantServiceBody(entityId: String): String =
+        "{\"entity_id\":\"${entityId.trim()}\"}"
 }

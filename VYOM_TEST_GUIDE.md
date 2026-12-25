@@ -155,3 +155,19 @@ Expected refusals still apply (T11). STOP CONTROL blocks everything below.
 | M10 | Connections screen | Settings hub > SYSTEM > Connections | Call/SMS, WhatsApp, Telegram (token save), Instagram, Home Assistant (URL+token save, TEST CONNECTION), Autopolis cards dikhte hain. |
 | M11 | Home Assistant test | HA URL daalo (jaise http://192.168.x.x:8123) + long-lived token, TEST dabao | Sahi details par "HOME ASSISTANT OK"; galat par HTTP error text. Token phone par hi save hota hai. |
 | M12 | STOP CONTROL | Upar kuch bhi chalane se pehle STOP dabao | Saare connectors "STOP CONTROL on hai" bolkar rukte hain, kuch open/send nahi hota. |
+
+---
+
+## Batch N rows (earlier requests completed) — added 2026-12-13
+
+| ID | Test | Steps | Expected |
+|---|---|---|---|
+| N1 | Casual multi-step chain | "brightness badha de thoda aur volume up kar do" phir "volume up, torch on kar do aur brightness kam kar do" | Dono steps ek-ek karke hote hain, jawab me numbered list aati hai ("1. ... 2. ..."). Aadha-adhura chain (jaise "volume up and send a message") execute NAHI hota — model sambhalta hai. |
+| N2 | "thoda kam" direction | "brightness thoda kam kar do" | Brightness KAM hoti hai (pehle galti se badhti thi). "brightness thoda badha de" se badhti hai. |
+| N3 | Casual torch | "torch on kar do" / "torch band kar do" | Torch on/off bina "turn on" bole bhi kaam karta hai. |
+| N4 | Video pop-up | Autopolis/task complete ho jane ke baad: "agents ne kaisi video banayi hai, dikhao" (voice ya chat) | Latest video ka pop-up panel kisi bhi screen ke upar aata hai — OPEN VIDEO dabane par video khulta hai. Link na ho to Vyom saaf bolta hai "koi link nahi mila". |
+| N5 | `/show` variants | `/show` (latest), `/show video`, `/show image` | Har baar sahi kind ka latest artifact panel me aata hai. |
+| N6 | Home Assistant control | HA link save hone ke baad: "living room ki light on karo" | Confirmation dialog aata hai; haan par hi HA ko service call jati hai. Bina HA link ke saaf error, kuch nahi bhejta. |
+| N7 | Voice model retry | Voice screen se Hindi voice / offline model download karo (network slow ho to) | Ek baar fail hone par khud retry hota hai (3 koshish, "RETRY" status dikhta hai) — pehle ek fail = pura install fail tha. |
+| N8 | New launcher icon | Home screen par Vyom icon dekho | Purple-teal particle orb wala naya Aurora icon (purana wala nahi). |
+| N9 | Chains par safety | Chain ke beech me STOP CONTROL dabao | Chain wahin ruk jati hai, bache hue steps execute nahi hote. |

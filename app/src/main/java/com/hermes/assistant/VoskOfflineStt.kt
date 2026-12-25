@@ -30,28 +30,48 @@ internal class VoskOfflineStt(private val context: Context, private val lang: St
             if (!File(root, "am").exists()) {
                 onStatus(if (lang == "hi") "DOWNLOADING OFFLINE HINDI MODEL · 42 MB" else "DOWNLOADING OFFLINE ENGLISH MODEL")
                 val zip = File(context.cacheDir, "vosk-model.zip")
-                val connection = (URL(modelUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 15000
-                    readTimeout = 60000
-                    instanceFollowRedirects = true
-                }
-                try {
-                    connection.inputStream.use { input -> zip.outputStream().use { input.copyTo(it) } }
-                } finally { connection.disconnect() }
-                ZipInputStream(zip.inputStream().buffered()).use { input ->
-                    var entry = input.nextEntry
-                    while (entry != null) {
-                        val target = File(context.filesDir, entry.name).canonicalFile
-                        val base = context.filesDir.canonicalFile
-                        require(target.path.startsWith(base.path + File.separator) || target == base) { "Invalid model archive path" }
-                        if (entry.isDirectory) target.mkdirs() else {
-                            target.parentFile?.mkdirs()
-                            target.outputStream().buffered().use { input.copyTo(it) }
+                // N: transient network failures were fatal on attempt one (owner's
+                // "install nahi ho rahi"). Retry the whole fetch+extract 3 times
+                // with backoff; HTTP errors now fail fast instead of saving an
+                // error page as the zip.
+                var lastError: Exception? = null
+                var downloaded = false
+                for (attempt in 1..3) {
+                    try {
+                        if (attempt > 1) onStatus("OFFLINE MODEL DOWNLOAD RETRY $attempt/3…")
+                        val connection = (URL(modelUrl).openConnection() as HttpURLConnection).apply {
+                            connectTimeout = 15000
+                            readTimeout = 60000
+                            instanceFollowRedirects = true
                         }
-                        input.closeEntry()
-                        entry = input.nextEntry
+                        try {
+                            val code = connection.responseCode
+                            require(code in 200..299) { "Model download HTTP $code" }
+                            connection.inputStream.use { input -> zip.outputStream().use { input.copyTo(it) } }
+                        } finally { connection.disconnect() }
+                        ZipInputStream(zip.inputStream().buffered()).use { input ->
+                            var entry = input.nextEntry
+                            while (entry != null) {
+                                val target = File(context.filesDir, entry.name).canonicalFile
+                                val base = context.filesDir.canonicalFile
+                                require(target.path.startsWith(base.path + File.separator) || target == base) { "Invalid model archive path" }
+                                if (entry.isDirectory) target.mkdirs() else {
+                                    target.parentFile?.mkdirs()
+                                    target.outputStream().buffered().use { input.copyTo(it) }
+                                }
+                                input.closeEntry()
+                                entry = input.nextEntry
+                            }
+                        }
+                        downloaded = true
+                        break
+                    } catch (e: Exception) {
+                        lastError = e
+                        zip.delete()
+                        if (attempt < 3) Thread.sleep(attempt * 2000L)
                     }
                 }
+                if (!downloaded) throw lastError ?: IllegalStateException("Model download failed")
                 zip.delete()
             }
             model = Model(root.absolutePath)

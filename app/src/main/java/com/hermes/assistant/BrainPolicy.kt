@@ -25,10 +25,10 @@ internal object BrainPolicy {
         return allowed.filter { it.second.equals(name, true) }.map { it.first }.distinct().singleOrNull()
     }
 
-    enum class Tool { NATIVE, DEVICE, WEB, GITHUB, READ, WRITE, TERMUX, CALL, SMS, CONFIG, CONNECT, RESEARCH, AUTOPOLIS }
+    enum class Tool { NATIVE, DEVICE, WEB, GITHUB, READ, WRITE, TERMUX, CALL, SMS, CONFIG, CONNECT, RESEARCH, AUTOPOLIS, ARTIFACT, HOMEASSISTANT }
     data class Request(val tool: Tool, val target: String, val body: String = "") {
         val irreversible get() = tool == Tool.WRITE || (tool == Tool.TERMUX && target.startsWith("rm ")) ||
-            tool == Tool.CALL || tool == Tool.SMS || tool == Tool.CONNECT
+            tool == Tool.CALL || tool == Tool.SMS || tool == Tool.CONNECT || tool == Tool.HOMEASSISTANT
     }
     private val file = Regex("""[A-Za-z0-9][A-Za-z0-9_.-]{0,79}""")
     private val repo = Regex("""[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}""")
@@ -56,11 +56,37 @@ internal object BrainPolicy {
         """(?i)(?:volume (?:up|down)|brightness (?:up|down|badhao|badha de|badha do|kam karo|ghatao)|increase brightness|decrease brightness|mute|unmute|turn (?:on|off) (?:torch|flashlight)|open (?:wi-fi |display |bluetooth )?settings|set (?:a )?timer for [1-9]\d{0,3} (?:seconds?|minutes?|hours?)|set (?:an )?alarm for \d{1,2}:\d{2})"""
     )
 
+    private val chainAllowed = setOf(
+        ActionEngine.Operation.VOLUME_DELTA, ActionEngine.Operation.VOLUME_MUTE, ActionEngine.Operation.VOLUME_UNMUTE,
+        ActionEngine.Operation.TORCH, ActionEngine.Operation.SET_TIMER, ActionEngine.Operation.SET_ALARM,
+        ActionEngine.Operation.OPEN_SETTINGS, ActionEngine.Operation.BRIGHTNESS_SET,
+        ActionEngine.Operation.BRIGHTNESS_DELTA
+    )
+    private val chainSplit = Regex("""(?i)\s+(?:and|aur|then|phir)\s+|\s*,\s*""")
+
+    /**
+     * Multi-step natural chains stay on the validated fast path only when EVERY
+     * segment is a recognized native command ("brightness badha de thoda aur
+     * volume up kar do"). Any unrecognized segment rejects the whole chain -
+     * partial execution never happens.
+     */
+    fun nativeChain(prompt: String): List<ActionEngine.Intent>? {
+        val text = prompt.trim().trimEnd('.')
+        if (text.length !in 8..300) return null
+        val segments = chainSplit.split(text).map { it.trim() }.filter { it.isNotEmpty() }
+        if (segments.size !in 2..4) return null
+        return segments.map { seg ->
+            if (seg.length > 90) return null
+            nativeAction(seg) ?: ActionEngine.classify(seg)?.takeIf { it.operation in chainAllowed }
+                ?: return null
+        }
+    }
+
     // Restrict side effects to explicit owner requests. Questions, quotes and drafts have no tools.
     fun request(prompt: String): Request? {
         val verb = prompt.substringBefore(' ').lowercase()
         val target = prompt.substringAfter(' ', "").trim()
-        if (target.isEmpty() && verb != "/autopolis") return null
+        if (target.isEmpty() && verb != "/autopolis" && verb != "/show") return null
         return when (verb) {
             "/device" -> Request(Tool.DEVICE, target)
             "/web" -> Request(Tool.WEB, target).takeIf { target.length <= 500 }
@@ -84,9 +110,11 @@ internal object BrainPolicy {
             "/instagram" -> connectorSlash("instagram", target)
             "/research" -> Request(Tool.RESEARCH, target).takeIf { target.length in 3..500 }
             "/autopolis" -> Request(Tool.AUTOPOLIS, "status")
+            "/show" -> Request(Tool.ARTIFACT, "show", target.lowercase().take(40))
             else -> when {
                 navigation.matches(prompt) -> Request(Tool.DEVICE, prompt)
                 nativeAction(prompt) != null -> Request(Tool.NATIVE, prompt)
+                nativeChain(prompt) != null -> Request(Tool.NATIVE, prompt)
                 else -> null
             }
         }
@@ -123,7 +151,7 @@ internal object BrainPolicy {
             TelecomSafetyPolicy.canonical(number) != null || isContactName(number)
         return when (name) {
             "device" -> s("goal").takeIf { it.length in 1..500 }?.let { Request(Tool.DEVICE, it) }
-            "native" -> s("command").takeIf { nativeAction(it) != null }?.let { Request(Tool.NATIVE, it) }
+            "native" -> s("command").takeIf { nativeAction(it) != null || nativeChain(it) != null }?.let { Request(Tool.NATIVE, it) }
             "web" -> s("query").takeIf { it.isNotEmpty() && it.length <= 500 }?.let { Request(Tool.WEB, it) }
             "github" -> s("repo").takeIf { repo.matches(it) }?.let { Request(Tool.GITHUB, it) }
             "read" -> s("file").takeIf { file.matches(it) }?.let { Request(Tool.READ, it) }
@@ -159,6 +187,13 @@ internal object BrainPolicy {
             }
             "deep_research" -> s("topic").takeIf { it.length in 3..500 }?.let { Request(Tool.RESEARCH, it) }
             "autopolis_status" -> Request(Tool.AUTOPOLIS, "status")
+            "show_artifact" -> Request(Tool.ARTIFACT, "show", s("query").lowercase().take(40))
+            "home_assistant" -> {
+                val entity = s("entity_id").lowercase()
+                val service = s("service").lowercase()
+                if (ClientConnectors.isValidHomeAssistantEntity(entity) && ClientConnectors.isValidHomeAssistantService(service))
+                    Request(Tool.HOMEASSISTANT, service, entity) else null
+            }
             "config" -> {
                 val key = s("key")
                 val value = s("value").lowercase()
