@@ -364,7 +364,7 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(8), dp(14), dp(12))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xE6171720.toInt())
+                setColor(0xE60C0F24.toInt())
                 cornerRadius = dp(VyomTheme.RADIUS_LARGE_DP).toFloat()
                 setStroke(dp(1), Color.argb(125, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
             }
@@ -375,7 +375,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xD9171720.toInt())
+                setColor(0xD90C0F24.toInt())
                 cornerRadius = dp(34).toFloat()
                 setStroke(dp(1), Color.argb(115, Color.red(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan")), Color.green(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan")), Color.blue(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan"))))
             }
@@ -1723,7 +1723,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xC71C1C26.toInt())
+                setColor(0xC7111430.toInt())
                 cornerRadius = dp(VyomTheme.RADIUS_CHAT_DP).toFloat()
                 setStroke(dp(1), Color.argb(140, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
             }
@@ -1780,7 +1780,7 @@ class MainActivity : Activity() {
                 setPadding(dp(9), dp(8), dp(9), dp(8))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    setColor(0xB8171720.toInt())
+                    setColor(0xB80C0F24.toInt())
                     cornerRadius = dp(999).toFloat()
                     setStroke(dp(1), Color.argb(65, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
                 }
@@ -1819,7 +1819,7 @@ class MainActivity : Activity() {
                 setPadding(dp(10), dp(8), dp(8), dp(8))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    setColor(0xC71C1C26.toInt())
+                    setColor(0xC7111430.toInt())
                     cornerRadius = dp(VyomTheme.RADIUS_SMALL_DP).toFloat()
                     setStroke(dp(1), Color.argb(65, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
                 }
@@ -2157,7 +2157,7 @@ class MainActivity : Activity() {
             "audit" -> showAuditLog()
             "activity" -> showLiveActivity()
             "permissions" -> showAppAccessPanel()
-            "connections" -> showTab(false, true)
+            "connections" -> showConnectionsScreen()
             "settings" -> showSettingsHub()
             "memory" -> showMemoryManager()
             "contacts" -> showContactsScreen()
@@ -4161,6 +4161,12 @@ class MainActivity : Activity() {
         if (request.tool == BrainPolicy.Tool.CALL || request.tool == BrainPolicy.Tool.SMS) {
             return executeTelecomRequest(item, request, generation, ::result)
         }
+        if (request.tool == BrainPolicy.Tool.CONNECT) {
+            return executeConnectorRequest(item, request, generation, ::result)
+        }
+        if (request.tool == BrainPolicy.Tool.AUTOPOLIS) {
+            return executeAutopolisStatus(item, generation, ::result)
+        }
         if (request.tool == BrainPolicy.Tool.NATIVE) {
             val action = BrainPolicy.nativeAction(request.target) ?: return result("Unsupported device command.")
             executeClassifiedDeviceAction(action, "chat", ::result)
@@ -4193,7 +4199,7 @@ class MainActivity : Activity() {
                 val reply = try {
                     check(!stopped && generation == uiAgentGeneration && !isDestroyed) { "Control stopped or changed." }
                     val output = BrainTools.run(this, request, overwrite)
-                    if (request.tool !in setOf(BrainPolicy.Tool.TERMUX, BrainPolicy.Tool.WEB) || stopped ||
+                    if (request.tool !in setOf(BrainPolicy.Tool.TERMUX, BrainPolicy.Tool.WEB, BrainPolicy.Tool.RESEARCH) || stopped ||
                         generation != uiAgentGeneration || MemoryCapturePolicy.isSensitive(output)) output
                     else try {
                         val summary = brain.summarize(item.text, memoryStore.contextFor(item.text), output)
@@ -4220,6 +4226,227 @@ class MainActivity : Activity() {
      * Whitelisted keys only (validated again in BrainPolicy); mirrors the Settings-button
      * behavior exactly for wake and the Control-panel behavior exactly for the orb overlay.
      */
+    // M: client connectors — WhatsApp / Telegram / Instagram.
+    // Nothing here sends silently: WhatsApp opens a wa.me draft (owner taps
+    // Send inside WhatsApp), Instagram opens the profile with the message on
+    // the clipboard (no official DM send API), and the Telegram Bot API path
+    // runs only behind the authorize() confirmation dialog. STOP CONTROL
+    // blocks every channel, same as telecom.
+    private fun executeConnectorRequest(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        val channelId = request.target.substringBefore(':')
+        val dest = request.target.substringAfter(':', "").trim()
+        val channel = ClientConnectors.Channel.byId(channelId)
+        if (channel == null || dest.isBlank()) {
+            return result("Connector target samajh nahi aaya. Kuch nahi bheja gaya.")
+        }
+        if (stopped || generation != uiAgentGeneration) {
+            return result("STOP CONTROL on hai - kuch nahi bheja gaya.")
+        }
+        val message = request.body
+        fun blocked(reason: String) {
+            traceSend(item.id, "connector:${channel.id}:blocked")
+            logControlAction("Connector ${channel.name} $dest", "blocked", "chat")
+            result(reason)
+        }
+        when (channel) {
+            ClientConnectors.Channel.WHATSAPP -> {
+                val digits = if (dest.any { it.isLetter() }) telecomContacts.findCanonicalByName(dest)
+                    else TelecomSafetyPolicy.canonical(dest)
+                val url = digits?.let { ClientConnectors.whatsappChatUrl(it, message) }
+                if (url == null) {
+                    blocked(
+                        if (digits == null) {
+                            "'$dest' approved contacts me nahi hai. Contacts screen se owner add karo - kuch nahi bheja gaya."
+                        } else {
+                            "Number WhatsApp ke liye valid nahi hai - country code ke saath number do. Kuch nahi bheja gaya."
+                        }
+                    )
+                    return
+                }
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                } catch (_: Exception) {
+                    blocked("WhatsApp nahi khul paya (app installed hai?). Kuch nahi bheja gaya.")
+                    return
+                }
+                traceSend(item.id, "connector:whatsapp:draft-open")
+                logControlAction("Connector WHATSAPP $dest", "draft-open", "chat")
+                result("WhatsApp chat khol diya $dest ke saath, message draft me hai. Bhejne ke liye WhatsApp me Send dabao - abhi kuch bheja nahi gaya hai.")
+            }
+            ClientConnectors.Channel.TELEGRAM -> {
+                val token = secureVoicePrefs().getString(ClientConnectors.TELEGRAM_TOKEN_PREF, "").orEmpty()
+                val sendUrl = ClientConnectors.telegramSendUrl(token, dest)
+                if (sendUrl != null && ClientConnectors.isTelegramChatId(dest)) {
+                    val preview = message.take(60).let { if (message.length > 60) "$it..." else it }
+                    authorize("Telegram message to $dest: \"$preview\"", true, result, {
+                        item.state = "running"
+                        persistChatMessages()
+                        renderChatMessages()
+                        io.execute {
+                            val reply = try {
+                                val conn = (java.net.URL(sendUrl).openConnection() as java.net.HttpURLConnection).apply {
+                                    requestMethod = "POST"
+                                    doOutput = true
+                                    connectTimeout = 10000
+                                    readTimeout = 15000
+                                    setRequestProperty("Content-Type", "application/json")
+                                }
+                                conn.outputStream.use {
+                                    it.write(ClientConnectors.telegramSendBody(dest, message).toByteArray(Charsets.UTF_8))
+                                }
+                                val code = conn.responseCode
+                                val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                                    ?.bufferedReader()?.use { r -> r.readText() }.orEmpty()
+                                conn.disconnect()
+                                if (code in 200..299) "Telegram message bhej diya ($dest ko, ${message.length} chars)."
+                                else "Telegram API fail (HTTP $code): ${text.take(160)}"
+                            } catch (e: Exception) {
+                                "Telegram send fail: ${e.message ?: e.javaClass.simpleName}"
+                            }
+                            val ok = reply.contains("bhej diya")
+                            runOnUiThread {
+                                if (isDestroyed) return@runOnUiThread
+                                traceSend(item.id, if (ok) "connector:telegram:sent" else "connector:telegram:failed")
+                                logControlAction("Connector TELEGRAM $dest", if (ok) "sent" else "failed", "chat")
+                                result(reply)
+                            }
+                        }
+                    }, forceConfirm = true)
+                } else {
+                    val url = ClientConnectors.telegramUserUrl(dest)
+                    if (url == null) {
+                        blocked("Telegram destination valid nahi hai (@username do, ya Connections me bot token + numeric chat id save karo). Kuch nahi bheja gaya.")
+                        return
+                    }
+                    copyMessageToClipboard(message)
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                    } catch (_: Exception) {
+                        blocked("Telegram nahi khul paya. Message clipboard me copy hai - paste karke bhej do.")
+                        return
+                    }
+                    traceSend(item.id, "connector:telegram:draft-open")
+                    logControlAction("Connector TELEGRAM $dest", "draft-open", "chat")
+                    result("Telegram chat khol diya $dest ke saath aur message clipboard me copy kar diya - paste karke Send dabao. (Bot token + numeric chat id hota to mai confirmation ke baad khud bhej sakta tha.)")
+                }
+            }
+            ClientConnectors.Channel.INSTAGRAM -> {
+                val url = ClientConnectors.instagramUserUrl(dest)
+                if (url == null) {
+                    blocked("Instagram username valid nahi hai. Kuch nahi bheja gaya.")
+                    return
+                }
+                copyMessageToClipboard(message)
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW,
+                        android.net.Uri.parse(ClientConnectors.instagramAppUri(dest) ?: url)))
+                } catch (_: Exception) {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                    } catch (_: Exception) {
+                        blocked("Instagram nahi khul paya. Message clipboard me copy hai - kisi chat me paste karke bhej do.")
+                        return
+                    }
+                }
+                traceSend(item.id, "connector:instagram:open")
+                logControlAction("Connector INSTAGRAM $dest", "open", "chat")
+                result("Instagram khol diya @$dest. DM ka auto-send official API se possible nahi hai, isliye message clipboard me copy hai - chat me paste karke bhej do.")
+            }
+            else -> blocked("Ye channel connector executor me wired nahi hai. Kuch nahi bheja gaya.")
+        }
+    }
+
+    private fun copyMessageToClipboard(message: String) {
+        try {
+            val clipboard = getSystemService(android.content.ClipboardManager::class.java) ?: return
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Vyom message", message))
+        } catch (_: Exception) { }
+    }
+
+    // M: "autopolis ka kaam kitna hua" — local task queue + Factory complaints,
+    // formatted by AutopolisStatus. Voice-asked status also pops the report
+    // panel over the current screen (owner-tapped OPEN VYOM / CLOSE).
+    private fun executeAutopolisStatus(item: ChatMessage, generation: Int, result: (String) -> Unit) {
+        if (stopped || generation != uiAgentGeneration) {
+            return result("STOP CONTROL on hai - status nahi dikhaya gaya.")
+        }
+        io.execute {
+            val localTasks = tasksById.values.map { task ->
+                AutopolisStatus.TaskRow(
+                    title = listOf("title", "prompt", "name")
+                        .firstNotNullOfOrNull { key -> task.optString(key).takeIf { it.isNotBlank() } } ?: "Task",
+                    status = task.optString("status", "queued")
+                )
+            }
+            val token = secureVoicePrefs().getString("github_proposal_token", "").orEmpty()
+            var note: String? = null
+            val factory = if (token.isBlank()) {
+                note = "Factory token saved nahi hai isliye sirf local queue dikhaya."
+                emptyList()
+            } else try {
+                VyomFactoryTaskOrdering.sort(factoryGitHubClient(token).listTasks()).map { task ->
+                    AutopolisStatus.FactoryRow(task.number, task.title, task.metadata.status, task.metadata.priority)
+                }
+            } catch (e: Exception) {
+                note = "Factory list fail: ${e.message ?: e.javaClass.simpleName}"
+                emptyList()
+            }
+            val summary = AutopolisStatus.summarize(localTasks, factory, note)
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                traceSend(item.id, "autopolis:status")
+                logControlAction("Autopolis status", "reported", "chat")
+                result(summary)
+                if (voiceLoopEnabled) {
+                    VyomAccessibilityService.current()?.showReportPanel(summary, "OPEN VYOM") {
+                        VyomAccessibilityService.current()?.hideAgentOverlay()
+                        val launch = packageManager.getLaunchIntentForPackage(packageName)
+                        if (launch != null) startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showConnectionsScreen() {
+        VyomConnectionsScreen(
+            activity = this,
+            prefs = secureVoicePrefs(),
+            onOpenContacts = { showContactsScreen() },
+            onOpenPackage = { pkg ->
+                val launch = packageManager.getLaunchIntentForPackage(pkg)
+                if (launch != null) {
+                    startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } else {
+                    Toast.makeText(this, "Ye app is phone par nahi mila.", Toast.LENGTH_LONG).show()
+                }
+            },
+            autopolisSummary = {
+                AutopolisStatus.summarize(
+                    tasksById.values.map { task ->
+                        AutopolisStatus.TaskRow(
+                            title = listOf("title", "prompt", "name")
+                                .firstNotNullOfOrNull { key -> task.optString(key).takeIf { it.isNotBlank() } } ?: "Task",
+                            status = task.optString("status", "queued")
+                        )
+                    },
+                    emptyList(),
+                    "Poora status (Factory complaints sahit) chat me autopolis status bolne par milta hai."
+                )
+            },
+            onShowPanel = { text ->
+                val shown = VyomAccessibilityService.current()?.showReportPanel(text, "OPEN VYOM") {
+                    VyomAccessibilityService.current()?.hideAgentOverlay()
+                    val launch = packageManager.getLaunchIntentForPackage(packageName)
+                    if (launch != null) startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } ?: false
+                if (!shown) {
+                    Toast.makeText(this, "Pop-up panel nahi khula - Accessibility service on karo (Setup permissions).", Toast.LENGTH_LONG).show()
+                }
+            }
+        ).show()
+    }
+
     private fun executeConfigRequest(request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
         val key = request.target
         val value = request.body.trim().lowercase()
@@ -5242,7 +5469,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(14))
             background = GradientDrawable().apply {
-                setColor(0xFF131319.toInt())
+                setColor(0xFF0C0F24.toInt())
                 cornerRadius = dp(24).toFloat()
                 setStroke(dp(1), Color.argb(150, Color.red(accent), Color.green(accent), Color.blue(accent)))
             }
@@ -5281,7 +5508,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 background = GradientDrawable().apply {
-                    setColor(if (isActive) 0x332A2A38 else 0x1816161F)
+                    setColor(if (isActive) 0x33241C52 else 0x18111430)
                     cornerRadius = dp(12).toFloat()
                     if (isActive) setStroke(dp(1), Color.argb(120, Color.red(accent), Color.green(accent), Color.blue(accent)))
                 }
