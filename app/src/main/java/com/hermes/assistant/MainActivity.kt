@@ -4270,7 +4270,11 @@ class MainActivity : Activity() {
         if (MemoryCapturePolicy.isSensitive(message)) return
         if (MemoryCapturePolicy.extract(message).isNotEmpty()) return
         io.execute {
-            val facts = try { brain.extractFacts(message) } catch (_: Exception) { emptyList() }
+            val facts = try {
+                // brain is function-local everywhere in this file; build one like the other sites.
+                NvidiaBrain(secureVoicePrefs().getString("nvidia_api_key", "").orEmpty(), nvidiaConfig)
+                    .extractFacts(message)
+            } catch (_: Exception) { emptyList<String>() }
             if (facts.isNotEmpty()) runOnUiThread {
                 if (!isFinishing && !isDestroyed) memoryStore.addFacts(facts)
             }
