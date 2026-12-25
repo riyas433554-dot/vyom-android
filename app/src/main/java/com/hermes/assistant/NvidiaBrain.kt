@@ -133,7 +133,7 @@ internal class NvidiaBrain(
 
     private fun payload(model: String, messages: JSONArray, tools: JSONArray = JSONArray(), vision: Boolean = false,
                         deep: Boolean = false, required: Boolean = false, stream: Boolean = false): JSONObject {
-        val body = JSONObject().put("model", activeModel()).put("stream", stream).put("max_tokens", config.output)
+        val body = JSONObject().put("model", localModelOverride?.takeIf { it.isNotBlank() } ?: model).put("stream", stream).put("max_tokens", config.output)
         if (tools.length() > 0) {
             body.put("tools", tools).put("tool_choice", if (required || model == BrainPolicy.ULTRA) "required" else "auto")
             if (model == BrainPolicy.SUPER) body.put("parallel_tool_calls", false)
@@ -284,5 +284,4 @@ internal class NvidiaBrain(
     }
 
     private fun activeEndpoint(): String = endpointOverride?.takeIf { it.isNotBlank() } ?: ENDPOINT
-    private fun activeModel(): String = localModelOverride?.takeIf { it.isNotBlank() } ?: model
 }
