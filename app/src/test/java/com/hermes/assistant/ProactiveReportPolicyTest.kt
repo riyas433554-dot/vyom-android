@@ -26,7 +26,7 @@ class ProactiveReportPolicyTest {
         val cal = Calendar.getInstance().apply { timeInMillis = next }
         assertEquals(9, cal.get(Calendar.HOUR_OF_DAY))
         val deltaHours = (next - now) / 3600_000L
-        assertTrue("delta=$deltaHours", deltaHours in 2..26)
+        assertTrue("delta=$deltaHours", deltaHours in 2L..26L)
     }
 
     @Test fun exactNineOClockRolls() {
