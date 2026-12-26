@@ -119,4 +119,51 @@ internal object LearnEngine {
             emptyList()
         }
     }
+
+    /**
+     * T: default privacy rules seeded into memory on launch (dedupe-safe
+     * via addFacts). These mirror exactly what the owner asked: locked
+     * chats are never looked at, and Vyom never listens to the owner's
+     * own calls until the owner clearly says so.
+     */
+    val PRIVACY_RULE_SEEDS: List<String> = listOf(
+        "(rule) Owner ke locked chats Vyom nahi dekhega - locked/private chats padhna ya kholna mana hai.",
+        "(rule) Owner jab khud call par baat karta hai, Vyom call nahi sunta jab tak owner saaf taur par sunne ko na bole.",
+        "(rule) Owner ki private chats/screen/messages bina owner ke saaf ijazat ke Vyom nahi dekhega ya nahi padhega."
+    )
+
+    private val PRIVACY_THINGS = listOf(
+        "lock", "private", "gupt", "chat", "screen", "message", "photo", "call",
+        "sunna", "dekhna", "padhna", "bina bole", "bina puche", "bina bataye"
+    )
+
+    private val PRIVACY_BANS = listOf(
+        "mat dekh", "mat padh", "mat khol", "mat sun", "kabhi mat",
+        "nahi dekh", "nahi padh", "nahi sun", "bina bole", "bina puche",
+        "bina bataye", "bina mere", "jab tak", "don't", "dont", "do not",
+        "never", "without my", "without asking", "without telling"
+    )
+
+    /**
+     * T: detect a privacy rule in the owner's own words (Hinglish or
+     * English): a prohibition (mat/nahi/don't/never/bina...) aimed at a
+     * private thing (locked chats, calls, screen, messages, photos).
+     * Returns the cleaned rule text to remember verbatim, or null.
+     * Questions, slash commands and rule-lifting ("ab dekh sakte ho")
+     * never match, so only genuine bans are stored.
+     */
+    fun privacyRuleFrom(message: String): String? {
+        val text = message.trim().replace(Regex("\\s+"), " ")
+        if (text.length < 12 || text.length > 400) return null
+        if (text.endsWith("?") || text.startsWith("/")) return null
+        val lower = text.lowercase()
+        if (lower.startsWith("kya ") || lower.startsWith("do you") ||
+            lower.startsWith("can you") || lower.startsWith("are you")
+        ) return null
+        if ("sakte ho" in lower || "sakti ho" in lower || "you can" in lower) return null
+        val hasPrivateThing = PRIVACY_THINGS.any { it in lower }
+        val hasProhibition = PRIVACY_BANS.any { it in lower }
+        if (!hasPrivateThing || !hasProhibition) return null
+        return text.take(300)
+    }
 }

@@ -325,6 +325,8 @@ class MainActivity : Activity() {
         memoryStore.ensureCapabilityProfile()
         // S: personality core - learning is Vyom's fitrat, not a command.
         memoryStore.addFacts(LearnEngine.PERSONALITY_FACTS)
+        // T: privacy rules are permanent memory from the first launch.
+        memoryStore.addFacts(LearnEngine.PRIVACY_RULE_SEEDS)
         mainHandler.postDelayed(idleLearningRunnable, 90_000L)
         try {
             contentUpdateManager.ensureSeeded()
@@ -4752,6 +4754,12 @@ class MainActivity : Activity() {
         persistChatMessages()
         renderChatMessages()
         service.captureFrameJpeg(ScreenSight.FRAME_MAX_DIM, ScreenSight.FRAME_QUALITY) { bytes, error ->
+            if (ScreenSight.isLockScreenText(try { service.visibleTextSample() } catch (_: Exception) { null })) {
+                runOnUiThread {
+                    if (!isDestroyed) result("Locked screen/chat dikha - privacy rule ke kaaran frame vision ko nahi bheja.")
+                }
+                return@captureFrameJpeg
+            }
             if (bytes == null) {
                 runOnUiThread {
                     if (!isDestroyed) result("Screen capture fail: ${error ?: "unknown error"}")
@@ -4868,13 +4876,29 @@ class MainActivity : Activity() {
         var lastThumb: IntArray? = null
         var lastSendAt = 0L
         var sent = 0
+        var privacyNoted = false
         val log = StringBuilder()
         try {
             while (sightRunning && !stopped && generation == uiAgentGeneration &&
                 System.currentTimeMillis() - startedAt < ScreenSight.MAX_RUN_MS) {
                 val loopStart = System.currentTimeMillis()
+                // T: privacy gate - locked screen/chat frames are never
+                // saved or sent to vision, in either sight mode.
+                val lockedNow = ScreenSight.isLockScreenText(
+                    try { VyomAccessibilityService.current()?.visibleTextSample() } catch (_: Exception) { null }
+                )
+                if (lockedNow && !privacyNoted) {
+                    privacyNoted = true
+                    log.insert(0, "[privacy] Locked screen dikha - frame vision ko nahi bheja.\n\n")
+                    runOnUiThread {
+                        if (!isDestroyed) {
+                            traceSend(item.id, "screen:privacy-skip")
+                            logControlAction("Screen sight", "locked-screen skipped", "chat")
+                        }
+                    }
+                }
                 val jpeg = nextFrame()
-                if (jpeg != null) {
+                if (jpeg != null && !lockedNow) {
                     val thumb = luminanceThumb(jpeg)
                     if (thumb != null) {
                         val diff = if (lastThumb == null) Double.MAX_VALUE
@@ -5340,6 +5364,20 @@ class MainActivity : Activity() {
     // the background, without being asked. The older send-time capture
     // (learnFrom/learnFromLlm) stays as layer 0; addFacts dedupes and
     // filters sensitive content, so the layers never double-store.
+    // T: privacy rules the owner states in chat (locked chats mat
+    // dekhna, call mat sunna jab tak na bolu...) are saved verbatim as
+    // permanent (rule) memory; contextFor then carries them into every
+    // relevant future prompt, and the brain acknowledges them in its
+    // reply. Best-effort and silent like the other learning layers.
+    private fun capturePrivacyRule(message: String) {
+        try {
+            if (stopped) return
+            val rule = LearnEngine.privacyRuleFrom(message) ?: return
+            memoryStore.addFacts(listOf("(rule) $rule"))
+            logControlAction("Privacy rule", "remembered", "chat")
+        } catch (_: Exception) { }
+    }
+
     private fun enqueueExchangeLearning(ownerText: String, assistantText: String) {
         try {
             if (stopped || isDestroyed || exchangeLearningBusy) return
@@ -5513,7 +5551,7 @@ class MainActivity : Activity() {
             scheduleGitHubCodingAgentMessage(codingItem, codingTask)
             return
         }
-        if (message.isNotBlank()) { memoryStore.learnFrom(message); learnFromLlm(message) }
+        if (message.isNotBlank()) { memoryStore.learnFrom(message); learnFromLlm(message); capturePrivacyRule(message) }
         chatInput.setText("")
         val item = ChatMessage(requestId, message, "queued").apply { attachment = consumed?.name }
         chatMessages.add(item)
@@ -7326,6 +7364,7 @@ class MainActivity : Activity() {
         }
         memoryStore.learnFrom(prompt)
         learnFromLlm(prompt)
+        capturePrivacyRule(prompt)
         val livePrompt = personaPrompt(prompt)
         voiceTtsProvider?.stop()
         voiceTtsProvider = voiceProvider()

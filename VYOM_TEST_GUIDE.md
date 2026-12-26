@@ -220,3 +220,12 @@ S4 | call ke baad Connections > VYOM CALLING card dekho | LAST CALL line me numb
 S5 | Vyom Calling OFF rakho, phir call karo | WhatsApp wali call screen NAHI khulegi - call system dialer se jayegi (purana behavior, fallback intact).
 S6 | kisi se incoming call lo | call Vyom par nahi aayegi - system dialer par hi ring hogi (beta limit, honest). Vyom Calling sirf outgoing hai abhi.
 S7 | STOP CONTROL ON karo, phir baat-cheet aur idle time do | learning turant band: koi naya baat-cheet fact nahi banega, idle cycle skip hogi. STOP hatao to learning wapas shuru.
+
+## Batch T rows (privacy rules - chat se bol kar yaad karwana)
+T1 | chat me bolo: "mere lock chats mat dekhna" | Vyom jawab me rule yaad rakhne ki baat karega; Memory screen me "(rule) mere lock chats mat dekhna" save milega. Ye rule hamesha rahega (app band/kholo, nahi jayega).
+T2 | chat me bolo: "jab main khud call par baat karun, mat sunna jab tak main sunne na bolu" | rule save hoga. Sach ye hai: Vyom me phone-call sunne ki capability hi nahi hai - wo tumhari calls kabhi nahi sunta/record nahi karta. (Voice mode me jab TUM Vyom se bolte ho, sirf wohi sunta hai.)
+T3 | WhatsApp locked chat khol kar bolo: "screen dikhao" | Vyom frame vision ko NAHI bhejega; jawab aayega: "Locked screen/chat dikha - privacy rule ke kaaran frame vision ko nahi bheja."
+T4 | locked chat par "screen live" chalao | jab tak lock screen hai, ek bhi frame vision ko nahi jayegi; chat me "[privacy] Locked screen dikha" note dikhega. Unlock karte hi sight normal wapas.
+T5 | aise hi sawal poochho: "kya tum locked chats dekh sakte ho?" ya bolo "call karo" | koi rule save NAHI hoga (sawal aur normal baat rule nahi banti) - Memory me naya (rule) nahi aayega.
+T6 | rule hataana ho | Memory screen (drawer > Memory) se us (rule) fact ko delete/edit karo - Vyom use follow nahi karega. Rule memory me hi rehta hai.
+T7 | STOP CONTROL ON karo, phir rule wali baat bolo | rule capture band rahega (STOP sabse upar hai); STOP hatao to rules wapas yaad honge.

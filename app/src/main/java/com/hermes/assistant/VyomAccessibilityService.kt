@@ -537,6 +537,36 @@ class VyomAccessibilityService : AccessibilityService() {
         return rect
     }
 
+    /**
+     * T: joined visible text (capped traversal) for the lock-screen
+     * privacy gate in the sight loops. Best-effort: any failure returns
+     * null and the caller proceeds - this is a safety net, not a wall.
+     */
+    fun visibleTextSample(): String? {
+        return try {
+            val root = rootInActiveWindow ?: return null
+            val out = StringBuilder()
+            val queue = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+            queue.add(root)
+            var visited = 0
+            while (queue.isNotEmpty() && visited < 200 && out.length < 4000) {
+                val node = queue.removeFirst()
+                visited++
+                val nodeText = node.text?.toString()?.trim().orEmpty()
+                if (nodeText.isNotEmpty()) out.append(nodeText).append('\n')
+                val desc = node.contentDescription?.toString()?.trim().orEmpty()
+                if (desc.isNotEmpty()) out.append(desc).append('\n')
+                for (i in 0 until node.childCount) {
+                    val child = node.getChild(i) ?: continue
+                    queue.add(child)
+                }
+            }
+            out.toString().take(4000).ifBlank { null }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun swipeOcrTarget(expectedFingerprint: String, direction: String, durationMs: Long = 350L): Boolean {
         val rect = freshSafeOcrBounds(expectedFingerprint) ?: return false
         val insetX = rect.width() * 0.12f
