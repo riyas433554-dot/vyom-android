@@ -43,7 +43,7 @@ internal object RomanHindi {
     )
 
     private val hindiWords: Set<String> = wordMap.keys + setOf(
-        "samim", "vyom", "thoda", "zyada", "pehle", "baad", "andar", "bahar", "upar", "neeche",
+        "ek", "samim", "vyom", "thoda", "zyada", "pehle", "baad", "andar", "bahar", "upar", "neeche",
         "saath", "liye", "bina", "ghar", "paas", "saamne", "peeche", "kabhi", "hamesha", "firse", "dobara",
         "khol", "kholo", "band", "chalu", "karna", "hona", "hoti", "hota", "hote", "karne", "karen", "karein",
         "bhejo", "bhejna", "pakad", "ruk", "ruko", "khel", "padho", "likho", "kha", "khao",
