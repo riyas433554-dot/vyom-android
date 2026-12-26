@@ -2660,19 +2660,20 @@ class MainActivity : Activity() {
                         }
                         runOnUiThread {
                         if (generation != uiAgentGeneration) return@runOnUiThread
-                        if (ownScreen && action != null && action.kind !in setOf(UiAgentPolicy.Kind.OPEN_APP, UiAgentPolicy.Kind.DONE)) {
+                        var act = action
+                        if (ownScreen && act != null && act.kind !in setOf(UiAgentPolicy.Kind.OPEN_APP, UiAgentPolicy.Kind.DONE)) {
                             // V: the planner tried to tap inside Vyom itself. Instead launch the
                             // goal's app first (the one operation allowed from Vyom), then the
                             // loop re-plans inside that app on the next step.
                             val goalPkg = allowedApps.firstOrNull { goal.contains(it.second, true) }?.first
                             if (goalPkg != null && AppAccessPolicy.isAllowed(this@MainActivity, goalPkg)) {
-                                action = UiAgentPolicy.Action(UiAgentPolicy.Kind.OPEN_APP, target = goalPkg)
+                                act = UiAgentPolicy.Action(UiAgentPolicy.Kind.OPEN_APP, target = goalPkg)
                             } else {
                                 finish("Unverified: Vyom ke andar se sirf allowed app launch ho sakta hai. Target app ka naam saath me likho (jaise: YouTube me trending kholo).")
                                 return@runOnUiThread
                             }
                         }
-                        if (action == null) {
+                        if (act == null) {
                             finish("Unverified: planner ne koi valid next action nahi diya. Dobara try karo.")
                             return@runOnUiThread
                         }
@@ -2686,12 +2687,12 @@ class MainActivity : Activity() {
                             finish("Screen changed while Vyom was planning. Stale response discarded; no action taken.")
                             return@runOnUiThread
                         }
-                        if (samePackage && currentObservation.revision != planningObservation.revision && action.nodeIndex >= 0) {
+                        if (samePackage && currentObservation.revision != planningObservation.revision && act.nodeIndex >= 0) {
                             // V: the screen shifted a little (keyboard up, new chat line, clock)
                             // while planning. If we are still in the same app, re-locate the
                             // planned control by fingerprint instead of aborting the task.
                             val freshTree = service.describeVisibleTree(180)
-                            val posInOld = visibleNodes.indexOfFirst { it.index == action.nodeIndex }
+                            val posInOld = visibleNodes.indexOfFirst { it.index == act.nodeIndex }
                             val freshPrints = (0 until freshTree.length()).map { freshTree.optJSONObject(it)?.optString("fingerprint").orEmpty() }
                             val freshIndexes = (0 until freshTree.length()).map { freshTree.optJSONObject(it)?.optInt("index", -1) ?: -1 }
                             val newPos = UiAgentPolicy.remapByFingerprint(visibleNodes.map { it.fingerprint }, freshPrints, posInOld)
@@ -2702,10 +2703,10 @@ class MainActivity : Activity() {
                                     finish("Screen planning ke dauraan badal gaya aur target wala control nahi mila. Dobara bhejo — Vyom fresh screen dekh kar phir try karega.")
                                     return@runOnUiThread
                                 }
-                                action = action.copy(nodeIndex = freshIndexes[newPos])
+                                act = act.copy(nodeIndex = freshIndexes[newPos])
                             }
                         }
-                        if (action.kind == UiAgentPolicy.Kind.DONE) {
+                        if (act.kind == UiAgentPolicy.Kind.DONE) {
                             val installed = if (goal.startsWith("Install ", true) && goal.endsWith("from Google Play Store", true))
                                 verifyInstalledPlayStoreApp(goal) else null
                             val outcome = when {
@@ -2716,13 +2717,13 @@ class MainActivity : Activity() {
                             finish(outcome)
                             return@runOnUiThread
                         }
-                        if (action.nodeIndex >= 0 && action.nodeIndex !in screen.nodes) {
+                        if (act.nodeIndex >= 0 && act.nodeIndex !in screen.nodes) {
                             finish("Stale or pruned node. Stopped.")
                             return@runOnUiThread
                         }
                         val visibleOcr = ocrTargets.map { UiAgentPolicy.VisibleOcr(it.index, it.text, it.fingerprint, isSafeUiOcrBounds(it)) }
                         val observedPackage = planningObservation.foregroundPackage
-                        val baseAction = action.copy(
+                        val baseAction = act.copy(
                             screenPackage = observedPackage,
                             screenRevision = planningObservation.revision,
                             foregroundEpoch = planningObservation.foregroundEpoch

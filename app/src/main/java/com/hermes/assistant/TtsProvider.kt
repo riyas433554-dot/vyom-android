@@ -536,7 +536,7 @@ class SherpaTtsProvider(
                     release(); player = null; wav.delete(); abandonAudioFocus()
                     if (!stopped) onComplete()
                 }
-                setOnErrorListener { _, _ ->
+                setOnErrorListener { _, _, _ ->
                     player?.release(); player = null; wav.delete(); abandonAudioFocus()
                     onError("Sherpa playback failed"); true
                 }
