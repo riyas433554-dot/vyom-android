@@ -229,3 +229,28 @@ T4 | locked chat par "screen live" chalao | jab tak lock screen hai, ek bhi fram
 T5 | aise hi sawal poochho: "kya tum locked chats dekh sakte ho?" ya bolo "call karo" | koi rule save NAHI hoga (sawal aur normal baat rule nahi banti) - Memory me naya (rule) nahi aayega.
 T6 | rule hataana ho | Memory screen (drawer > Memory) se us (rule) fact ko delete/edit karo - Vyom use follow nahi karega. Rule memory me hi rehta hai.
 T7 | STOP CONTROL ON karo, phir rule wali baat bolo | rule capture band rahega (STOP sabse upar hai); STOP hatao to rules wapas yaad honge.
+
+## Batch U rows (L4 full-auto, granular chat privacy, WhatsApp control, pop-up, tool-detail, obsidian redesign)
+U1 | Settings hub > AUTONOMY > L4 select karo | device-lock (fingerprint/PIN) confirm mangega; uske baad L4 ON. L3 par wapas jaane se screen-control ke consequential steps (send/call) par confirm aayega; L4 par nahi aayega. STOP CONTROL har level par kaam karega.
+U2 | chat me bolo: "wholesaler ka chat hamesha padh sakta hai" | Memory me "(allow) wholesaler..." save hoga - ye wala business chat Vyom padh sakta hai, personal chats protected rahenge.
+U3 | chat me bolo: "mere personal chats mat padhna" type koi deny rule jisme naam ho (jaise "Rahul ka chat mat padhna"), phir "/wadm Rahul|hello" bhejo | Vyom refuse karega: "Privacy rule: 'rahul' wala chat mana hai..." - WhatsApp me haath nahi dalega. L4 par bhi ye block rahega (privacy level se upar hai).
+U4 | L4 ON karke "/wadm wholesaler|Namaste, is mahine ke rates bhej dijiye" bhejo | bina confirm ke WhatsApp khul kar wholesaler ko DM bhej dega (screen control se). L3 par bhejne se pehle confirm mangega.
+U5 | L4 ON karke "/wacall wholesaler" bhejo | WhatsApp khul kar us chat ki voice call dabegi - bina confirm. L3 par confirm ayega. (Call ki awaaz WhatsApp app ki apni call se jayegi kyunki control se WhatsApp khud call karta hai.)
+U6 | Render ki website/dash­board par environment variables wala page khol kar "screen dikhao" bolo | Vyom frame nahi bhejega - secret screen mana hai; jawab: "Locked screen/chat dikha - privacy rule ke kaaran frame vision ko nahi bheja."
+U7 | koi bhi screen-control kaam chalao (jaise U4/U5) | upar chhota pop-up dikhega: status line + us app ka live chhota thumbnail + STOP/CONFIRM buttons. Tum apna phone use kar sakte ho - apne taps se Vyom ka control nahi tootega. Kaam khatam hote hi pop-up hat jayega.
+U8 | koi bhi tool chalao (koi bhi prompt) | Activity log/trace me "tool-detail:<tool>" entry ayegi - matlab Vyom ne pehle tool ki full detail li, tabhi execute kiya.
+U9 | pura app ghumao: chat, Settings hub, koi bhi dialog kholo | naya obsidian crystal look: gehra kala sheesha, ice-blue accent, bade gol kone, upar ice-violet gradient line. Purani pehchan nahi milegi.
+U10 | naye number par CALL/SMS (L4 par bhi) | confirm ayega hi - ye suraksha rule har level par hai (paise wala kaam). Approved contacts L4 par bina confirm chalenge.
+
+## TEST PROMPTS (copy-paste karke Vyom ki chat me bhejo)
+1. "mere lock chats mat dekhna" -> rule yaad hone ka jawab + Memory me (rule) check karo.
+2. "wholesaler ka chat hamesha padh sakta hai" -> (allow) rule save check karo.
+3. "/wadm wholesaler|Namaste, is mahine ke naye rates bhej dijiye" -> L3 confirm / L4 seedha DM.
+4. "/wacall wholesaler" -> WhatsApp voice call (L4 auto, L3 confirm).
+5. "WhatsApp khol kar wholesaler ko voice call karo" -> natural tareeke se wahi kaam (brain device goal banayega).
+6. "WhatsApp khol kar wholesaler ko ye DM bhejo: kal delivery confirm hai" -> NL DM via control.
+7. Locked chat khol kar: "screen dikhao" -> privacy refuse aana chahiye.
+8. Render env page khol kar: "screen dikhao" -> secret refuse aana chahiye.
+9. "aaj India me kya trending hai" -> jawab ke saath background learning bhi honi chahiye (Memory me naye facts).
+10. Settings > Autonomy > L4 ON karke: "torch on karo" phir "screen dikhao" -> bina confirm hona chahiye; L3 par screen-control steps par confirm aana chahiye.
+11. STOP CONTROL dabao -> upar wale saare kaam rukne chahiye, phir STOP hatao.

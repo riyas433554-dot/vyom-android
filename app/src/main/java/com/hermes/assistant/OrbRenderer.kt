@@ -49,7 +49,7 @@ class OrbRenderer : GLSurfaceView.Renderer {
     private lateinit var colorBuffer: FloatBuffer
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        // E1: clear to the Aurora space-ink page color (#070708) — transparent clears
+        // E1: clear to the Aurora space-ink page color (#050507) — transparent clears
         // composite as an opaque black box on some devices (owner's screenshots).
         GLES20.glClearColor(0.0196f, 0.0235f, 0.0588f, 1f)
         GLES20.glEnable(GLES20.GL_BLEND)
@@ -147,11 +147,11 @@ class OrbRenderer : GLSurfaceView.Renderer {
 
         val rgb = when (visualMode) {
             1 -> floatArrayOf(0.851f, 0.275f, 0.937f) // task/control: magenta flare #D946EF
-            2 -> floatArrayOf(0.486f, 0.361f, 1.0f) // thinking/speaking: nebula violet #7C5CFF
+            2 -> floatArrayOf(0.486f, 0.361f, 1.0f) // thinking/speaking: nebula violet #8B5CF6
             3 -> floatArrayOf(0.204f, 0.827f, 0.6f) // completed: #34D399
-            4 -> floatArrayOf(0.604f, 0.639f, 0.780f) // muted/offline: #9AA3C7
+            4 -> floatArrayOf(0.604f, 0.639f, 0.780f) // muted/offline: #9BA3B4
             5 -> floatArrayOf(1.0f, 0.36f, 0.478f) // error: signal rose #FF5C7A
-            else -> floatArrayOf(0.176f, 0.831f, 0.749f) // ready/listening: aurora teal #2DD4BF
+            else -> floatArrayOf(0.176f, 0.831f, 0.749f) // ready/listening: aurora teal #38BDF8
         }
         for (i in 0 until particleCount) {
             val ci = i * 4

@@ -60,4 +60,49 @@ class PrivacyRuleTest {
         assertFalse(ScreenSight.isLockScreenText(""))
         assertFalse(ScreenSight.isLockScreenText("   "))
     }
+
+    @Test fun allowRuleCapturedForBusinessChat() {
+        assertNotNull(LearnEngine.allowRuleFrom("wholesaler ka chat hamesha padh sakta hai"))
+        assertNull(LearnEngine.allowRuleFrom("wholesaler ka chat mat padhna"))
+        assertNull(LearnEngine.allowRuleFrom("kya tum wholesaler ka chat padh sakte ho?"))
+        assertNull(LearnEngine.allowRuleFrom("aaj kuch khana khaya"))
+    }
+
+    @Test fun forbiddenChatBlockedUnlessAllowed() {
+        assertEquals(
+            "wholesaler",
+            LearnEngine.forbiddenChatNamed(
+                "WhatsApp kholo wholesaler ko DM karo",
+                listOf("(rule) wholesaler ka chat mat padhna")
+            )
+        )
+        assertNull(
+            LearnEngine.forbiddenChatNamed(
+                "WhatsApp kholo wholesaler ko DM karo",
+                listOf(
+                    "(rule) wholesaler ka chat mat padhna",
+                    "(allow) wholesaler ka chat hamesha padh sakta hai"
+                )
+            )
+        )
+        assertNull(
+            LearnEngine.forbiddenChatNamed(
+                "WhatsApp kholo Rahul ko call karo",
+                listOf("(rule) wholesaler ka chat mat padhna")
+            )
+        )
+        assertNull(
+            LearnEngine.forbiddenChatNamed(
+                "torch on karo",
+                listOf("(rule) wholesaler ka chat mat padhna")
+            )
+        )
+    }
+
+    @Test fun secretScreenMarkersDetect() {
+        assertTrue(ScreenSight.isLockScreenText("Render environment variables\nKEY=****"))
+        assertTrue(ScreenSight.isLockScreenText("Archived chats"))
+        assertTrue(ScreenSight.isLockScreenText("Login\n[password]"))
+        assertFalse(ScreenSight.isLockScreenText("Render pricing plans"))
+    }
 }

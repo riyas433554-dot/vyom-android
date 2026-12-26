@@ -18,6 +18,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.ImageView
+import android.graphics.BitmapFactory
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.view.accessibility.AccessibilityEvent
@@ -56,6 +58,30 @@ class VyomAccessibilityService : AccessibilityService() {
     @Volatile private var lastOcrTargets: List<OcrItem> = emptyList()
     private var agentOverlayRoot: LinearLayout? = null
     private var agentOverlayStatus: TextView? = null
+    private var agentOverlayThumb: ImageView? = null
+    private val thumbHandler = Handler(Looper.getMainLooper())
+    private val thumbRunnable = object : Runnable {
+        override fun run() {
+            if (agentOverlayRoot == null) return
+            try {
+                captureFrameJpeg(360, 45) { bytes, _ ->
+                    if (bytes != null && agentOverlayRoot != null) {
+                        try {
+                            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            if (bmp != null) {
+                                val targetW = 240
+                                val targetH = (bmp.height * targetW / bmp.width.coerceAtLeast(1)).coerceIn(160, 520)
+                                val scaled = Bitmap.createScaledBitmap(bmp, targetW, targetH, true)
+                                if (scaled !== bmp) bmp.recycle()
+                                agentOverlayThumb?.setImageBitmap(scaled)
+                            }
+                        } catch (_: Exception) { }
+                    }
+                }
+            } catch (_: Exception) { }
+            thumbHandler.postDelayed(this, 2000L)
+        }
+    }
     private val agentOverlayTargetMarkers = mutableListOf<View>()
 
     override fun onServiceConnected() {
@@ -182,6 +208,8 @@ class VyomAccessibilityService : AccessibilityService() {
         }
         agentOverlayRoot = null
         agentOverlayStatus = null
+        agentOverlayThumb = null
+        thumbHandler.removeCallbacks(thumbRunnable)
     }
 
     private fun addAgentTargetMarker(x: Int, y: Int, label: String): Boolean {
@@ -194,7 +222,7 @@ class VyomAccessibilityService : AccessibilityService() {
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 setShape(GradientDrawable.OVAL)
-                setColor(0xE62DD4BF.toInt())
+                setColor(0xE638BDF8.toInt())
                 setStroke((2 * density).toInt().coerceAtLeast(1), Color.WHITE)
             }
             elevation = 12 * density
@@ -224,9 +252,9 @@ class VyomAccessibilityService : AccessibilityService() {
             orientation = LinearLayout.VERTICAL
             setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
             background = GradientDrawable().apply {
-                setColor(0xF00A0D21.toInt())
+                setColor(0xF0050508.toInt())
                 cornerRadius = 18 * density
-                setStroke((1 * density).toInt(), 0xFF2DD4BF.toInt())
+                setStroke((1 * density).toInt(), 0xFF38BDF8.toInt())
             }
             elevation = 8 * density
         }
@@ -237,6 +265,17 @@ class VyomAccessibilityService : AccessibilityService() {
             setPadding(0, 0, 0, (8 * density).toInt())
         }
         root.addView(status, LinearLayout.LayoutParams(-1, -2))
+        // U: live mini pop-up of the controlled app (owner asked for the
+        // floating-app feel, as small as possible). Thumbnail only -
+        // real control still happens on the phone UI itself, and taps
+        // elsewhere on the screen never break the automation.
+        val thumb = ImageView(this).apply {
+            setBackgroundColor(0xFF0C0C11.toInt())
+            scaleType = ImageView.ScaleType.CENTER_CROP
+        }
+        root.addView(thumb, LinearLayout.LayoutParams(-1, (150 * density).toInt()).apply {
+            bottomMargin = (8 * density).toInt()
+        })
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
@@ -269,6 +308,10 @@ class VyomAccessibilityService : AccessibilityService() {
             (getSystemService(WINDOW_SERVICE) as WindowManager).addView(root, params)
             agentOverlayRoot = root
             agentOverlayStatus = status
+            agentOverlayThumb = thumb
+            if (getSharedPreferences("vyom_settings", MODE_PRIVATE).getBoolean("control_bubble", true)) {
+                thumbHandler.post(thumbRunnable)
+            }
             true
         } catch (_: Exception) {
             false
@@ -552,6 +595,7 @@ class VyomAccessibilityService : AccessibilityService() {
             while (queue.isNotEmpty() && visited < 200 && out.length < 4000) {
                 val node = queue.removeFirst()
                 visited++
+                if (node.isPassword) out.append("[password] ")
                 val nodeText = node.text?.toString()?.trim().orEmpty()
                 if (nodeText.isNotEmpty()) out.append(nodeText).append('\n')
                 val desc = node.contentDescription?.toString()?.trim().orEmpty()

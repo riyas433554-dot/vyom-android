@@ -29,6 +29,43 @@ internal object ToolSearch {
         BrainPolicy.Tool.LEARN to "Study a topic from the live web (books, news, YouTube trends, social buzz) and save distilled facts plus human-behavior notes into Vyom's long-term memory",
         BrainPolicy.Tool.SKILL to "Save a reusable skill playbook (Vyom researches the goal and writes the steps) or run a saved skill by name"
     )
+    /** U: schema names grouped by tool, for detail-first execution. */
+    private val SCHEMA_NAMES_BY_TOOL: Map<BrainPolicy.Tool, List<String>> = mapOf(
+        BrainPolicy.Tool.DEVICE to listOf("device"),
+        BrainPolicy.Tool.NATIVE to listOf("native"),
+        BrainPolicy.Tool.WEB to listOf("web"),
+        BrainPolicy.Tool.GITHUB to listOf("github"),
+        BrainPolicy.Tool.READ to listOf("read"),
+        BrainPolicy.Tool.WRITE to listOf("write"),
+        BrainPolicy.Tool.TERMUX to listOf("termux"),
+        BrainPolicy.Tool.CALL to listOf("call"),
+        BrainPolicy.Tool.SMS to listOf("sms"),
+        BrainPolicy.Tool.CONFIG to listOf("config"),
+        BrainPolicy.Tool.CONNECT to listOf("whatsapp_message", "telegram_message", "instagram_message"),
+        BrainPolicy.Tool.RESEARCH to listOf("deep_research"),
+        BrainPolicy.Tool.AUTOPOLIS to listOf("autopolis_status"),
+        BrainPolicy.Tool.ARTIFACT to listOf("show_artifact"),
+        BrainPolicy.Tool.HOMEASSISTANT to listOf("home_assistant"),
+        BrainPolicy.Tool.IMAGE to listOf("generate_image"),
+        BrainPolicy.Tool.BROWSER to listOf("open_website"),
+        BrainPolicy.Tool.SCREEN to listOf("show_screen"),
+        BrainPolicy.Tool.OUTREACH to listOf("start_outreach", "outreach_step"),
+        BrainPolicy.Tool.LEARN to listOf("learn_topic"),
+        BrainPolicy.Tool.SKILL to listOf("save_skill", "run_skill")
+    )
+
+    /**
+     * U: full detail for a tool (description + its schema names),
+     * fetched BEFORE any execution. executeBrainTool refuses to run a
+     * tool whose detail is missing - no blind execution, ever.
+     */
+    fun detailFor(tool: BrainPolicy.Tool): String? {
+        val description = descriptions[tool] ?: return null
+        val names = SCHEMA_NAMES_BY_TOOL[tool].orEmpty()
+        if (names.isEmpty()) return null
+        return "$description | tools: ${names.joinToString(", ")}"
+    }
+
     /** Full tool list offered every turn — the model selects intent; Kotlin validates arguments later. */
     fun allSchemas(): JSONArray {
         val tools = JSONArray()

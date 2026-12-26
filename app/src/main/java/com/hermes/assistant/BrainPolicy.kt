@@ -4,7 +4,7 @@ import org.json.JSONObject
 
 /** A model can select a capability but never supply its own permissions or arguments. */
 internal enum class Autonomy {
-    L1, L2, L3;
+    L1, L2, L3, L4;
 
     fun asks(irreversible: Boolean) = this == L1 || (this == L2 && irreversible)
 
@@ -124,6 +124,14 @@ internal object BrainPolicy {
                     val skillGoal = rest.substringAfter(":", "").trim()
                     if (skillName.length in 2..40 && skillGoal.length >= 10) Request(Tool.SKILL, "save:$skillName", skillGoal) else null
                 } else if (text.length in 2..60) Request(Tool.SKILL, "run:$text") else null
+            }
+            "/wacall" -> if (target.isNotBlank())
+                Request(Tool.DEVICE, "WhatsApp app kholo, $target ki chat kholo, voice call button dabao") else null
+            "/wadm" -> {
+                val chatName = target.substringBefore('|').trim()
+                val chatMsg = target.substringAfter('|', "").trim()
+                if (chatName.isNotBlank() && chatMsg.isNotBlank())
+                    Request(Tool.DEVICE, "WhatsApp app kholo, $chatName ki chat kholo, ye message type karke send karo: $chatMsg") else null
             }
             "/screen" -> Request(Tool.SCREEN, when {
                 target.contains("video") -> "video"

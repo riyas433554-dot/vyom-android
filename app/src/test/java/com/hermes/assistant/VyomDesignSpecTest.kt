@@ -7,15 +7,15 @@ import org.junit.Test
 
 class VyomDesignSpecTest {
     @Test fun designTokensMatchTheAuroraPalette() {
-        assertEquals(0xFF070708.toInt(), VyomDesignSpec.BACKGROUND)
-        assertEquals(0xFF111114.toInt(), VyomDesignSpec.GLASS)
-        assertEquals(0xFF2DD4BF.toInt(), VyomDesignSpec.CYAN)
-        assertEquals(0xFF7C5CFF.toInt(), VyomDesignSpec.VIOLET)
-        assertEquals(0xFFF59E0B.toInt(), VyomDesignSpec.AMBER)
+        assertEquals(0xFF050507.toInt(), VyomDesignSpec.BACKGROUND)
+        assertEquals(0xFF0C0C11.toInt(), VyomDesignSpec.GLASS)
+        assertEquals(0xFF38BDF8.toInt(), VyomDesignSpec.CYAN)
+        assertEquals(0xFF8B5CF6.toInt(), VyomDesignSpec.VIOLET)
+        assertEquals(0xFFFBBF24.toInt(), VyomDesignSpec.AMBER)
         assertEquals(0xFF34D399.toInt(), VyomDesignSpec.GREEN)
         assertEquals(0xFFFF5C7A.toInt(), VyomDesignSpec.ROSE)
-        assertEquals(0xFFEEF2FF.toInt(), VyomDesignSpec.TEXT_PRIMARY)
-        assertEquals(0xFF9AA3C7.toInt(), VyomDesignSpec.TEXT_SECONDARY)
+        assertEquals(0xFFF5F7FA.toInt(), VyomDesignSpec.TEXT_PRIMARY)
+        assertEquals(0xFF9BA3B4.toInt(), VyomDesignSpec.TEXT_SECONDARY)
         assertEquals(0xFFD946EF.toInt(), VyomDesignSpec.MAGENTA_FLARE)
         assertEquals(0xFFA78BFA.toInt(), VyomDesignSpec.LAVENDER)
         assertEquals(VyomDesignSpec.CYAN, VyomDesignSpec.AURORA_TEAL)

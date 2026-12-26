@@ -10,28 +10,28 @@ import android.widget.Button
  * Palette and component geometry follow the supplied "Vyom — Design System v2 + screens" reference.
  */
 internal object VyomTheme {
-    // Vyom Aurora tokens (Batch M redesign) - mirrors VyomDesignSpec values.
-    const val BACKGROUND: Int = 0xFF070708.toInt()
-    const val SURFACE_GLASS: Int = 0xE6111114.toInt()
-    const val SURFACE_GLASS_SOFT: Int = 0xB8111114.toInt()
-    const val SURFACE_USER_BUBBLE: Int = 0xFF1A2049.toInt()
-    const val SURFACE_ASSISTANT_BUBBLE: Int = 0xE6111430.toInt()
-    const val SURFACE_TASK_CARD: Int = 0xC7111430.toInt()
-    const val TEXT_PRIMARY: Int = 0xFFEEF2FF.toInt()
-    const val TEXT_SECONDARY: Int = 0xFF9AA3C7.toInt()
-    const val ACCENT_CYAN: Int = 0xFF2DD4BF.toInt()
+    // Vyom Obsidian tokens (Batch U redesign) - mirrors VyomDesignSpec values.
+    const val BACKGROUND: Int = 0xFF050507.toInt()
+    const val SURFACE_GLASS: Int = 0xE60C0C11.toInt()
+    const val SURFACE_GLASS_SOFT: Int = 0xB80C0C11.toInt()
+    const val SURFACE_USER_BUBBLE: Int = 0xFF0E3A55.toInt()
+    const val SURFACE_ASSISTANT_BUBBLE: Int = 0xE60C0C11.toInt()
+    const val SURFACE_TASK_CARD: Int = 0xC70C0C11.toInt()
+    const val TEXT_PRIMARY: Int = 0xFFF5F7FA.toInt()
+    const val TEXT_SECONDARY: Int = 0xFF9BA3B4.toInt()
+    const val ACCENT_CYAN: Int = 0xFF38BDF8.toInt()
     const val ACCENT_TEAL: Int = ACCENT_CYAN
-    const val ACCENT_VIOLET: Int = 0xFF7C5CFF.toInt()
+    const val ACCENT_VIOLET: Int = 0xFF8B5CF6.toInt()
     const val ACCENT_MAGENTA: Int = 0xFFD946EF.toInt()
-    const val ACCENT_AMBER: Int = 0xFFF59E0B.toInt()
+    const val ACCENT_AMBER: Int = 0xFFFBBF24.toInt()
     const val ACCENT_GREEN: Int = 0xFF34D399.toInt()
     const val ACCENT_DANGER: Int = 0xFFFF5C7A.toInt()
-    const val BORDER_SUBTLE: Int = 0x504A5180
-    const val BORDER_GLASS: Int = 0x484A5180
+    const val BORDER_SUBTLE: Int = 0x503E4A63
+    const val BORDER_GLASS: Int = 0x483E4A63
     const val RADIUS_SMALL_DP = 12
-    const val RADIUS_LARGE_DP = 18
-    const val RADIUS_CHAT_DP = 16
-    const val RADIUS_XL_DP = 24
+    const val RADIUS_LARGE_DP = 22
+    const val RADIUS_CHAT_DP = 20
+    const val RADIUS_XL_DP = 28
     const val RADIUS_PILL_DP = 999
     const val SPACE_XS_DP = 4
     const val SPACE_SM_DP = 8
@@ -62,7 +62,7 @@ internal object VyomTheme {
     fun panel(context: Context, theme: String = "cyan"): GradientDrawable {
         val color = accent(context, theme)
         return GradientDrawable().apply {
-            setColor(0xFF111114.toInt())
+            setColor(0xFF0C0C11.toInt())
             cornerRadius = RADIUS_LARGE_DP * context.resources.displayMetrics.density
             setStroke((context.resources.displayMetrics.density).toInt().coerceAtLeast(1),
                 Color.argb(105, Color.red(color), Color.green(color), Color.blue(color)))

@@ -22,6 +22,14 @@ class ToolSearchTest {
         }
     }
 
+    @Test fun everyToolHasDetailBeforeExecution() {
+        BrainPolicy.Tool.entries.forEach { tool ->
+            val detail = ToolSearch.detailFor(tool)
+            assertTrue("missing detail for $tool", !detail.isNullOrBlank())
+            assertTrue(detail!!.contains("tools:"))
+        }
+    }
+
     @Test fun slashFastPathParsesExactCommandsOnly() {
         assertEquals(BrainPolicy.request("/sms 9876543210 hi"), ToolSearch.slashRequest("/sms 9876543210 hi"))
         assertEquals(BrainPolicy.request("/call +91 98765 43210"),

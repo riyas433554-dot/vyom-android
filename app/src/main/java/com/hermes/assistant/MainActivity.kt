@@ -382,7 +382,7 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(8), dp(14), dp(12))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xE6111114.toInt())
+                setColor(0xE60C0C11.toInt())
                 cornerRadius = dp(VyomTheme.RADIUS_LARGE_DP).toFloat()
                 setStroke(dp(1), Color.argb(125, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
             }
@@ -393,7 +393,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xD9111114.toInt())
+                setColor(0xD90C0C11.toInt())
                 cornerRadius = dp(34).toFloat()
                 setStroke(dp(1), Color.argb(115, Color.red(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan")), Color.green(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan")), Color.blue(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan"))))
             }
@@ -1743,7 +1743,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xC7111430.toInt())
+                setColor(0xC70C0C11.toInt())
                 cornerRadius = dp(VyomTheme.RADIUS_CHAT_DP).toFloat()
                 setStroke(dp(1), Color.argb(140, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
             }
@@ -1800,7 +1800,7 @@ class MainActivity : Activity() {
                 setPadding(dp(9), dp(8), dp(9), dp(8))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    setColor(0xB8111114.toInt())
+                    setColor(0xB80C0C11.toInt())
                     cornerRadius = dp(999).toFloat()
                     setStroke(dp(1), Color.argb(65, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
                 }
@@ -1839,7 +1839,7 @@ class MainActivity : Activity() {
                 setPadding(dp(10), dp(8), dp(8), dp(8))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    setColor(0xC7111430.toInt())
+                    setColor(0xC70C0C11.toInt())
                     cornerRadius = dp(VyomTheme.RADIUS_SMALL_DP).toFloat()
                     setStroke(dp(1), Color.argb(65, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
                 }
@@ -3897,6 +3897,7 @@ class MainActivity : Activity() {
     private var pendingTelecomDenied: (() -> Unit)? = null
     private val ownerAuthRequest = 8462
     private var pendingOwnerAuth = false
+    private var pendingAuthLevel: Autonomy? = null
     private lateinit var autonomyButton: Button
 
     private fun setAutonomy(level: Autonomy) {
@@ -3935,12 +3936,13 @@ class MainActivity : Activity() {
 
     private fun showAutonomyScreen() {
         VyomAutonomyScreen(this, { autonomy }, { level ->
-            if (level != Autonomy.L3) setAutonomy(level) else {
+            if (level != Autonomy.L3 && level != Autonomy.L4) setAutonomy(level) else {
                 val lock = getSystemService(android.app.KeyguardManager::class.java)
-                val intent = lock?.createConfirmDeviceCredentialIntent("Enable L3", "Actions including overwrites will run without prompts. STOP and access limits remain active.")
+                val intent = lock?.createConfirmDeviceCredentialIntent("Enable $level", if (level == Autonomy.L4) "L4 full-auto: Android control bhi bina prompts chalega. STOP CONTROL, privacy rules aur no-go zones (secrets/passwords, locked/personal chats, bina-permission apps, Render env keys) hamesha apply rahenge." else "Actions including overwrites will run without prompts. STOP and access limits remain active.")
                 if (intent == null) showBrainReport("Set a device lock before enabling L3.")
                 else {
                     pendingOwnerAuth = true
+                    pendingAuthLevel = level
                     startActivityForResult(intent, ownerAuthRequest)
                 }
             }
@@ -4201,6 +4203,23 @@ class MainActivity : Activity() {
         }
         if (generation != uiAgentGeneration || stopped || !hasWindowFocus() || chatPanel.visibility != View.VISIBLE)
             return result("Control state changed. Nothing executed.")
+        // U: tool-detail-first - full detail (description + schemas) is
+        // fetched before anything executes; missing detail = refuse.
+        val toolDetail = ToolSearch.detailFor(request.tool)
+        if (toolDetail == null) {
+            return result("Tool detail nahi mili (${request.tool.name}) - bina full detail ke execute nahi karunga.")
+        }
+        traceSend(item.id, "tool-detail:${request.tool.name.lowercase()}")
+        // U: granular chat privacy - a device goal naming a denied chat
+        // (and not explicitly allowed) is refused before any app touch.
+        if (request.tool == BrainPolicy.Tool.DEVICE) {
+            val forbidden = try {
+                LearnEngine.forbiddenChatNamed(request.target, memoryStore.facts())
+            } catch (_: Exception) { null }
+            if (forbidden != null) {
+                return result("Privacy rule: '$forbidden' wala chat padhna/kholna mana hai - maine us app/chat me haath nahi dala. Rule badalna hai to chat me bolo ya Memory se edit karo.")
+            }
+        }
         observeSend(item.id, request.tool.name)
         if (request.tool == BrainPolicy.Tool.CALL || request.tool == BrainPolicy.Tool.SMS) {
             return executeTelecomRequest(item, request, generation, ::result)
@@ -4291,7 +4310,11 @@ class MainActivity : Activity() {
     private fun ownerMode() = when (autonomy) {
         Autonomy.L1 -> UiAgentPolicy.ConfirmationMode.ALWAYS_ASK
         Autonomy.L2 -> UiAgentPolicy.ConfirmationMode.RISKY_ASK
-        Autonomy.L3 -> UiAgentPolicy.ConfirmationMode.TRUSTED
+        // U: L3 grants the session for routine on-goal steps but still
+        // confirms consequential Android-control steps (send/call/...).
+        // L4 is the full-auto level; policy rejections still apply.
+        Autonomy.L3 -> UiAgentPolicy.ConfirmationMode.SESSION_GRANT
+        Autonomy.L4 -> UiAgentPolicy.ConfirmationMode.TRUSTED
     }
 
     /**
@@ -5372,9 +5395,19 @@ class MainActivity : Activity() {
     private fun capturePrivacyRule(message: String) {
         try {
             if (stopped) return
-            val rule = LearnEngine.privacyRuleFrom(message) ?: return
-            memoryStore.addFacts(listOf("(rule) $rule"))
-            logControlAction("Privacy rule", "remembered", "chat")
+            val rule = LearnEngine.privacyRuleFrom(message)
+            if (rule != null) {
+                memoryStore.addFacts(listOf("(rule) $rule"))
+                logControlAction("Privacy rule", "remembered", "chat")
+                return
+            }
+            // U: granular grants - "wholesaler ka chat hamesha padh sakta
+            // hai" stays readable while personal chats remain protected.
+            val allow = LearnEngine.allowRuleFrom(message)
+            if (allow != null) {
+                memoryStore.addFacts(listOf("(allow) $allow"))
+                logControlAction("Allow rule", "remembered", "chat")
+            }
         } catch (_: Exception) { }
     }
 
@@ -6444,7 +6477,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(14))
             background = GradientDrawable().apply {
-                setColor(0xFF111114.toInt())
+                setColor(0xFF0C0C11.toInt())
                 cornerRadius = dp(24).toFloat()
                 setStroke(dp(1), Color.argb(150, Color.red(accent), Color.green(accent), Color.blue(accent)))
             }
@@ -6483,7 +6516,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 background = GradientDrawable().apply {
-                    setColor(if (isActive) 0x33241C52 else 0x18111430)
+                    setColor(if (isActive) 0x33241C52 else 0x180C0C11)
                     cornerRadius = dp(12).toFloat()
                     if (isActive) setStroke(dp(1), Color.argb(120, Color.red(accent), Color.green(accent), Color.blue(accent)))
                 }
@@ -8783,8 +8816,9 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == ownerAuthRequest) {
-            if (pendingOwnerAuth && resultCode == RESULT_OK) setAutonomy(Autonomy.L3)
+            if (pendingOwnerAuth && resultCode == RESULT_OK) setAutonomy(pendingAuthLevel ?: Autonomy.L3)
             pendingOwnerAuth = false
+            pendingAuthLevel = null
             return
         }
         if (requestCode == REQUEST_ATTACH_CAMERA || requestCode == REQUEST_ATTACH_GALLERY || requestCode == REQUEST_ATTACH_FILES) {

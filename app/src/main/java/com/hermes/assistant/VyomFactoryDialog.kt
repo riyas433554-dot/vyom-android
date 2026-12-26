@@ -149,7 +149,7 @@ internal class VyomFactoryDialog(
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(14))
-            background = GradientDrawable().apply { setColor(0xFF111114.toInt()) }.apply {
+            background = GradientDrawable().apply { setColor(0xFF0C0C11.toInt()) }.apply {
                 cornerRadius = dp(24).toFloat()
                 setStroke(dp(1), Color.argb(160, Color.red(accent), Color.green(accent), Color.blue(accent)))
             }

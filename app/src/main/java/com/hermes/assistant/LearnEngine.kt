@@ -166,4 +166,57 @@ internal object LearnEngine {
         if (!hasPrivateThing || !hasProhibition) return null
         return text.take(300)
     }
+
+    /**
+     * U: granular GRANT in the owner's words, e.g. "wholesaler ka chat
+     * hamesha padh sakta hai". Saved as "(allow) ..." so specific
+     * business chats stay readable while personal chats stay protected
+     * by deny rules. Questions and bans never match here.
+     */
+    fun allowRuleFrom(message: String): String? {
+        val text = message.trim().replace(Regex("\\s+"), " ")
+        if (text.length < 12 || text.length > 400) return null
+        if (text.endsWith("?") || text.startsWith("/")) return null
+        val lower = text.lowercase()
+        val grantVerb = "sakta" in lower || "sakti" in lower || "can read" in lower ||
+            "can open" in lower || "can look" in lower
+        val hasChatThing = "chat" in lower || "whatsapp" in lower ||
+            "telegram" in lower || "instagram" in lower
+        if (!grantVerb || !hasChatThing) return null
+        return text.take(300)
+    }
+
+    /**
+     * U: granular chat-permission check for a device goal. Deny facts
+     * start "(rule)", allow facts start "(allow)". Name tokens from
+     * deny facts that appear in the goal block it - unless an allow
+     * fact carries the same token (business chat stays readable,
+     * personal chats stay untouched). Common Hinglish verbs/helpers
+     * are ignored so ordinary goals never false-positive.
+     */
+    fun forbiddenChatNamed(goal: String, facts: List<String>): String? {
+        val lowerGoal = goal.lowercase()
+        val ignored = setOf(
+            "rule", "allow", "owner", "vyom", "mat", "nahi", "kabhi", "bina", "bole", "puche",
+            "bataye", "mere", "meri", "mera", "uska", "uski", "apne", "apna", "hai", "hain",
+            "chat", "chats", "call", "calls", "screen", "message", "messages", "photo", "photos",
+            "lock", "locked", "private", "personal", "padh", "padhna", "padhega", "padhne",
+            "dekh", "dekhna", "dekhega", "dekhne", "khol", "kholna", "sun", "sunna", "sunega",
+            "sunne", "sakta", "sakti", "hamesha", "bhi", "kab", "kyu", "kyun", "nahi", "jayega",
+            "karega", "karna", "karta", "karti", "karoge", "karo", "khud", "baat", "sunta", "sunti",
+            "sunega", "taur", "tarike", "tarika", "dekho", "padho", "sunso", "sunao", "bolegi",
+            "bole", "bolu", "bolo", "bologe", "saaf", "ijazat", "mana", "hoga", "hogi", "chahiye",
+            "raha", "rahi", "rahe", "read", "open", "look", "listen", "never", "dont", "without",
+            "asking", "telling", "permission", "phrases"
+        )
+        fun tokens(fact: String): Set<String> =
+            fact.lowercase().split(Regex("[^\\p{L}\\p{N}]+"))
+                .filter { it.length >= 4 && it !in ignored }.toSet()
+        val allowed = facts.filter { it.startsWith("(allow)") }.flatMap { tokens(it) }.toSet()
+        for (fact in facts.filter { it.startsWith("(rule)") }) {
+            val hit = tokens(fact).firstOrNull { it in lowerGoal && it !in allowed }
+            if (hit != null) return hit
+        }
+        return null
+    }
 }

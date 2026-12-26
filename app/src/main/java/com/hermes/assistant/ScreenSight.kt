@@ -57,14 +57,17 @@ internal object ScreenSight {
     }
 
     /**
-     * T: lock-screen / chat-lock markers seen in the visible
+     * T/U: lock-screen, chat-lock and secret-screen markers (Render
+     * environment-variable pages, archived chats, password fields)
+     * seen in the visible
      * accessibility text. When any hits, sight loops skip the frame -
      * a locked screen is never saved or sent to vision, in either
      * screenshot or video mode. Best-effort text gate (safety net).
      */
     private val LOCK_SCREEN_MARKERS = listOf(
         "chat lock", "locked chats", "locked chat", "enter pin", "enter your pin",
-        "fingerprint", "screen locked", "device locked", "unlock with", "enter password"
+        "fingerprint", "screen locked", "device locked", "unlock with", "enter password",
+        "environment variable", "environment variables", "archived chats", "[password]"
     )
 
     fun isLockScreenText(sample: String?): Boolean {

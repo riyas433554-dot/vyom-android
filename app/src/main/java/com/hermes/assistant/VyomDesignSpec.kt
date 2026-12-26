@@ -6,20 +6,20 @@ package com.hermes.assistant
  * deliberately visible as planned, never represented as a working feature.
  */
 internal object VyomDesignSpec {
-    // Vyom Aurora identity (Batch M redesign, owner-directed): deep-space indigo
-    // ink, aurora teal for listening/primary, nebula violet for idle/thinking,
-    // solar amber for speaking/confirmation, magenta flare for running tasks.
-    // CYAN/VIOLET/AMBER names stay as the semantic slots; values are replaced.
-    const val BACKGROUND = 0xFF070708.toInt()
-    const val GLASS = 0xFF111114.toInt()
-    const val CYAN = 0xFF2DD4BF.toInt()       // aurora teal - listening / primary
-    const val VIOLET = 0xFF7C5CFF.toInt()     // nebula violet - idle / thinking
-    const val AMBER = 0xFFF59E0B.toInt()      // solar amber - speaking / confirm
+    // Vyom Obsidian identity (Batch U redesign, owner-directed): crystal-black
+    // obsidian glass, ice-sky primary, electric violet for idle/thinking,
+    // solar amber for confirmations. Semantic slot names (CYAN/VIOLET/AMBER)
+    // stay; every value is replaced - the app no longer looks like before.
+    const val BACKGROUND = 0xFF050507.toInt()
+    const val GLASS = 0xFF0C0C11.toInt()
+    const val CYAN = 0xFF38BDF8.toInt()       // aurora teal - listening / primary
+    const val VIOLET = 0xFF8B5CF6.toInt()     // nebula violet - idle / thinking
+    const val AMBER = 0xFFFBBF24.toInt()      // solar amber - speaking / confirm
     const val GREEN = 0xFF34D399.toInt()
     const val ROSE = 0xFFFF5C7A.toInt()
-    const val TEXT_PRIMARY = 0xFFEEF2FF.toInt()
-    const val TEXT_SECONDARY = 0xFF9AA3C7.toInt()
-    const val CARD = 0xC7111430.toInt()
+    const val TEXT_PRIMARY = 0xFFF5F7FA.toInt()
+    const val TEXT_SECONDARY = 0xFF9BA3B4.toInt()
+    const val CARD = 0xC70C0C11.toInt()
     const val AURORA_TEAL = CYAN
     const val NEBULA_VIOLET = VIOLET
     const val SOLAR_AMBER = AMBER

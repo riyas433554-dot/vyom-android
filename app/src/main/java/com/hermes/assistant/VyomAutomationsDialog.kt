@@ -43,7 +43,7 @@ internal class VyomAutomationsDialog(
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(12))
-            background = GradientDrawable().apply { setColor(0xFF111114.toInt()) }.apply {
+            background = GradientDrawable().apply { setColor(0xFF0C0C11.toInt()) }.apply {
                 cornerRadius = dp(26).toFloat()
                 setStroke(dp(1), Color.argb(110, Color.red(VyomDesignSpec.CYAN), Color.green(VyomDesignSpec.CYAN), Color.blue(VyomDesignSpec.CYAN)))
             }

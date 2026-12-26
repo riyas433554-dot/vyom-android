@@ -11,11 +11,13 @@ internal object UiAgentPolicy {
     enum class Verdict { ALLOW, CONFIRM, REJECT }
     enum class ConfirmationMode { TRUSTED, ALWAYS_ASK, RISKY_ASK, SESSION_GRANT, USER_REQUESTED_INSTALL }
     fun defaultConfirmationMode(): ConfirmationMode = ConfirmationMode.RISKY_ASK
-    // Never promote a policy rejection, even in owner-authorized L3.
+    // Never promote a policy rejection, at any level. L3 keeps the
+    // validated verdict (consequential Android-control steps still
+    // confirm via SESSION_GRANT); only L4 promotes CONFIRM to ALLOW.
     fun ownerVerdict(validated: Verdict, kind: Kind, level: Autonomy): Verdict = when {
         validated == Verdict.REJECT || kind == Kind.DONE -> validated
         level == Autonomy.L1 -> Verdict.CONFIRM
-        level == Autonomy.L3 -> Verdict.ALLOW
+        level == Autonomy.L4 -> Verdict.ALLOW
         else -> validated
     }
 
