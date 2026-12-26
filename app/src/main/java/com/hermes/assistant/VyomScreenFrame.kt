@@ -7,6 +7,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -14,7 +15,7 @@ import android.widget.TextView
 
 /**
  * Shared full-screen frame for the consolidated Vyom screens (Autonomy,
- * Diagnostics, Capabilities). Graphite surface, rounded cards, accent stroke —
+ * Diagnostics, Capabilities). Aurora indigo surface, rounded cards, accent stroke —
  * depth comes from elevation, never gradients. Pure presentation; no policy.
  *
  * Views are built in the constructor so callers can populate [body] before
@@ -40,7 +41,7 @@ internal class VyomScreenFrame(
             setPadding(dp(18), dp(16), dp(18), dp(14))
             background = GradientDrawable().apply {
                 setColor(VyomDesignSpec.GLASS)
-                cornerRadius = dp(26).toFloat()
+                cornerRadius = dp(30).toFloat()
                 setStroke(
                     dp(1),
                     Color.argb(110, Color.red(accent), Color.green(accent), Color.blue(accent))
@@ -76,6 +77,16 @@ internal class VyomScreenFrame(
             setOnClickListener { dialog.dismiss() }
         }, LinearLayout.LayoutParams(dp(42), dp(42)))
         root.addView(header)
+        // U: obsidian identity strip - ice-to-violet gradient hairline.
+        root.addView(View(activity).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(1).toFloat()
+                colors = intArrayOf(VyomDesignSpec.CYAN, VyomDesignSpec.VIOLET)
+            }
+        }, LinearLayout.LayoutParams(-1, dp(2)).apply {
+            topMargin = dp(10)
+            bottomMargin = dp(2)
+        })
 
         val scroll = ScrollView(activity).apply { clipToPadding = false }
         body = LinearLayout(activity).apply {
@@ -108,7 +119,7 @@ internal class VyomScreenFrame(
         setPadding(dp(14), dp(12), dp(14), dp(12))
         background = GradientDrawable().apply {
             setColor(VyomDesignSpec.CARD)
-            cornerRadius = dp(15).toFloat()
+            cornerRadius = dp(20).toFloat()
             setStroke(
                 dp(1),
                 Color.argb(strokeAlpha, Color.red(accent), Color.green(accent), Color.blue(accent))

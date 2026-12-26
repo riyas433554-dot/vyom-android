@@ -6,16 +6,25 @@ package com.hermes.assistant
  * deliberately visible as planned, never represented as a working feature.
  */
 internal object VyomDesignSpec {
-    const val BACKGROUND = 0xFF0E0E13.toInt()
-    const val GLASS = 0xFF16161F.toInt()
-    const val CYAN = 0xFF22D3EE.toInt()
-    const val VIOLET = 0xFF8B5CF6.toInt()
-    const val AMBER = 0xFFFBBF24.toInt()
+    // Vyom Obsidian identity (Batch U redesign, owner-directed): crystal-black
+    // obsidian glass, ice-sky primary, electric violet for idle/thinking,
+    // solar amber for confirmations. Semantic slot names (CYAN/VIOLET/AMBER)
+    // stay; every value is replaced - the app no longer looks like before.
+    const val BACKGROUND = 0xFF050507.toInt()
+    const val GLASS = 0xFF0C0C11.toInt()
+    const val CYAN = 0xFF38BDF8.toInt()       // aurora teal - listening / primary
+    const val VIOLET = 0xFF8B5CF6.toInt()     // nebula violet - idle / thinking
+    const val AMBER = 0xFFFBBF24.toInt()      // solar amber - speaking / confirm
     const val GREEN = 0xFF34D399.toInt()
-    const val ROSE = 0xFFF43F5E.toInt()
-    const val TEXT_PRIMARY = 0xFFE8E8EF.toInt()
-    const val TEXT_SECONDARY = 0xFF9C9CAD.toInt()
-    const val CARD = 0xC71C1C26.toInt()
+    const val ROSE = 0xFFFF5C7A.toInt()
+    const val TEXT_PRIMARY = 0xFFF5F7FA.toInt()
+    const val TEXT_SECONDARY = 0xFF9BA3B4.toInt()
+    const val CARD = 0xC70C0C11.toInt()
+    const val AURORA_TEAL = CYAN
+    const val NEBULA_VIOLET = VIOLET
+    const val SOLAR_AMBER = AMBER
+    const val MAGENTA_FLARE = 0xFFD946EF.toInt()
+    const val LAVENDER = 0xFFA78BFA.toInt()
 
     /** 8-point spacing grid (4 = half-step). New layout spacing snaps to these steps. */
     val spacingGridDp = listOf(4, 8, 16, 24, 32, 48)
@@ -112,14 +121,17 @@ internal object VyomDesignSpec {
     }
 
     fun orbAccent(state: OrbState): Int = when (state) {
-        OrbState.READY, OrbState.LISTENING, OrbState.HEARING -> CYAN
-        OrbState.THINKING, OrbState.SPEAKING -> VIOLET
-        OrbState.TASK_RUNNING, OrbState.CONTROL_ACTIVE, OrbState.CONFIRM_NEEDED -> AMBER
+        OrbState.READY -> VIOLET
+        OrbState.LISTENING, OrbState.HEARING -> CYAN
+        OrbState.THINKING -> LAVENDER
+        OrbState.SPEAKING -> AMBER
+        OrbState.TASK_RUNNING, OrbState.CONTROL_ACTIVE -> MAGENTA_FLARE
+        OrbState.CONFIRM_NEEDED -> AMBER
         OrbState.MUTED, OrbState.OFFLINE -> TEXT_SECONDARY
         OrbState.ERROR -> ROSE
     }
 
-    /** Renderer modes: cyan=0, amber=1, violet=2, green=3, muted/offline=4, error=5. */
+    /** Renderer modes: teal=0, magenta=1, nebula violet=2, green=3, muted/offline=4, error=5. */
     fun orbMode(state: OrbState): Int = when (state) {
         OrbState.READY, OrbState.LISTENING, OrbState.HEARING -> 0
         OrbState.TASK_RUNNING, OrbState.CONTROL_ACTIVE, OrbState.CONFIRM_NEEDED -> 1
@@ -129,7 +141,7 @@ internal object VyomDesignSpec {
     }
 
     fun taskStatusAccent(status: String): Int = when (status.trim().lowercase()) {
-        "queued", "pending", "running", "in_progress", "processing", "working" -> AMBER
+        "queued", "pending", "running", "in_progress", "processing", "working" -> MAGENTA_FLARE
         "done", "success", "completed" -> GREEN
         "failed", "error", "cancelled" -> ROSE
         else -> TEXT_SECONDARY

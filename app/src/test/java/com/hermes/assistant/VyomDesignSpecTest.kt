@@ -6,16 +6,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VyomDesignSpecTest {
-    @Test fun designTokensMatchTheObsidianGraphitePalette() {
-        assertEquals(0xFF0E0E13.toInt(), VyomDesignSpec.BACKGROUND)
-        assertEquals(0xFF16161F.toInt(), VyomDesignSpec.GLASS)
-        assertEquals(0xFF22D3EE.toInt(), VyomDesignSpec.CYAN)
+    @Test fun designTokensMatchTheAuroraPalette() {
+        assertEquals(0xFF050507.toInt(), VyomDesignSpec.BACKGROUND)
+        assertEquals(0xFF0C0C11.toInt(), VyomDesignSpec.GLASS)
+        assertEquals(0xFF38BDF8.toInt(), VyomDesignSpec.CYAN)
         assertEquals(0xFF8B5CF6.toInt(), VyomDesignSpec.VIOLET)
         assertEquals(0xFFFBBF24.toInt(), VyomDesignSpec.AMBER)
         assertEquals(0xFF34D399.toInt(), VyomDesignSpec.GREEN)
-        assertEquals(0xFFF43F5E.toInt(), VyomDesignSpec.ROSE)
-        assertEquals(0xFFE8E8EF.toInt(), VyomDesignSpec.TEXT_PRIMARY)
-        assertEquals(0xFF9C9CAD.toInt(), VyomDesignSpec.TEXT_SECONDARY)
+        assertEquals(0xFFFF5C7A.toInt(), VyomDesignSpec.ROSE)
+        assertEquals(0xFFF5F7FA.toInt(), VyomDesignSpec.TEXT_PRIMARY)
+        assertEquals(0xFF9BA3B4.toInt(), VyomDesignSpec.TEXT_SECONDARY)
+        assertEquals(0xFFD946EF.toInt(), VyomDesignSpec.MAGENTA_FLARE)
+        assertEquals(0xFFA78BFA.toInt(), VyomDesignSpec.LAVENDER)
+        assertEquals(VyomDesignSpec.CYAN, VyomDesignSpec.AURORA_TEAL)
+        assertEquals(VyomDesignSpec.VIOLET, VyomDesignSpec.NEBULA_VIOLET)
+        assertEquals(VyomDesignSpec.AMBER, VyomDesignSpec.SOLAR_AMBER)
     }
 
     @Test fun spacingAndTypeGridsAreEightPointBased() {
@@ -69,12 +74,13 @@ class VyomDesignSpecTest {
     }
 
     @Test fun orbStatesHaveExplicitVisualSemantics() {
-        assertEquals(VyomDesignSpec.CYAN, VyomDesignSpec.orbAccent(VyomDesignSpec.OrbState.READY))
+        assertEquals(VyomDesignSpec.VIOLET, VyomDesignSpec.orbAccent(VyomDesignSpec.OrbState.READY))
         assertEquals(VyomDesignSpec.CYAN, VyomDesignSpec.orbAccent(VyomDesignSpec.OrbState.LISTENING))
-        assertEquals(VyomDesignSpec.VIOLET, VyomDesignSpec.orbAccent(VyomDesignSpec.OrbState.THINKING))
-        assertEquals(VyomDesignSpec.VIOLET, VyomDesignSpec.orbAccent(VyomDesignSpec.OrbState.SPEAKING))
-        assertEquals(VyomDesignSpec.AMBER, VyomDesignSpec.orbAccent(VyomDesignSpec.OrbState.TASK_RUNNING))
-        assertEquals(VyomDesignSpec.AMBER, VyomDesignSpec.orbAccent(VyomDesignSpec.OrbState.CONTROL_ACTIVE))
+        assertEquals(VyomDesignSpec.LAVENDER, VyomDesignSpec.orbAccent(VyomDesignSpec.OrbState.THINKING))
+        assertEquals(VyomDesignSpec.AMBER, VyomDesignSpec.orbAccent(VyomDesignSpec.OrbState.SPEAKING))
+        assertEquals(VyomDesignSpec.MAGENTA_FLARE, VyomDesignSpec.orbAccent(VyomDesignSpec.OrbState.TASK_RUNNING))
+        assertEquals(VyomDesignSpec.MAGENTA_FLARE, VyomDesignSpec.orbAccent(VyomDesignSpec.OrbState.CONTROL_ACTIVE))
+        assertEquals(VyomDesignSpec.AMBER, VyomDesignSpec.orbAccent(VyomDesignSpec.OrbState.CONFIRM_NEEDED))
         assertEquals(VyomDesignSpec.ROSE, VyomDesignSpec.orbAccent(VyomDesignSpec.OrbState.ERROR))
         assertEquals(VyomDesignSpec.TEXT_SECONDARY, VyomDesignSpec.orbAccent(VyomDesignSpec.OrbState.OFFLINE))
     }
@@ -103,9 +109,9 @@ class VyomDesignSpecTest {
 
 
     @Test fun taskStatusPillsUseDistinctHonestStates() {
-        assertEquals(VyomDesignSpec.AMBER, VyomDesignSpec.taskStatusAccent("queued"))
-        assertEquals(VyomDesignSpec.AMBER, VyomDesignSpec.taskStatusAccent("pending"))
-        assertEquals(VyomDesignSpec.AMBER, VyomDesignSpec.taskStatusAccent("running"))
+        assertEquals(VyomDesignSpec.MAGENTA_FLARE, VyomDesignSpec.taskStatusAccent("queued"))
+        assertEquals(VyomDesignSpec.MAGENTA_FLARE, VyomDesignSpec.taskStatusAccent("pending"))
+        assertEquals(VyomDesignSpec.MAGENTA_FLARE, VyomDesignSpec.taskStatusAccent("running"))
         assertEquals(VyomDesignSpec.GREEN, VyomDesignSpec.taskStatusAccent("completed"))
         assertEquals(VyomDesignSpec.ROSE, VyomDesignSpec.taskStatusAccent("failed"))
         assertEquals(VyomDesignSpec.TEXT_SECONDARY, VyomDesignSpec.taskStatusAccent("unknown"))

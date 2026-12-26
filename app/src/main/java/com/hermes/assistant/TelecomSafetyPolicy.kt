@@ -92,7 +92,7 @@ internal object TelecomSafetyPolicy {
         return if (autonomy.asks(irreversible = true)) Decision(
             Verdict.CONFIRM,
             "Approved contact at ${autonomy.name}: confirmation required for irreversible actions"
-        ) else Decision(Verdict.ALLOW, "Approved contact at L3")
+        ) else Decision(Verdict.ALLOW, "Approved contact at ${autonomy.name}")
     }
 }
 

@@ -68,6 +68,7 @@ internal object DeviceActionExecutor {
             } catch(e:Exception) { "Failed: Could not unmute media volume: " + (e.message ?: "Android rejected the request") }
         }
         ActionEngine.Operation.BRIGHTNESS_SET -> setBrightness(activity,action.value)
+        ActionEngine.Operation.BRIGHTNESS_DELTA -> setBrightnessDelta(activity,action.value)
         ActionEngine.Operation.TORCH -> setTorch(activity,action.value==1)
         ActionEngine.Operation.SET_ALARM -> {
             val p=action.target.split(":"); val h=p.getOrNull(0)?.toIntOrNull() ?: return "Failed: Alarm time invalid."; val m=p.getOrNull(1)?.toIntOrNull() ?: 0
@@ -129,6 +130,19 @@ internal object DeviceActionExecutor {
             ?: return "Failed: No matching launcher app is visible. '" + n + "' may not be installed, or Android package visibility may hide it; launcher visibility queries are enabled."
         val intent=pm.getLaunchIntentForPackage(hit.first.activityInfo.packageName) ?: return "Failed: App is visible but has no launch screen: " + hit.second + "."
         return openIntent(a,intent,hit.second)
+    }
+    private fun setBrightnessDelta(a:Activity,delta:Int):String {
+        if(!Settings.System.canWrite(a)) {
+            return openIntent(a,Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,Uri.parse("package:" + a.packageName)),"Modify system settings permission screen","Pending permission: Enable Modify system settings, then repeat the brightness command.")
+        }
+        val cur=Settings.System.getInt(a.contentResolver,Settings.System.SCREEN_BRIGHTNESS,128)
+        val v=(cur+if(delta>0) 38 else -38).coerceIn(25,230)
+        return try {
+            if(!Settings.System.putInt(a.contentResolver,Settings.System.SCREEN_BRIGHTNESS,v)) return "Not verified: Android refused to change screen brightness."
+            val actual=Settings.System.getInt(a.contentResolver,Settings.System.SCREEN_BRIGHTNESS,-1)
+            if(actual==v) "Verified: Screen brightness adjusted $cur→$actual of 255."
+            else "Not verified: requested $v/255, Android reports $actual/255."
+        } catch(e:Exception) { "Failed: Could not change screen brightness: " + (e.message ?: "Android rejected the request") }
     }
     private fun setBrightness(a:Activity,p:Int):String {
         if(!Settings.System.canWrite(a)) {

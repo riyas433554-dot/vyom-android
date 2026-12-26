@@ -11,11 +11,13 @@ internal object UiAgentPolicy {
     enum class Verdict { ALLOW, CONFIRM, REJECT }
     enum class ConfirmationMode { TRUSTED, ALWAYS_ASK, RISKY_ASK, SESSION_GRANT, USER_REQUESTED_INSTALL }
     fun defaultConfirmationMode(): ConfirmationMode = ConfirmationMode.RISKY_ASK
-    // Never promote a policy rejection, even in owner-authorized L3.
+    // Never promote a policy rejection, at any level. L3 keeps the
+    // validated verdict (consequential Android-control steps still
+    // confirm via SESSION_GRANT); only L4 promotes CONFIRM to ALLOW.
     fun ownerVerdict(validated: Verdict, kind: Kind, level: Autonomy): Verdict = when {
         validated == Verdict.REJECT || kind == Kind.DONE -> validated
         level == Autonomy.L1 -> Verdict.CONFIRM
-        level == Autonomy.L3 -> Verdict.ALLOW
+        level == Autonomy.L4 -> Verdict.ALLOW
         else -> validated
     }
 
@@ -471,6 +473,19 @@ internal object UiAgentPolicy {
     fun isFreshScreen(observedRevision: Long, currentRevision: Long, observedPackage: String, currentPackage: String): Boolean =
         observedRevision >= 0L && observedRevision == currentRevision &&
             observedPackage.isNotBlank() && observedPackage == currentPackage
+
+    /**
+     * V: when the foreground package is unchanged but the screen shifted a
+     * little while the planner was thinking (keyboard, chat append, clock),
+     * the planned node can be re-located by fingerprint instead of aborting.
+     * Returns the new index, or -1 when the node is genuinely gone.
+     */
+    fun remapByFingerprint(oldFingerprints: List<String>, newFingerprints: List<String>, oldIndex: Int): Int {
+        if (oldIndex !in oldFingerprints.indices) return -1
+        val fp = oldFingerprints[oldIndex]
+        if (fp.isBlank()) return -1
+        return newFingerprints.indexOf(fp)
+    }
 
     fun isPlannerResponseFresh(observedRevision: Long, currentRevision: Long, observedPackage: String, currentPackage: String): Boolean =
         isFreshScreen(observedRevision, currentRevision, observedPackage, currentPackage)

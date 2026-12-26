@@ -22,7 +22,9 @@ class VyomIdentityPolicyTest {
     }
 
     @Test fun identityPromptFitsTheAndroidChatContextBudget() {
-        assertTrue(VyomIdentityPolicy.systemInstruction().length <= 1_400)
+        // 1400 was the pre-J1 budget (measured 1391). J1 adds the APPROVED CONTACTS and
+        // SELF-CONFIG lines the owner asked for; 1900 keeps a hard ceiling against bloat.
+        assertTrue(VyomIdentityPolicy.systemInstruction().length <= 1_900)
     }
 
     @Test fun languageModeIsExplicit() {

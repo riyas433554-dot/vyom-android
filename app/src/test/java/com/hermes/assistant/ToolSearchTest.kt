@@ -11,14 +11,22 @@ import org.junit.Test
 class ToolSearchTest {
     @Test fun fullToolListIsOfferedEveryTurn() {
         val schemas = ToolSearch.allSchemas()
-        assertEquals(9, schemas.length())
+        assertEquals(26, schemas.length())
         val names = (0 until schemas.length())
             .map { schemas.getJSONObject(it).getJSONObject("function").getString("name") }.toSet()
-        assertEquals(setOf("device", "native", "web", "github", "read", "write", "termux", "call", "sms"), names)
+        assertEquals(setOf("device", "native", "web", "github", "read", "write", "termux", "call", "sms", "config", "whatsapp_message", "telegram_message", "instagram_message", "deep_research", "autopolis_status", "show_artifact", "home_assistant", "generate_image", "open_website", "show_screen", "start_outreach", "outreach_step", "learn_topic", "save_skill", "run_skill", "panel"), names)
         assertFalse(names.contains("search_tools"))
         (0 until schemas.length()).forEach {
             val params = schemas.getJSONObject(it).getJSONObject("function").getJSONObject("parameters")
             assertTrue(params.getJSONObject("properties").length() > 0)
+        }
+    }
+
+    @Test fun everyToolHasDetailBeforeExecution() {
+        BrainPolicy.Tool.entries.forEach { tool ->
+            val detail = ToolSearch.detailFor(tool)
+            assertTrue("missing detail for $tool", !detail.isNullOrBlank())
+            assertTrue(detail!!.contains("tools:"))
         }
     }
 

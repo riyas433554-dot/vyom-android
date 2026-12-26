@@ -4,7 +4,7 @@ import android.provider.Settings
 
 object ActionEngine {
     enum class Risk { SAFE, CONFIRM, BLOCKED }
-    enum class Operation { OPEN_SETTINGS, OPEN_APP, VOLUME_DELTA, VOLUME_SET, VOLUME_MUTE, VOLUME_UNMUTE, BRIGHTNESS_SET, TORCH, SET_ALARM, SET_TIMER, DIAL, SMS, SHARE, DELETE, UNINSTALL, INSTALL, INSTALL_PLAY_STORE, BLOCK }
+    enum class Operation { OPEN_SETTINGS, OPEN_APP, VOLUME_DELTA, VOLUME_SET, VOLUME_MUTE, VOLUME_UNMUTE, BRIGHTNESS_SET, BRIGHTNESS_DELTA, TORCH, SET_ALARM, SET_TIMER, DIAL, SMS, SHARE, DELETE, UNINSTALL, INSTALL, INSTALL_PLAY_STORE, BLOCK }
     data class Intent(val name: String, val risk: Risk, val operation: Operation, val target: String = "", val value: Int = 0, val settingsAction: String? = null)
     private val financeTargets = Regex("""\b(bank|banking|payment|pay|upi)\b""", RegexOption.IGNORE_CASE)
     private val credentialTargets = Regex("""\b(otp|password|passcode|pin code)\b""", RegexOption.IGNORE_CASE)
@@ -63,10 +63,18 @@ object ActionEngine {
         settings.firstOrNull { it.first.containsMatchIn(s) }?.let { return it.second }
         DeviceCommandConfig.percentValue(s, "volume_set")?.let { return Intent("Set media volume", Risk.SAFE, Operation.VOLUME_SET, value = it) }
         DeviceCommandConfig.percentValue(s, "brightness_set")?.let { return Intent("Set screen brightness", Risk.SAFE, Operation.BRIGHTNESS_SET, value = it) }
+        // Casual brightness deltas ("brightness badha de thoda", "screen kam karo") — no number needed.
+        if (Regex("""\b(brightness|screen)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s) &&
+            Regex("""\b(kam(?:\s+karo)?|ghatao|decrease|lower|down|dim(?:\s+kar(?:o|do))?)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s))
+            return Intent("Decrease brightness", Risk.SAFE, Operation.BRIGHTNESS_DELTA, value = -1)
+        // (down-check intentionally first: "thoda kam" must decrease, not increase)
+        if (Regex("""\b(brightness|screen)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s) &&
+            Regex("""\b(badha(?:o|do|de)?|badhao|increase|raise|up|zyada|thoda)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s))
+            return Intent("Increase brightness", Risk.SAFE, Operation.BRIGHTNESS_DELTA, value = 1)
         // Compatibility aliases keep common Hinglish commands deterministic even if an older on-device vocabulary is loaded.
-        if (Regex("""\b(awaaz|sound|volume)\s+(band|mute)\b|^mute$""", RegexOption.IGNORE_CASE).containsMatchIn(s))
+        if (Regex("""\b(awaaz|sound|volume)\s+(band|mute)\b|^mute(?:\s+(?:karo|kar\s+do|ho\s+jao))?$""", RegexOption.IGNORE_CASE).containsMatchIn(s))
             return Intent("Mute media volume", Risk.SAFE, Operation.VOLUME_MUTE)
-        if (Regex("""\b(awaaz|sound|volume)\s+(chalu|unmute)\b|^unmute$""", RegexOption.IGNORE_CASE).containsMatchIn(s))
+        if (Regex("""\b(awaaz|sound|volume)\s+(chalu|unmute)\b|^unmute(?:\s+(?:karo|kar\s+do))?$""", RegexOption.IGNORE_CASE).containsMatchIn(s))
             return Intent("Unmute media volume", Risk.SAFE, Operation.VOLUME_UNMUTE)
         // Compatibility guard for legacy controls; JSON phrase rules remain primary.
         if (Regex("""\b(volume up|increase (?:the )?volume|raise (?:the )?volume|turn (?:the )?volume up|volume badhao|awaaz badhao|sound badhao)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s))
@@ -76,6 +84,10 @@ object ActionEngine {
         if (Regex("""\b(turn on|switch on|enable)\s+(?:the\s+)?(torch|flashlight)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s))
             return Intent("Turn torch on", Risk.SAFE, Operation.TORCH, value = 1)
         if (Regex("""\b(turn off|switch off|disable)\s+(?:the\s+)?(torch|flashlight)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s))
+            return Intent("Turn torch off", Risk.SAFE, Operation.TORCH, value = 0)
+        if (Regex("""\b(torch|flashlight)\s+(on|chalu|jalao|khol)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s))
+            return Intent("Turn torch on", Risk.SAFE, Operation.TORCH, value = 1)
+        if (Regex("""\b(torch|flashlight)\s+(off|band|bujha)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s))
             return Intent("Turn torch off", Risk.SAFE, Operation.TORCH, value = 0)
         when (DeviceCommandConfig.matchCommand(s)) {
             "volume_up" -> return Intent("Increase media volume", Risk.SAFE, Operation.VOLUME_DELTA, value = 1)

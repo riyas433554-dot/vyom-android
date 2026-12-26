@@ -11,7 +11,7 @@ import java.net.URL
 /** Only accepts validated owner arguments. No shell interpolation, arbitrary paths or network hosts. */
 internal object BrainTools {
     const val TERMUX_PERMISSION = "com.termux.permission.RUN_COMMAND"
-    const val HELP = "Try: Search the web for Kolkata • Run date in Termux • Read note todo.txt. Termux output may be summarized by NVIDIA.\n/device <goal> • /web <search> • /github owner/repo (public)\n/read name • /write name text (Vyom private files)\n/termux pwd, date, ls, df -h, mkdir name, rm filename (Termux home)\n/call number • /sms number message (owner-confirmed telecom; new numbers always ask)"
+    const val HELP = "Try: Search the web for Kolkata • Run date in Termux • Read note todo.txt. Termux output may be summarized by NVIDIA.\n/device <goal> • /web <search> • /github owner/repo (public)\n/read name • /write name text (Vyom private files)\n/termux pwd, date, ls, df -h, mkdir name, rm filename (Termux home)\n/call number • /sms number message (owner-confirmed telecom; new numbers always ask)\n/whatsapp number-or-name message \u2022 /telegram @user message \u2022 /instagram user message (draft opens in that app; you tap send)\n/research <topic> (deep multi-angle search) \u2022 /autopolis (work status)\n/show (video|image|word) latest task artifact pop-up\n/image <prompt> banayega (NVIDIA FLUX)"
 
     fun run(context: Context, request: BrainPolicy.Request, overwrite: Boolean): String {
         val target = request.target
@@ -47,6 +47,7 @@ internal object BrainTools {
                 }
             }
             BrainPolicy.Tool.WEB -> WebReader.read(target)
+            BrainPolicy.Tool.RESEARCH -> DeepResearcher.run(target)
             BrainPolicy.Tool.TERMUX -> {
                 val args = target.split(' ')
                 val prefix = "/data/data/com.termux/files"
@@ -59,6 +60,18 @@ internal object BrainTools {
             }
             BrainPolicy.Tool.NATIVE, BrainPolicy.Tool.DEVICE -> error("Use the device executor")
             BrainPolicy.Tool.CALL, BrainPolicy.Tool.SMS -> error("Use the telecom executor")
+            BrainPolicy.Tool.CONFIG -> error("Use the settings executor")
+            BrainPolicy.Tool.CONNECT -> error("Use the connector executor")
+            BrainPolicy.Tool.AUTOPOLIS -> error("Use the Autopolis status executor")
+            BrainPolicy.Tool.ARTIFACT -> error("Use the artifact executor")
+            BrainPolicy.Tool.HOMEASSISTANT -> error("Use the Home Assistant executor")
+            BrainPolicy.Tool.IMAGE -> error("Use the image generation executor")
+            BrainPolicy.Tool.OUTREACH -> error("Use the outreach executor")
+            BrainPolicy.Tool.BROWSER -> error("Use the browser executor")
+            BrainPolicy.Tool.SCREEN -> error("Use the screen capture executor")
+            BrainPolicy.Tool.LEARN -> error("Use the learning executor")
+            BrainPolicy.Tool.SKILL -> error("Use the skill executor")
+            BrainPolicy.Tool.PANEL -> error("Use the panel executor")
         }
     }
 }

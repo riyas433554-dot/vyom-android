@@ -207,6 +207,19 @@ class MainActivity : Activity() {
     private val io = Executors.newSingleThreadExecutor()
     private val codingAgentExecutor = Executors.newFixedThreadPool(3)
     private val mainHandler = Handler(Looper.getMainLooper())
+    // S: personality learning runs on its own single thread so study work
+    // never queues behind owner-facing turns on `io`. The idle loop is
+    // mainHandler-driven (auto-cancelled in onDestroy) - first cycle 90s
+    // after launch, then every 5 minutes while Vyom is alive.
+    private val learnExecutor = Executors.newSingleThreadExecutor()
+    @Volatile private var exchangeLearningBusy = false
+    @Volatile private var idleLearningActive = false
+    private val idleLearningRunnable = object : Runnable {
+        override fun run() {
+            idleLearningCycle()
+            mainHandler.postDelayed(this, 300_000L)
+        }
+    }
     private val settingsPrefs by lazy { getSharedPreferences("vyom_settings", MODE_PRIVATE) }
     private val controlPrefs by lazy { getSharedPreferences("vyom_control_audit", MODE_PRIVATE) }
     private var shizukuShellClient: VyomShizukuShellClient? = null
@@ -310,6 +323,11 @@ class MainActivity : Activity() {
         memoryStore = VyomMemoryStore(applicationContext)
         memoryStore.ensureCorePrinciples()
         memoryStore.ensureCapabilityProfile()
+        // S: personality core - learning is Vyom's fitrat, not a command.
+        memoryStore.addFacts(LearnEngine.PERSONALITY_FACTS)
+        // T: privacy rules are permanent memory from the first launch.
+        memoryStore.addFacts(LearnEngine.PRIVACY_RULE_SEEDS)
+        mainHandler.postDelayed(idleLearningRunnable, 90_000L)
         try {
             contentUpdateManager.ensureSeeded()
             contentUpdateManager.installCrashRollbackHandler()
@@ -364,7 +382,7 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(8), dp(14), dp(12))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xE6171720.toInt())
+                setColor(0xE60C0C11.toInt())
                 cornerRadius = dp(VyomTheme.RADIUS_LARGE_DP).toFloat()
                 setStroke(dp(1), Color.argb(125, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
             }
@@ -375,7 +393,9 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xD9171720.toInt())
+                gradientType = GradientDrawable.LINEAR_GRADIENT
+                orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                colors = intArrayOf(0xFF171126.toInt(), 0xD90C0C11.toInt())
                 cornerRadius = dp(34).toFloat()
                 setStroke(dp(1), Color.argb(115, Color.red(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan")), Color.green(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan")), Color.blue(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan"))))
             }
@@ -390,6 +410,13 @@ class MainActivity : Activity() {
             textSize = if (label == "◉") 22f else 10f
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan"))
+            if (label == "◉") {
+                background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(0xFF38BDF8.toInt(), 0xFF8B5CF6.toInt())).apply {
+                    shape = GradientDrawable.OVAL
+                }
+                setTextColor(Color.WHITE)
+            }
             setOnClickListener { action() }
         }
         chatTab = dockItem("Chat") { showTab(false) }
@@ -430,6 +457,7 @@ class MainActivity : Activity() {
         transcriptScroll = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
+            background = chatBackdrop()
             addView(chatMessageList, FrameLayout.LayoutParams(-1, -2))
         }
         chatMessageList.addView(transcript, LinearLayout.LayoutParams(-1, -2))
@@ -447,13 +475,8 @@ class MainActivity : Activity() {
             maxLines = 5
             isVerticalScrollBarEnabled = true
             gravity = Gravity.TOP or Gravity.START
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                setColor(Color.rgb(23, 23, 31))
-                cornerRadius = dp(14).toFloat()
-                setStroke(dp(1), Color.argb(100, 90, 90, 110))
-            }
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = null // V: the composer pill below frames the input now
         }
         sendButton = Button(this).apply {
             text = "SEND"
@@ -532,6 +555,13 @@ class MainActivity : Activity() {
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.BOTTOM
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(28).toFloat()
+                setColor(0xE612101C.toInt())
+                setStroke(dp(1), Color.argb(150, 139, 92, 246))
+            }
+            setPadding(dp(6), dp(6), dp(6), dp(6))
             addView(attachButton, LinearLayout.LayoutParams(-2, dp(48)))
             addView(chatInput, LinearLayout.LayoutParams(0, -2, 1f))
             addView(sendButton, LinearLayout.LayoutParams(-2, dp(48)))
@@ -657,6 +687,7 @@ class MainActivity : Activity() {
             "studio" -> "Local Studio"
             "el_rachel" -> "Rachel"
             "el_adam" -> "Adam"
+            "heavy" -> "Heavy (deep)"
             else -> "Vyom Auto"
         }
         val voicePresetButton = Button(this).apply {
@@ -668,9 +699,10 @@ class MainActivity : Activity() {
                     "Hindi Offline — Sherpa, works without net",
                     "Local Studio — VoiceStudio on this phone",
                     "Rachel — ElevenLabs",
-                    "Adam — ElevenLabs"
+                    "Adam — ElevenLabs",
+                    "Heavy — gehri bhari awaz (Android TTS)"
                 )
-                val keys = arrayOf("auto", "sherpa", "studio", "el_rachel", "el_adam")
+                val keys = arrayOf("auto", "sherpa", "studio", "el_rachel", "el_adam", "heavy")
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("Choose voice")
                     .setItems(labels) { _, which ->
@@ -684,20 +716,55 @@ class MainActivity : Activity() {
         }
         settingsContent.addView(voicePresetButton, LinearLayout.LayoutParams(-1, dp(44)))
         settingsContent.addView(Button(this).apply {
-            text = "DOWNLOAD HINDI VOICE · 75 MB"
-            contentDescription = "Pre-download the offline Hindi voice model"
+            text = "DOWNLOAD HINDI+ENGLISH VOICE · 130 MB"
+            contentDescription = "Pre-download the offline Hindi and English voice models"
             setOnClickListener {
                 val provider = voiceProvider()
                 if (provider is SherpaTtsProvider) {
                     val button = this
                     button.text = "DOWNLOADING HINDI VOICE…"
                     provider.prefetch { message ->
-                        button.text = "DOWNLOAD HINDI VOICE · 75 MB"
+                        button.text = "DOWNLOAD HINDI+ENGLISH VOICE · 130 MB"
                         status.text = message
                         if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = voiceProvider().status()
                     }
                 } else {
                     status.text = "Set VOICE to Vyom Auto or Hindi Offline first."
+                }
+            }
+        }, LinearLayout.LayoutParams(-1, dp(44)))
+        settingsContent.addView(Button(this).apply {
+            fun sttLabel(): String = when (secureVoicePrefs().getString("stt_language_code", "").orEmpty().lowercase().take(2)) {
+                "hi" -> "STT LANGUAGE: HINDI"; "en" -> "STT LANGUAGE: ENGLISH"; "bn" -> "STT LANGUAGE: BENGALI"; else -> "STT LANGUAGE: AUTO (HINDI)"
+            }
+            text = sttLabel()
+            contentDescription = "Choose speech recognition language"
+            setOnClickListener {
+                val cur = secureVoicePrefs().getString("stt_language_code", "").orEmpty().lowercase().take(2)
+                val next = when (cur) { "hi" -> "en"; "en" -> "bn"; "bn" -> ""; else -> "hi" }
+                secureVoicePrefs().edit().putString("stt_language_code", next).apply()
+                text = sttLabel()
+            }
+        }, LinearLayout.LayoutParams(-1, dp(44)))
+        settingsContent.addView(Button(this).apply {
+            text = "DOWNLOAD STT MODEL · 42 MB"
+            contentDescription = "Pre-download the offline speech model for the selected STT language"
+            setOnClickListener {
+                val button = this
+                val langPref = secureVoicePrefs().getString("stt_language_code", "").orEmpty().lowercase()
+                val lang = when { langPref.startsWith("en") -> "en"; langPref.startsWith("bn") -> "bn"; else -> "hi" }
+                val langName = when (lang) { "en" -> "ENGLISH"; "bn" -> "BENGALI"; else -> "HINDI" }
+                button.text = "DOWNLOADING $langName STT…"
+                io.execute {
+                    val ok = runCatching {
+                        val stt = VoskOfflineStt(this@MainActivity, lang)
+                        try { stt.prepare { } } finally { stt.close() }
+                    }.getOrDefault(false)
+                    mainHandler.post {
+                        button.text = "DOWNLOAD STT MODEL · 42 MB"
+                        status.text = if (ok) "Offline $langName STT ready — bina net sunega." else "STT model download fail — net check karke dobara dabao."
+                        if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = voiceProvider().status()
+                    }
                 }
             }
         }, LinearLayout.LayoutParams(-1, dp(44)))
@@ -1670,7 +1737,18 @@ class MainActivity : Activity() {
                 if (provider is SherpaTtsProvider) provider.prefetch { }
             }
         }
+        // V: pre-download the offline STT model at first run. It used to download only
+        // while the owner was already speaking, so early words were lost ("sun nahi pa raha").
+        io.execute {
+            runCatching {
+                val langPref = secureVoicePrefs().getString("stt_language_code", "").orEmpty().lowercase()
+                val lang = when { langPref.startsWith("en") -> "en"; langPref.startsWith("bn") -> "bn"; else -> "hi" }
+                val stt = VoskOfflineStt(this, lang)
+                try { stt.prepare { } } finally { stt.close() }
+            }
+        }
         chatReady = true
+        handleVyomOrbIntent(intent)
         sendButton.isEnabled = true
         if (api.hasPairingCode()) {
             status.text = "VYOM  •  RECONNECTING"
@@ -1705,6 +1783,12 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(2), dp(4), dp(2), dp(8))
         }
+        content.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(VyomDesignSpec.CYAN, VyomDesignSpec.VIOLET, VyomDesignSpec.AMBER)).apply {
+                cornerRadius = dp(3).toFloat()
+            }
+        }, LinearLayout.LayoutParams(dp(96), dp(4)).apply { bottomMargin = dp(10) })
         content.addView(TextView(this).apply {
             text = "Good to see you"
             textSize = 21f
@@ -1723,9 +1807,11 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xC71C1C26.toInt())
+                gradientType = GradientDrawable.LINEAR_GRADIENT
+                orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                colors = intArrayOf(0xFF1B142E.toInt(), 0xC70C0C11.toInt())
                 cornerRadius = dp(VyomTheme.RADIUS_CHAT_DP).toFloat()
-                setStroke(dp(1), Color.argb(140, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
+                setStroke(dp(1), Color.argb(170, 139, 92, 246))
             }
             setPadding(dp(10), dp(2), dp(4), dp(2))
         }
@@ -1780,7 +1866,7 @@ class MainActivity : Activity() {
                 setPadding(dp(9), dp(8), dp(9), dp(8))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    setColor(0xB8171720.toInt())
+                    setColor(0xB80C0C11.toInt())
                     cornerRadius = dp(999).toFloat()
                     setStroke(dp(1), Color.argb(65, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
                 }
@@ -1819,7 +1905,7 @@ class MainActivity : Activity() {
                 setPadding(dp(10), dp(8), dp(8), dp(8))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    setColor(0xC71C1C26.toInt())
+                    setColor(0xC70C0C11.toInt())
                     cornerRadius = dp(VyomTheme.RADIUS_SMALL_DP).toFloat()
                     setStroke(dp(1), Color.argb(65, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
                 }
@@ -2157,7 +2243,7 @@ class MainActivity : Activity() {
             "audit" -> showAuditLog()
             "activity" -> showLiveActivity()
             "permissions" -> showAppAccessPanel()
-            "connections" -> showTab(false, true)
+            "connections" -> showConnectionsScreen()
             "settings" -> showSettingsHub()
             "memory" -> showMemoryManager()
             "contacts" -> showContactsScreen()
@@ -2551,7 +2637,7 @@ class MainActivity : Activity() {
                 if (hasEditableField && visionEnabled) updateProgress("Text input is open • screenshot/OCR sharing disabled; using accessibility controls.")
                 val allowedApps = uiAgentAllowedApps().filterNot { it.first == packageName }
                 val foreground = planningObservation.foregroundPackage
-                if (service.screenObservation() != planningObservation || stopped || !AppAccessPolicy.isAllowed(this, foreground)) {
+                if (service.screenObservation().foregroundPackage != planningObservation.foregroundPackage || stopped || !AppAccessPolicy.isAllowed(this, foreground)) {
                     finish("Stale observation or STOP; no action taken.")
                     return
                 }
@@ -2559,10 +2645,11 @@ class MainActivity : Activity() {
                     .put("allowed_apps", JSONArray(allowedApps.sortedByDescending { goal.contains(it.second, true) }
                         .take(24).map { "${it.second.take(50)}: ${it.first}" }))
                     .put("ocr_targets", JSONArray(ocrTargets.take(15).map { "[${it.index}] ${it.text.take(80)}" }))
+                    .put("planner_note", if (ownScreen) "Foreground app is Vyom itself. Your FIRST action must be open_app of the target app; never tap or search inside Vyom." else "")
                 val canUseVision = exception && visionEnabled && !hasEditableField && ocrError.isNullOrBlank()
                 val planWithFile: (File?, android.graphics.Rect?) -> Unit = { screenshotFile, screenshotBounds ->
                     io.execute {
-                        val action = try {
+                        var action = try {
                             if (generation != uiAgentGeneration || stopped) null
                             else requestUiAgentAction(decider, state, screenshotFile, screenshotBounds)
                         } catch (limit: NvidiaLimit) {
@@ -2573,20 +2660,53 @@ class MainActivity : Activity() {
                         }
                         runOnUiThread {
                         if (generation != uiAgentGeneration) return@runOnUiThread
-                        if (action == null || (ownScreen && action.kind !in setOf(UiAgentPolicy.Kind.OPEN_APP, UiAgentPolicy.Kind.DONE))) {
-                            finish("Unverified: no valid next action. From Vyom only an allowed app launch is possible.")
+                        var act = action
+                        if (ownScreen && act != null && act.kind !in setOf(UiAgentPolicy.Kind.OPEN_APP, UiAgentPolicy.Kind.DONE)) {
+                            // V: the planner tried to tap inside Vyom itself. Instead launch the
+                            // goal's app first (the one operation allowed from Vyom), then the
+                            // loop re-plans inside that app on the next step.
+                            val goalPkg = allowedApps.firstOrNull { goal.contains(it.second, true) }?.first
+                            if (goalPkg != null && AppAccessPolicy.isAllowed(this@MainActivity, goalPkg)) {
+                                act = UiAgentPolicy.Action(UiAgentPolicy.Kind.OPEN_APP, target = goalPkg)
+                            } else {
+                                finish("Unverified: Vyom ke andar se sirf allowed app launch ho sakta hai. Target app ka naam saath me likho (jaise: YouTube me trending kholo).")
+                                return@runOnUiThread
+                            }
+                        }
+                        if (act == null) {
+                            finish("Unverified: planner ne koi valid next action nahi diya. Dobara try karo.")
                             return@runOnUiThread
                         }
                         val currentObservation = service.screenObservation()
-                        if (!AppAccessPolicy.isAllowed(this@MainActivity, foreground) || currentObservation != planningObservation || stopped || !UiAgentPolicy.isPlannerResponseFresh(
+                        val samePackage = currentObservation.foregroundPackage == planningObservation.foregroundPackage
+                        val packageChanged = !samePackage && (currentObservation != planningObservation || !UiAgentPolicy.isPlannerResponseFresh(
                                 planningObservation.revision, currentObservation.revision,
-                                planningObservation.foregroundPackage, currentObservation.foregroundPackage
-                            )) {
+                                planningObservation.foregroundPackage, currentObservation.foregroundPackage))
+                        if (!AppAccessPolicy.isAllowed(this@MainActivity, foreground) || stopped || packageChanged) {
                             logControlAction("UI Agent planner response", "stale-observation-rejected", "ui-agent")
                             finish("Screen changed while Vyom was planning. Stale response discarded; no action taken.")
                             return@runOnUiThread
                         }
-                        if (action.kind == UiAgentPolicy.Kind.DONE) {
+                        if (samePackage && currentObservation.revision != planningObservation.revision && act.nodeIndex >= 0) {
+                            // V: the screen shifted a little (keyboard up, new chat line, clock)
+                            // while planning. If we are still in the same app, re-locate the
+                            // planned control by fingerprint instead of aborting the task.
+                            val freshTree = service.describeVisibleTree(180)
+                            val posInOld = visibleNodes.indexOfFirst { it.index == act.nodeIndex }
+                            val freshPrints = (0 until freshTree.length()).map { freshTree.optJSONObject(it)?.optString("fingerprint").orEmpty() }
+                            val freshIndexes = (0 until freshTree.length()).map { freshTree.optJSONObject(it)?.optInt("index", -1) ?: -1 }
+                            val newPos = UiAgentPolicy.remapByFingerprint(visibleNodes.map { it.fingerprint }, freshPrints, posInOld)
+                            val oldFp = if (posInOld >= 0) visibleNodes[posInOld].fingerprint else ""
+                            if (oldFp.isNotBlank()) {
+                                if (newPos < 0) {
+                                    logControlAction("UI Agent planner response", "stale-node-gone", "ui-agent")
+                                    finish("Screen planning ke dauraan badal gaya aur target wala control nahi mila. Dobara bhejo — Vyom fresh screen dekh kar phir try karega.")
+                                    return@runOnUiThread
+                                }
+                                act = act.copy(nodeIndex = freshIndexes[newPos])
+                            }
+                        }
+                        if (act.kind == UiAgentPolicy.Kind.DONE) {
                             val installed = if (goal.startsWith("Install ", true) && goal.endsWith("from Google Play Store", true))
                                 verifyInstalledPlayStoreApp(goal) else null
                             val outcome = when {
@@ -2597,13 +2717,13 @@ class MainActivity : Activity() {
                             finish(outcome)
                             return@runOnUiThread
                         }
-                        if (action.nodeIndex >= 0 && action.nodeIndex !in screen.nodes) {
+                        if (act.nodeIndex >= 0 && act.nodeIndex !in screen.nodes) {
                             finish("Stale or pruned node. Stopped.")
                             return@runOnUiThread
                         }
                         val visibleOcr = ocrTargets.map { UiAgentPolicy.VisibleOcr(it.index, it.text, it.fingerprint, isSafeUiOcrBounds(it)) }
                         val observedPackage = planningObservation.foregroundPackage
-                        val baseAction = action.copy(
+                        val baseAction = act.copy(
                             screenPackage = observedPackage,
                             screenRevision = planningObservation.revision,
                             foregroundEpoch = planningObservation.foregroundEpoch
@@ -2630,7 +2750,7 @@ class MainActivity : Activity() {
                         val signature = when (preparedAction.kind) {
                             UiAgentPolicy.Kind.TAP_TEXT, UiAgentPolicy.Kind.TAP_OCR, UiAgentPolicy.Kind.TAP_NODE -> {
                                 val label = if (preparedAction.kind == UiAgentPolicy.Kind.TAP_NODE)
-                                    visibleNodes.firstOrNull { it.index == action.nodeIndex }?.label.orEmpty() else action.target
+                                    visibleNodes.firstOrNull { it.index == act.nodeIndex }?.label.orEmpty() else act.target
                                 "tap:$observedPackage:${label.trim().lowercase().ifBlank { preparedAction.nodeFingerprint }}"
                             }
                             UiAgentPolicy.Kind.WAIT -> "wait:$observedPackage"
@@ -2638,13 +2758,13 @@ class MainActivity : Activity() {
                         }
                         if (verdict != UiAgentPolicy.Verdict.REJECT) {
                             val keys = linkedSetOf(when {
-                                action.x1 >= 0 -> "${action.kind}:visual #${completedSteps + 1}"
-                                action.nodeIndex >= 0 -> "${action.kind} [${action.nodeIndex}] ${action.direction}"
-                                action.ocrIndex >= 0 -> "${action.kind} OCR [${action.ocrIndex}] ${action.direction}"
-                                else -> "${action.kind} ${action.direction} ${action.target.take(50)}"
+                                act.x1 >= 0 -> "${act.kind}:visual #${completedSteps + 1}"
+                                act.nodeIndex >= 0 -> "${act.kind} [${act.nodeIndex}] ${act.direction}"
+                                act.ocrIndex >= 0 -> "${act.kind} OCR [${act.ocrIndex}] ${act.direction}"
+                                else -> "${act.kind} ${act.direction} ${act.target.take(50)}"
                             })
                             if (signature.startsWith("tap:")) keys.add("local:$signature")
-                            if (action.x1 >= 0) keys.add("point:${action.x1}:${action.y1}")
+                            if (act.x1 >= 0) keys.add("point:${act.x1}:${act.y1}")
                             if (!planner.begin(keys)) {
                                 if (planner.canReplan()) mainHandler.post { nextStep() }
                                 else finish("Unverified: no alternative after unchanged screen.")
@@ -2662,17 +2782,17 @@ class MainActivity : Activity() {
                             }
                             UiAgentPolicy.Verdict.CONFIRM -> {
                                 logControlAction(UiAgentPolicy.auditLabel(preparedAction), "awaiting-confirmation", "ui-agent")
-                                val message = when (action.kind) {
+                                val message = when (act.kind) {
                                     UiAgentPolicy.Kind.TAP_NODE, UiAgentPolicy.Kind.LONG_PRESS_NODE, UiAgentPolicy.Kind.SWIPE_NODE, UiAgentPolicy.Kind.DRAG_NODE -> {
-                                        val targetLabel = visibleNodes.firstOrNull { it.index == action.nodeIndex }?.label
-                                            ?.takeIf { it.isNotBlank() } ?: "screen control #" + action.nodeIndex
+                                        val targetLabel = visibleNodes.firstOrNull { it.index == act.nodeIndex }?.label
+                                            ?.takeIf { it.isNotBlank() } ?: "screen control #" + act.nodeIndex
                                         "Vyom wants to interact with '" + targetLabel + "'. Confirm only if this exact visible control is intended."
                                     }
                                     UiAgentPolicy.Kind.TAP_OCR, UiAgentPolicy.Kind.LONG_PRESS_OCR, UiAgentPolicy.Kind.SWIPE_OCR, UiAgentPolicy.Kind.DRAG_OCR ->
-                                        "Vyom wants to gesture on OCR-detected screen target: " + action.target + ". Confirm only if this exact visible target is intended."
+                                        "Vyom wants to gesture on OCR-detected screen target: " + act.target + ". Confirm only if this exact visible target is intended."
                                     UiAgentPolicy.Kind.VISION_TAP, UiAgentPolicy.Kind.VISION_LONG_PRESS, UiAgentPolicy.Kind.VISION_SWIPE, UiAgentPolicy.Kind.VISION_DRAG ->
                                         "Visual AI selected a screenshot coordinate for a control not exposed clearly by Android. Check the screen behind this prompt. This point action always requires confirmation."
-                                    else -> "${action.kind}: ${action.target.ifBlank { action.text.ifBlank { action.direction } }}"
+                                    else -> "${act.kind}: ${act.target.ifBlank { act.text.ifBlank { act.direction } }}"
                                 }
                                 val confirmAction = {
                                     if (planner.denied || generation != uiAgentGeneration || controlPrefs.getBoolean("kill_switch", false)) {
@@ -3877,6 +3997,7 @@ class MainActivity : Activity() {
     private var pendingTelecomDenied: (() -> Unit)? = null
     private val ownerAuthRequest = 8462
     private var pendingOwnerAuth = false
+    private var pendingAuthLevel: Autonomy? = null
     private lateinit var autonomyButton: Button
 
     private fun setAutonomy(level: Autonomy) {
@@ -3915,12 +4036,13 @@ class MainActivity : Activity() {
 
     private fun showAutonomyScreen() {
         VyomAutonomyScreen(this, { autonomy }, { level ->
-            if (level != Autonomy.L3) setAutonomy(level) else {
+            if (level != Autonomy.L3 && level != Autonomy.L4) setAutonomy(level) else {
                 val lock = getSystemService(android.app.KeyguardManager::class.java)
-                val intent = lock?.createConfirmDeviceCredentialIntent("Enable L3", "Actions including overwrites will run without prompts. STOP and access limits remain active.")
+                val intent = lock?.createConfirmDeviceCredentialIntent("Enable $level", if (level == Autonomy.L4) "L4 full-auto: Android control bhi bina prompts chalega. STOP CONTROL, privacy rules aur no-go zones (secrets/passwords, locked/personal chats, bina-permission apps, Render env keys) hamesha apply rahenge." else "Actions including overwrites will run without prompts. STOP and access limits remain active.")
                 if (intent == null) showBrainReport("Set a device lock before enabling L3.")
                 else {
                     pendingOwnerAuth = true
+                    pendingAuthLevel = level
                     startActivityForResult(intent, ownerAuthRequest)
                 }
             }
@@ -4104,13 +4226,25 @@ class MainActivity : Activity() {
             try {
                 when (op) {
                     TelecomSafetyPolicy.Op.CALL -> {
-                        val telecom = getSystemService(android.telecom.TelecomManager::class.java)
-                            ?: return@withTelecomPermissions result("Telecom unavailable on this device.")
-                        telecom.placeCall(android.net.Uri.fromParts("tel", number, null), android.os.Bundle())
-                        telecomQuota.record(op, canonical)
-                        traceSend(traceId, "telecom:call:placed")
-                        logControlAction("Telecom CALL $number", "placed", "chat")
-                        result("Call placed to $number through the system dialer. You control the call.")
+                        val vyomOn = settingsPrefs.getBoolean("vyom_calling", false)
+                        if (vyomOn && VyomCalling.isRegistered(this) && VyomCalling.placeCall(this, number)) {
+                            telecomQuota.record(op, canonical)
+                            traceSend(traceId, "telecom:call:vyom-placed")
+                            logControlAction("Telecom CALL $number", "vyom-placed", "chat")
+                            runOnUiThread { showVyomCallScreen(number) }
+                            result("Call Vyom Calling se laga diya $number ko. Tum control karo.")
+                        } else {
+                            val telecom = getSystemService(android.telecom.TelecomManager::class.java)
+                                ?: return@withTelecomPermissions result("Telecom unavailable on this device.")
+                            telecom.placeCall(android.net.Uri.fromParts("tel", number, null), android.os.Bundle())
+                            telecomQuota.record(op, canonical)
+                            traceSend(traceId, "telecom:call:placed")
+                            logControlAction("Telecom CALL $number", "placed", "chat")
+                            result(
+                                if (vyomOn) "Call system dialer se laga diya $number ko (Vyom Calling ready nahi hai - Connections me toggle ON karo). You control the call."
+                                else "Call placed to $number through the system dialer. You control the call."
+                            )
+                        }
                     }
                     TelecomSafetyPolicy.Op.SMS -> {
                         val sms = getSystemService(android.telephony.SmsManager::class.java)
@@ -4135,8 +4269,18 @@ class MainActivity : Activity() {
         })
     }
 
+    @Volatile private var sightRunning = false
+
+    // O: local/OpenAI-compatible endpoint override (Ollama/LM Studio etc.).
+    // Empty pref = NVIDIA cloud. Refreshed on every chat tool call.
+    private fun refreshBrainEndpoint() {
+        NvidiaBrain.endpointOverride = LocalEndpoint.resolve(settingsPrefs.getString("local_llm_endpoint", ""))
+        NvidiaBrain.localModelOverride = LocalEndpoint.model(settingsPrefs.getString("local_llm_model", ""))
+    }
+
     private fun executeBrainTool(item: ChatMessage, request: BrainPolicy.Request, generation: Int, brain: NvidiaBrain,
         fromOwnerShortcut: Boolean = false) {
+        refreshBrainEndpoint()
         fun result(message: String) {
             item.state = "done"
             item.reply = message
@@ -4154,17 +4298,88 @@ class MainActivity : Activity() {
                     }
                 }
             }
+            // S: Vyom learns from this finished exchange in the background.
+            enqueueExchangeLearning(item.text, message)
         }
         if (generation != uiAgentGeneration || stopped || !hasWindowFocus() || chatPanel.visibility != View.VISIBLE)
             return result("Control state changed. Nothing executed.")
+        // U: tool-detail-first - full detail (description + schemas) is
+        // fetched before anything executes; missing detail = refuse.
+        val toolDetail = ToolSearch.detailFor(request.tool)
+        if (toolDetail == null) {
+            return result("Tool detail nahi mili (${request.tool.name}) - bina full detail ke execute nahi karunga.")
+        }
+        traceSend(item.id, "tool-detail:${request.tool.name.lowercase()}")
+        // U: granular chat privacy - a device goal naming a denied chat
+        // (and not explicitly allowed) is refused before any app touch.
+        if (request.tool == BrainPolicy.Tool.DEVICE) {
+            val forbidden = try {
+                LearnEngine.forbiddenChatNamed(request.target, memoryStore.facts())
+            } catch (_: Exception) { null }
+            if (forbidden != null) {
+                return result("Privacy rule: '$forbidden' wala chat padhna/kholna mana hai - maine us app/chat me haath nahi dala. Rule badalna hai to chat me bolo ya Memory se edit karo.")
+            }
+        }
         observeSend(item.id, request.tool.name)
         if (request.tool == BrainPolicy.Tool.CALL || request.tool == BrainPolicy.Tool.SMS) {
             return executeTelecomRequest(item, request, generation, ::result)
         }
+        if (request.tool == BrainPolicy.Tool.CONNECT) {
+            return executeConnectorRequest(item, request, generation, ::result)
+        }
+        if (request.tool == BrainPolicy.Tool.AUTOPOLIS) {
+            return executeAutopolisStatus(item, generation, ::result)
+        }
+        if (request.tool == BrainPolicy.Tool.ARTIFACT) {
+            return executeArtifactShow(item, request, generation, ::result)
+        }
+        if (request.tool == BrainPolicy.Tool.HOMEASSISTANT) {
+            return executeHomeAssistant(item, request, generation, ::result)
+        }
+        if (request.tool == BrainPolicy.Tool.IMAGE) {
+            return executeImageGen(item, request, generation, ::result)
+        }
+        if (request.tool == BrainPolicy.Tool.BROWSER) {
+            return executeOpenWebsite(item, request, generation, ::result)
+        }
+        if (request.tool == BrainPolicy.Tool.SCREEN) {
+            return executeShowScreen(item, request, generation, ::result)
+        }
+        if (request.tool == BrainPolicy.Tool.LEARN) {
+            return executeLearn(item, request, generation, ::result)
+        }
+        if (request.tool == BrainPolicy.Tool.SKILL) {
+            return executeSkill(item, request, generation, brain, ::result)
+        }
+        if (request.tool == BrainPolicy.Tool.OUTREACH) {
+            return executeOutreach(item, request, generation, ::result)
+        }
         if (request.tool == BrainPolicy.Tool.NATIVE) {
+            val chain = BrainPolicy.nativeChain(request.target)
+            if (chain != null) {
+                runNativeChain(chain, generation, ::result)
+                return
+            }
             val action = BrainPolicy.nativeAction(request.target) ?: return result("Unsupported device command.")
             executeClassifiedDeviceAction(action, "chat", ::result)
             return
+        }
+        if (request.tool == BrainPolicy.Tool.PANEL) {
+            val service = VyomAccessibilityService.current()
+            if (service == null) {
+                return result("Panel nahi khula — Accessibility service ON karo (Profile > Setup permissions > App access).")
+            }
+            mainHandler.post {
+                service.showRichPanel(request.target, request.body, null, "OPEN VYOM") {
+                    val launch = packageManager.getLaunchIntentForPackage(packageName)
+                    if (launch != null) { launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(launch) }
+                }
+            }
+            return result("Panel screen ke upar khol diya: " + request.target.take(60))
+        }
+        if (request.tool == BrainPolicy.Tool.CONFIG) {
+            return authorize("${request.tool}: ${request.target}", false, ::result,
+                { executeConfigRequest(request, generation, ::result) }, forceConfirm = false)
         }
         if (request.tool == BrainPolicy.Tool.DEVICE) {
             if (request.target.length > 500 || !getSharedPreferences("vyom_skill_registry", MODE_PRIVATE).getBoolean("ui_agent", true)) {
@@ -4189,7 +4404,7 @@ class MainActivity : Activity() {
                 val reply = try {
                     check(!stopped && generation == uiAgentGeneration && !isDestroyed) { "Control stopped or changed." }
                     val output = BrainTools.run(this, request, overwrite)
-                    if (request.tool !in setOf(BrainPolicy.Tool.TERMUX, BrainPolicy.Tool.WEB) || stopped ||
+                    if (request.tool !in setOf(BrainPolicy.Tool.TERMUX, BrainPolicy.Tool.WEB, BrainPolicy.Tool.RESEARCH) || stopped ||
                         generation != uiAgentGeneration || MemoryCapturePolicy.isSensitive(output)) output
                     else try {
                         val summary = brain.summarize(item.text, memoryStore.contextFor(item.text), output)
@@ -4208,7 +4423,1209 @@ class MainActivity : Activity() {
     private fun ownerMode() = when (autonomy) {
         Autonomy.L1 -> UiAgentPolicy.ConfirmationMode.ALWAYS_ASK
         Autonomy.L2 -> UiAgentPolicy.ConfirmationMode.RISKY_ASK
-        Autonomy.L3 -> UiAgentPolicy.ConfirmationMode.TRUSTED
+        // U: L3 grants the session for routine on-goal steps but still
+        // confirms consequential Android-control steps (send/call/...).
+        // L4 is the full-auto level; policy rejections still apply.
+        Autonomy.L3 -> UiAgentPolicy.ConfirmationMode.SESSION_GRANT
+        Autonomy.L4 -> UiAgentPolicy.ConfirmationMode.TRUSTED
+    }
+
+    /**
+     * J1 self-config: Vyom changes its own owner-declared settings from chat/home voice.
+     * Whitelisted keys only (validated again in BrainPolicy); mirrors the Settings-button
+     * behavior exactly for wake and the Control-panel behavior exactly for the orb overlay.
+     */
+    // M: client connectors — WhatsApp / Telegram / Instagram.
+    // Nothing here sends silently: WhatsApp opens a wa.me draft (owner taps
+    // Send inside WhatsApp), Instagram opens the profile with the message on
+    // the clipboard (no official DM send API), and the Telegram Bot API path
+    // runs only behind the authorize() confirmation dialog. STOP CONTROL
+    // blocks every channel, same as telecom.
+    private fun executeConnectorRequest(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        val channelId = request.target.substringBefore(':')
+        val dest = request.target.substringAfter(':', "").trim()
+        val channel = ClientConnectors.Channel.byId(channelId)
+        if (channel == null || dest.isBlank()) {
+            return result("Connector target samajh nahi aaya. Kuch nahi bheja gaya.")
+        }
+        if (stopped || generation != uiAgentGeneration) {
+            return result("STOP CONTROL on hai - kuch nahi bheja gaya.")
+        }
+        val message = request.body
+        fun blocked(reason: String) {
+            traceSend(item.id, "connector:${channel.id}:blocked")
+            logControlAction("Connector ${channel.name} $dest", "blocked", "chat")
+            result(reason)
+        }
+        when (channel) {
+            ClientConnectors.Channel.WHATSAPP -> {
+                val digits = if (dest.any { it.isLetter() }) telecomContacts.findCanonicalByName(dest)
+                    else TelecomSafetyPolicy.canonical(dest)
+                val url = digits?.let { ClientConnectors.whatsappChatUrl(it, message) }
+                if (url == null) {
+                    blocked(
+                        if (digits == null) {
+                            "'$dest' approved contacts me nahi hai. Contacts screen se owner add karo - kuch nahi bheja gaya."
+                        } else {
+                            "Number WhatsApp ke liye valid nahi hai - country code ke saath number do. Kuch nahi bheja gaya."
+                        }
+                    )
+                    return
+                }
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                } catch (_: Exception) {
+                    blocked("WhatsApp nahi khul paya (app installed hai?). Kuch nahi bheja gaya.")
+                    return
+                }
+                traceSend(item.id, "connector:whatsapp:draft-open")
+                logControlAction("Connector WHATSAPP $dest", "draft-open", "chat")
+                result("WhatsApp chat khol diya $dest ke saath, message draft me hai. Bhejne ke liye WhatsApp me Send dabao - abhi kuch bheja nahi gaya hai.")
+            }
+            ClientConnectors.Channel.TELEGRAM -> {
+                val token = secureVoicePrefs().getString(ClientConnectors.TELEGRAM_TOKEN_PREF, "").orEmpty()
+                val sendUrl = ClientConnectors.telegramSendUrl(token, dest)
+                if (sendUrl != null && ClientConnectors.isTelegramChatId(dest)) {
+                    val preview = message.take(60).let { if (message.length > 60) "$it..." else it }
+                    authorize("Telegram message to $dest: \"$preview\"", true, result, {
+                        item.state = "running"
+                        persistChatMessages()
+                        renderChatMessages()
+                        io.execute {
+                            val reply = try {
+                                val conn = (java.net.URL(sendUrl).openConnection() as java.net.HttpURLConnection).apply {
+                                    requestMethod = "POST"
+                                    doOutput = true
+                                    connectTimeout = 10000
+                                    readTimeout = 15000
+                                    setRequestProperty("Content-Type", "application/json")
+                                }
+                                conn.outputStream.use {
+                                    it.write(ClientConnectors.telegramSendBody(dest, message).toByteArray(Charsets.UTF_8))
+                                }
+                                val code = conn.responseCode
+                                val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                                    ?.bufferedReader()?.use { r -> r.readText() }.orEmpty()
+                                conn.disconnect()
+                                if (code in 200..299) "Telegram message bhej diya ($dest ko, ${message.length} chars)."
+                                else "Telegram API fail (HTTP $code): ${text.take(160)}"
+                            } catch (e: Exception) {
+                                "Telegram send fail: ${e.message ?: e.javaClass.simpleName}"
+                            }
+                            val ok = reply.contains("bhej diya")
+                            runOnUiThread {
+                                if (isDestroyed) return@runOnUiThread
+                                traceSend(item.id, if (ok) "connector:telegram:sent" else "connector:telegram:failed")
+                                logControlAction("Connector TELEGRAM $dest", if (ok) "sent" else "failed", "chat")
+                                result(reply)
+                            }
+                        }
+                    }, forceConfirm = true)
+                } else {
+                    val url = ClientConnectors.telegramUserUrl(dest)
+                    if (url == null) {
+                        blocked("Telegram destination valid nahi hai (@username do, ya Connections me bot token + numeric chat id save karo). Kuch nahi bheja gaya.")
+                        return
+                    }
+                    copyMessageToClipboard(message)
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                    } catch (_: Exception) {
+                        blocked("Telegram nahi khul paya. Message clipboard me copy hai - paste karke bhej do.")
+                        return
+                    }
+                    traceSend(item.id, "connector:telegram:draft-open")
+                    logControlAction("Connector TELEGRAM $dest", "draft-open", "chat")
+                    result("Telegram chat khol diya $dest ke saath aur message clipboard me copy kar diya - paste karke Send dabao. (Bot token + numeric chat id hota to mai confirmation ke baad khud bhej sakta tha.)")
+                }
+            }
+            ClientConnectors.Channel.INSTAGRAM -> {
+                val url = ClientConnectors.instagramUserUrl(dest)
+                if (url == null) {
+                    blocked("Instagram username valid nahi hai. Kuch nahi bheja gaya.")
+                    return
+                }
+                copyMessageToClipboard(message)
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW,
+                        android.net.Uri.parse(ClientConnectors.instagramAppUri(dest) ?: url)))
+                } catch (_: Exception) {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                    } catch (_: Exception) {
+                        blocked("Instagram nahi khul paya. Message clipboard me copy hai - kisi chat me paste karke bhej do.")
+                        return
+                    }
+                }
+                traceSend(item.id, "connector:instagram:open")
+                logControlAction("Connector INSTAGRAM $dest", "open", "chat")
+                result("Instagram khol diya @$dest. DM ka auto-send official API se possible nahi hai, isliye message clipboard me copy hai - chat me paste karke bhej do.")
+            }
+            else -> blocked("Ye channel connector executor me wired nahi hai. Kuch nahi bheja gaya.")
+        }
+    }
+
+    private fun copyMessageToClipboard(message: String) {
+        try {
+            val clipboard = getSystemService(android.content.ClipboardManager::class.java) ?: return
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Vyom message", message))
+        } catch (_: Exception) { }
+    }
+
+    // M: "autopolis ka kaam kitna hua" — local task queue + Factory complaints,
+    // formatted by AutopolisStatus. Voice-asked status also pops the report
+    // panel over the current screen (owner-tapped OPEN VYOM / CLOSE).
+    private fun executeAutopolisStatus(item: ChatMessage, generation: Int, result: (String) -> Unit) {
+        if (stopped || generation != uiAgentGeneration) {
+            return result("STOP CONTROL on hai - status nahi dikhaya gaya.")
+        }
+        io.execute {
+            val localTasks = tasksById.values.map { task ->
+                AutopolisStatus.TaskRow(
+                    title = listOf("title", "prompt", "name")
+                        .firstNotNullOfOrNull { key -> task.optString(key).takeIf { it.isNotBlank() } } ?: "Task",
+                    status = task.optString("status", "queued")
+                )
+            }
+            val token = secureVoicePrefs().getString("github_proposal_token", "").orEmpty()
+            var note: String? = null
+            val factory = if (token.isBlank()) {
+                note = "Factory token saved nahi hai isliye sirf local queue dikhaya."
+                emptyList()
+            } else try {
+                VyomFactoryTaskOrdering.sort(factoryGitHubClient(token).listTasks()).map { task ->
+                    AutopolisStatus.FactoryRow(task.number, task.title, task.metadata.status, task.metadata.priority)
+                }
+            } catch (e: Exception) {
+                note = "Factory list fail: ${e.message ?: e.javaClass.simpleName}"
+                emptyList()
+            }
+            val summary = AutopolisStatus.summarize(localTasks, factory, note)
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                traceSend(item.id, "autopolis:status")
+                logControlAction("Autopolis status", "reported", "chat")
+                result(summary)
+                if (voiceLoopEnabled) {
+                    VyomAccessibilityService.current()?.showReportPanel(summary, "OPEN VYOM") {
+                        VyomAccessibilityService.current()?.hideAgentOverlay()
+                        val launch = packageManager.getLaunchIntentForPackage(packageName)
+                        if (launch != null) startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showConnectionsScreen() {
+        VyomConnectionsScreen(
+            activity = this,
+            prefs = secureVoicePrefs(),
+            onOpenContacts = { showContactsScreen() },
+            onOpenPackage = { pkg ->
+                val launch = packageManager.getLaunchIntentForPackage(pkg)
+                if (launch != null) {
+                    startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } else {
+                    Toast.makeText(this, "Ye app is phone par nahi mila.", Toast.LENGTH_LONG).show()
+                }
+            },
+            autopolisSummary = {
+                AutopolisStatus.summarize(
+                    tasksById.values.map { task ->
+                        AutopolisStatus.TaskRow(
+                            title = listOf("title", "prompt", "name")
+                                .firstNotNullOfOrNull { key -> task.optString(key).takeIf { it.isNotBlank() } } ?: "Task",
+                            status = task.optString("status", "queued")
+                        )
+                    },
+                    emptyList(),
+                    "Poora status (Factory complaints sahit) chat me autopolis status bolne par milta hai."
+                )
+            },
+            onShowPanel = { text ->
+                val shown = VyomAccessibilityService.current()?.showReportPanel(text, "OPEN VYOM") {
+                    VyomAccessibilityService.current()?.hideAgentOverlay()
+                    val launch = packageManager.getLaunchIntentForPackage(packageName)
+                    if (launch != null) startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } ?: false
+                if (!shown) {
+                    Toast.makeText(this, "Pop-up panel nahi khula - Accessibility service on karo (Setup permissions).", Toast.LENGTH_LONG).show()
+                }
+            }
+        ).show()
+    }
+
+    // N: sequential multi-step native chain - STOP/generation rechecked before
+    // every step; a step needing a confirmation dialog pauses the chain there
+    // and resumes only after the owner's tap.
+    private fun runNativeChain(chain: List<ActionEngine.Intent>, generation: Int, result: (String) -> Unit) {
+        val replies = mutableListOf<String>()
+        fun step(index: Int) {
+            if (index >= chain.size) {
+                result(replies.joinToString("\n"))
+                return
+            }
+            if (stopped || generation != uiAgentGeneration) {
+                result("STOP CONTROL on hai - chain step ${index + 1}/${chain.size} par roki. Ho gaya kaam: ${replies.size} step.")
+                return
+            }
+            val intent = chain[index]
+            executeClassifiedDeviceAction(intent, "chat") { reply ->
+                replies.add("${index + 1}. ${intent.name} - $reply")
+                step(index + 1)
+            }
+        }
+        step(0)
+    }
+
+    // N: "agents ne kaisi video banayi, dikhao" - the latest matching task
+    // artifact surfaces in a pop-up panel over the current screen; the
+    // owner-tapped button opens it. Nothing opens without that tap.
+    private fun executeArtifactShow(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        if (stopped || generation != uiAgentGeneration) {
+            return result("STOP CONTROL on hai - artifact nahi dikhaya gaya.")
+        }
+        val query = request.body.trim().lowercase()
+        val tasks = tasksById.values.map { task ->
+            val title = listOf("title", "prompt", "name")
+                .firstNotNullOfOrNull { key -> task.optString(key).takeIf { it.isNotBlank() } } ?: "Task"
+            val resultObj = task.opt("result")
+            val body = when (resultObj) {
+                null, JSONObject.NULL -> task.toString()
+                else -> resultObj.toString()
+            }
+            title to body
+        }.reversed()
+        val artifact = ArtifactShow.pick(tasks, query)
+        if (artifact == null) {
+            traceSend(item.id, "artifact:none")
+            logControlAction("Show artifact '$query'", "not-found", "chat")
+            return result("Abhi kisi task me koi ${if (query.isBlank()) "" else "$query "}artifact/video link nahi mila. Pehle koi task complete hone do, phir 'video dikhao' bolna.")
+        }
+        traceSend(item.id, "artifact:${artifact.kind}")
+        logControlAction("Show artifact ${artifact.kind}", "found", "chat")
+        val summary = "Latest ${artifact.kind} - ${artifact.title.take(60)}\n${artifact.url}"
+        val label = when (artifact.kind) {
+            "video" -> "OPEN VIDEO"
+            "image" -> "OPEN IMAGE"
+            else -> "OPEN FILE"
+        }
+        result(summary)
+        val shown = VyomAccessibilityService.current()?.showReportPanel(summary, label) {
+            VyomAccessibilityService.current()?.hideAgentOverlay()
+            openHttpsLink(artifact.url)
+        } ?: false
+        if (!shown) {
+            Toast.makeText(this, "Pop-up panel nahi khula - Accessibility service on karo (Setup permissions). Link chat me hai.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // N: Home Assistant control - confirmation dialog first, always. Only the
+    // allowlisted services in ClientConnectors can reach the hub.
+    private fun executeHomeAssistant(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        if (stopped || generation != uiAgentGeneration) {
+            return result("STOP CONTROL on hai - Home Assistant ko kuch nahi bheja gaya.")
+        }
+        val service = request.target.trim()
+        val entity = request.body.trim()
+        val prefs = secureVoicePrefs()
+        val base = prefs.getString(ClientConnectors.HA_URL_PREF, "").orEmpty()
+        val token = prefs.getString(ClientConnectors.HA_TOKEN_PREF, "").orEmpty()
+        val url = ClientConnectors.homeAssistantServiceUrl(base, service)
+        if (url == null || !ClientConnectors.isValidHomeAssistantEntity(entity)) {
+            traceSend(item.id, "homeassistant:invalid")
+            return result("Home Assistant link ya service/entity sahi nahi hai. Connections screen me HA URL + token save karo, aur sahi entity bolo (jaise light.living_room). Kuch nahi bheja gaya.")
+        }
+        authorize("Home Assistant: $service $entity", true, result, {
+            item.state = "running"
+            persistChatMessages()
+            renderChatMessages()
+            io.execute {
+                val reply = try {
+                    val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        doOutput = true
+                        connectTimeout = 8000
+                        readTimeout = 10000
+                        setRequestProperty("Content-Type", "application/json")
+                        if (token.isNotBlank()) setRequestProperty("Authorization", "Bearer ${token.trim()}")
+                    }
+                    conn.outputStream.use { it.write(ClientConnectors.homeAssistantServiceBody(entity).toByteArray(Charsets.UTF_8)) }
+                    val code = conn.responseCode
+                    val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { r -> r.readText() }.orEmpty()
+                    conn.disconnect()
+                    if (code in 200..299) "Home Assistant ko bhej diya: $service $entity."
+                    else "Home Assistant fail (HTTP $code): ${text.take(140)}"
+                } catch (e: Exception) {
+                    "Home Assistant connect fail: ${e.message ?: e.javaClass.simpleName}"
+                }
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    traceSend(item.id, "homeassistant:call")
+                    logControlAction("HA $service $entity", "called", "chat")
+                    result(reply)
+                }
+            }
+        }, forceConfirm = true)
+    }
+
+    // O: NVIDIA GenAI image generation - same stored key, GenAI host.
+    private fun executeImageGen(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        if (stopped || generation != uiAgentGeneration) {
+            return result("STOP CONTROL on hai - image nahi banayi gayi.")
+        }
+        val prompt = request.target.trim()
+        val key = secureVoicePrefs().getString("nvidia_api_key", "").orEmpty()
+        if (key.isBlank()) {
+            return result("NVIDIA API key save nahi hai. Pehle key save karo, phir image banao.")
+        }
+        val endpoint = ImageGen.endpoint(ImageGen.FAST_MODEL)!!
+        item.state = "running"
+        persistChatMessages()
+        renderChatMessages()
+        io.execute {
+            var reply = "Image generation fail: unknown error"
+            var savedFile: File? = null
+            try {
+                val conn = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    connectTimeout = 15000
+                    readTimeout = 120000
+                    setRequestProperty("Authorization", "Bearer $key")
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Accept", "application/json")
+                }
+                conn.outputStream.use { it.write(ImageGen.requestBody(prompt).toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { r -> r.readText() }.orEmpty()
+                conn.disconnect()
+                if (code !in 200..299) {
+                    reply = "Image generation fail (HTTP $code): ${ImageGen.errorDetail(text)}. GenAI host par is model/key ka entitlement check karo."
+                } else {
+                    val b64 = ImageGen.parseBase64(text)
+                    if (b64 == null) {
+                        reply = "Image response samajh nahi aaya (base64 nahi mila). Kuch save nahi hua."
+                    } else {
+                        val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                        val dir = File(filesDir, "generated").apply { mkdirs() }
+                        val file = File(dir, "img-${System.currentTimeMillis()}.jpg")
+                        file.writeBytes(bytes)
+                        savedFile = file
+                        reply = "Image ban gayi - upar dekho. (FLUX.1-schnell, NVIDIA GenAI)"
+                    }
+                }
+            } catch (e: Exception) {
+                reply = "Image generation fail: ${e.message ?: e.javaClass.simpleName}"
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                val file = savedFile
+                traceSend(item.id, if (file != null) "image:generated" else "image:failed")
+                logControlAction("Generate image", if (file != null) "generated" else "failed", "chat")
+                if (file != null) {
+                    item.attachment = file.name
+                    item.attachmentPath = file.absolutePath
+                }
+                result(reply)
+                if (file != null) {
+                    VyomAccessibilityService.current()?.showReportPanel("Image taiyar hai: ${prompt.take(60)}", "OPEN VYOM") {
+                        VyomAccessibilityService.current()?.hideAgentOverlay()
+                        val launch = packageManager.getLaunchIntentForPackage(packageName)
+                        if (launch != null) startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
+            }
+        }
+    }
+
+    // O: built-in browser (R8) - opens Vyom's own browser screen.
+    private fun executeOpenWebsite(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        if (stopped || generation != uiAgentGeneration) {
+            return result("STOP CONTROL on hai - browser nahi khola gaya.")
+        }
+        val url = BrowserUrl.normalize(request.target)
+        if (url == null) {
+            return result("Website/search samajh nahi aaya. Kuch nahi khola.")
+        }
+        traceSend(item.id, "browser:open")
+        logControlAction("Open website", "opened", "chat")
+        result("Browser khol diya: $url")
+        runOnUiThread {
+            if (!isDestroyed) VyomBrowserScreen(this, url).show()
+        }
+    }
+
+    // O: one-shot local screen capture into chat (never uploaded).
+    // P: screen sight - "now" describes one frame with vision; "live"
+    // streams ~3 frames/sec and sends vision updates on change; "stop"
+    // halts the loop. Vision restriction removed: frames ride the VL
+    // model chain (BrainPolicy.VISION_MODELS) or the local endpoint.
+    private fun executeShowScreen(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        if (stopped || generation != uiAgentGeneration) {
+            return result("STOP CONTROL on hai - screen nahi dekha gaya.")
+        }
+        when (request.target) {
+            "stop" -> {
+                if (!sightRunning) return result("Live screen pehle se band hai.")
+                sightRunning = false
+                VyomProjectionService.frameListener = null
+                try { stopService(Intent(this, VyomProjectionService::class.java)) } catch (_: Exception) { }
+                traceSend(item.id, "screen:stop")
+                result("Live screen band kar diya - loop ruk raha hai.")
+            }
+            "video" -> startVideoSight(item, generation, result)
+            "live" -> startScreenSight(item, generation, result)
+            else -> captureAndDescribeOnce(item, generation, result)
+        }
+    }
+
+    private fun captureAndDescribeOnce(item: ChatMessage, generation: Int, result: (String) -> Unit) {
+        val service = VyomAccessibilityService.current()
+        if (service == null) {
+            return result("Accessibility service on nahi hai - Setup permissions se on karo. Screen capture nahi ho paya.")
+        }
+        item.state = "running"
+        persistChatMessages()
+        renderChatMessages()
+        service.captureFrameJpeg(ScreenSight.FRAME_MAX_DIM, ScreenSight.FRAME_QUALITY) { bytes, error ->
+            if (ScreenSight.isLockScreenText(try { service.visibleTextSample() } catch (_: Exception) { null })) {
+                runOnUiThread {
+                    if (!isDestroyed) result("Locked screen/chat dikha - privacy rule ke kaaran frame vision ko nahi bheja.")
+                }
+                return@captureFrameJpeg
+            }
+            if (bytes == null) {
+                runOnUiThread {
+                    if (!isDestroyed) result("Screen capture fail: ${error ?: "unknown error"}")
+                }
+                return@captureFrameJpeg
+            }
+            io.execute {
+                val file = saveSightFrame(bytes)
+                val description = visionDescribe(bytes, ScreenSight.FIRST_INSTRUCTION)
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    if (file != null) {
+                        item.attachment = file.name
+                        item.attachmentPath = file.absolutePath
+                    }
+                    traceSend(item.id, "screen:described")
+                    logControlAction("Show screen", "described", "chat")
+                    if (stopped || generation != uiAgentGeneration) {
+                        result("Screen frame save ho gaya, lekin STOP CONTROL ke kaaran vision update nahi dikhaya.")
+                    } else {
+                        result(description)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startScreenSight(item: ChatMessage, generation: Int, result: (String) -> Unit) {
+        if (sightRunning) {
+            return result("Live screen pehle se chal raha hai. Band karne ke liye 'screen band karo' bolo, ya STOP CONTROL dabao.")
+        }
+        val service = VyomAccessibilityService.current()
+            ?: return result("Accessibility service on nahi hai - Setup permissions se on karo. Live screen nahi chalega.")
+        sightRunning = true
+        item.state = "running"
+        persistChatMessages()
+        renderChatMessages()
+        traceSend(item.id, "screen:live-start")
+        logControlAction("Screen sight live", "started", "chat")
+        result("Live screen shuru - main ~3 frame/sec dekh raha hoon; screen badlegi to vision update dunga. Band: 'screen band karo' ya STOP CONTROL.")
+        io.execute {
+            runSightLoop(item, generation, result, { captureJpegBlocking(service) }, ScreenSight.CAPTURE_INTERVAL_MS) { }
+        }
+    }
+
+    // Q: MediaProjection video mode - smooth ~10 fps frames after the
+    // system consent dialog. Same sight loop/policy as screenshot mode;
+    // only the frame source differs. Accessibility service not needed.
+    private fun startVideoSight(item: ChatMessage, generation: Int, result: (String) -> Unit) {
+        if (sightRunning) {
+            return result("Ek live mode pehle se chal raha hai. Pehle 'screen band karo' bolo, phir video mode shuru karo.")
+        }
+        sightRunning = true
+        item.state = "running"
+        persistChatMessages()
+        renderChatMessages()
+        traceSend(item.id, "screen:video-start")
+        logControlAction("Screen video live", "starting", "chat")
+        result("Video mode: ab Android ka screen-share permission dialog aayega - Allow dabao. Phir smooth live stream chalegi (~10 frame/sec).")
+        val queue = java.util.concurrent.ArrayBlockingQueue<ByteArray>(2)
+        VyomProjectionService.frameListener = { bytes ->
+            if (!queue.offer(bytes)) {
+                queue.poll()
+                queue.offer(bytes)
+            }
+        }
+        ProjectionConsentActivity.pendingCallback = consentCb@{ code, data ->
+            if (code != android.app.Activity.RESULT_OK || data == null) {
+                sightRunning = false
+                VyomProjectionService.frameListener = null
+                runOnUiThread {
+                    if (!isDestroyed) result("Screen-share permission nahi mili - video mode nahi chala. Bina permission wala screenshot live mode hai: 'live screen dekho'.")
+                }
+                return@consentCb
+            }
+            try {
+                startForegroundService(VyomProjectionService.startIntent(this, code, data))
+            } catch (e: Exception) {
+                sightRunning = false
+                VyomProjectionService.frameListener = null
+                runOnUiThread {
+                    if (!isDestroyed) result("Video service shuru nahi hua: ${e.message ?: e.javaClass.simpleName}")
+                }
+                return@consentCb
+            }
+            io.execute {
+                runSightLoop(item, generation, result, { queue.poll(400, java.util.concurrent.TimeUnit.MILLISECONDS) }, 0L) {
+                    VyomProjectionService.frameListener = null
+                    try { stopService(Intent(this, VyomProjectionService::class.java)) } catch (_: Exception) { }
+                }
+            }
+        }
+        try {
+            startActivity(Intent(this, ProjectionConsentActivity::class.java))
+        } catch (e: Exception) {
+            sightRunning = false
+            VyomProjectionService.frameListener = null
+            ProjectionConsentActivity.pendingCallback = null
+            result("Screen-share dialog khul nahi paya: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    // Shared sight loop (screenshot ~3fps mode and video ~10fps mode).
+    // Runs on the io thread; frame source + pacing differ per mode.
+    private fun runSightLoop(
+        item: ChatMessage,
+        generation: Int,
+        result: (String) -> Unit,
+        nextFrame: () -> ByteArray?,
+        paceMs: Long,
+        onStopCleanup: () -> Unit
+    ) {
+        val startedAt = System.currentTimeMillis()
+        var lastThumb: IntArray? = null
+        var lastSendAt = 0L
+        var sent = 0
+        var privacyNoted = false
+        val log = StringBuilder()
+        try {
+            while (sightRunning && !stopped && generation == uiAgentGeneration &&
+                System.currentTimeMillis() - startedAt < ScreenSight.MAX_RUN_MS) {
+                val loopStart = System.currentTimeMillis()
+                // T: privacy gate - locked screen/chat frames are never
+                // saved or sent to vision, in either sight mode.
+                val lockedNow = ScreenSight.isLockScreenText(
+                    try { VyomAccessibilityService.current()?.visibleTextSample() } catch (_: Exception) { null }
+                )
+                if (lockedNow && !privacyNoted) {
+                    privacyNoted = true
+                    log.insert(0, "[privacy] Locked screen dikha - frame vision ko nahi bheja.\n\n")
+                    runOnUiThread {
+                        if (!isDestroyed) {
+                            traceSend(item.id, "screen:privacy-skip")
+                            logControlAction("Screen sight", "locked-screen skipped", "chat")
+                        }
+                    }
+                }
+                val jpeg = nextFrame()
+                if (jpeg != null && !lockedNow) {
+                    val thumb = luminanceThumb(jpeg)
+                    if (thumb != null) {
+                        val diff = if (lastThumb == null) Double.MAX_VALUE
+                            else ScreenSight.meanAbsDiff(thumb, lastThumb)
+                        val now = System.currentTimeMillis()
+                        if (ScreenSight.shouldSendVision(diff, now - lastSendAt, sent == 0)) {
+                            lastThumb = thumb
+                            lastSendAt = now
+                            sent++
+                            val file = saveSightFrame(jpeg)
+                            val instruction = if (sent == 1) ScreenSight.FIRST_INSTRUCTION else ScreenSight.NEXT_INSTRUCTION
+                            val reply = visionDescribe(jpeg, instruction)
+                            val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+                                .format(java.util.Date(now))
+                            log.insert(0, "[$stamp] $reply\n\n")
+                            if (log.length > 5000) log.setLength(5000)
+                            runOnUiThread {
+                                if (isDestroyed) return@runOnUiThread
+                                if (file != null) {
+                                    item.attachment = file.name
+                                    item.attachmentPath = file.absolutePath
+                                }
+                                item.state = "running"
+                                item.reply = log.toString().trim()
+                                persistChatMessages()
+                                renderChatMessages()
+                            }
+                        }
+                    }
+                }
+                if (paceMs > 0) {
+                    val elapsed = System.currentTimeMillis() - loopStart
+                    val wait = paceMs - elapsed
+                    if (wait > 0) {
+                        try { Thread.sleep(wait) } catch (_: InterruptedException) { break }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // Loop errors must still reach the cleanup + final summary below.
+        } finally {
+            onStopCleanup()
+        }
+        val wasRunning = sightRunning
+        sightRunning = false
+        val reason = when {
+            !wasRunning -> "tumne band kar diya"
+            stopped -> "STOP CONTROL on ho gaya"
+            generation != uiAgentGeneration -> "naya control session aa gaya"
+            else -> "10 minute ki safety limit poori ho gayi"
+        }
+        runOnUiThread {
+            if (isDestroyed) return@runOnUiThread
+            traceSend(item.id, "screen:live-stop")
+            logControlAction("Screen sight live", "stopped", "chat")
+            val finalText = if (sent == 0) {
+                "Live screen chala lekin ek bhi frame vision ko nahi gaya ($reason)."
+            } else {
+                "Live screen band ($reason). Kul $sent vision updates bheje. Aakhri updates:\n\n" + log.toString().trim().take(1500)
+            }
+            result(finalText)
+        }
+    }
+
+    private fun captureJpegBlocking(service: VyomAccessibilityService): ByteArray? {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var bytes: ByteArray? = null
+        service.captureFrameJpeg(ScreenSight.FRAME_MAX_DIM, ScreenSight.FRAME_QUALITY) { frameBytes, _ ->
+            bytes = frameBytes
+            latch.countDown()
+        }
+        latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
+        return bytes
+    }
+
+    private fun luminanceThumb(jpeg: ByteArray): IntArray? {
+        var bmp: android.graphics.Bitmap? = null
+        var small: android.graphics.Bitmap? = null
+        return try {
+            bmp = android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return null
+            small = android.graphics.Bitmap.createScaledBitmap(bmp, 32, 18, true)
+            val pixels = IntArray(32 * 18)
+            small.getPixels(pixels, 0, 32, 0, 0, 32, 18)
+            IntArray(pixels.size) { i ->
+                val p = pixels[i]
+                val r = android.graphics.Color.red(p)
+                val g = android.graphics.Color.green(p)
+                val b = android.graphics.Color.blue(p)
+                (r * 299 + g * 587 + b * 114) / 1000
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            try { small?.recycle() } catch (_: Exception) { }
+            try { bmp?.recycle() } catch (_: Exception) { }
+        }
+    }
+
+    private fun saveSightFrame(jpeg: ByteArray): File? = try {
+        val dir = File(filesDir, "sight").apply { mkdirs() }
+        val file = File(dir, "shot-${System.currentTimeMillis()}.jpg")
+        file.writeBytes(jpeg)
+        file
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun visionDescribe(jpeg: ByteArray, instruction: String): String {
+        refreshBrainEndpoint()
+        val key = secureVoicePrefs().getString("nvidia_api_key", "").orEmpty()
+        val local = LocalEndpoint.resolve(settingsPrefs.getString("local_llm_endpoint", ""))
+        if (key.isBlank() && local == null) {
+            return "Vision nahi chal paya: NVIDIA key save nahi hai aur local endpoint bhi set nahi hai. Frame photo bankar chat me hai, par main use padh nahi paya."
+        }
+        val dataUrl = "data:image/jpeg;base64," + android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)
+        return try {
+            NvidiaBrain(key, nvidiaConfig).answer("screen frame", instruction, allowTools = false, image = dataUrl).text
+        } catch (e: Exception) {
+            "Vision update fail: ${e.message ?: e.javaClass.simpleName} (saare VL models try kiye gaye; key ka vision entitlement ya local endpoint check karo.)"
+        }
+    }
+
+    private fun telegramHttp(method: String, url: String, jsonBody: String?): Pair<Int, String> {
+        val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 10000
+            readTimeout = 20000
+            if (jsonBody != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+            }
+        }
+        if (jsonBody != null) conn.outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) }
+        val code = conn.responseCode
+        val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { r -> r.readText() }.orEmpty()
+        conn.disconnect()
+        return code to text
+    }
+
+    // O: supplier outreach over the owner's Telegram bot. Every outbound
+    // message passes a confirmation dialog; mandate decisions come from
+    // OutreachNegotiationPolicy. Session lives in secureVoicePrefs.
+    private fun executeOutreach(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        if (stopped || generation != uiAgentGeneration) {
+            return result("STOP CONTROL on hai - outreach nahi chalega.")
+        }
+        if (request.target.startsWith("start:")) executeOutreachStart(item, request, generation, result)
+        else executeOutreachStep(item, request, generation, result)
+    }
+
+    private fun executeOutreachStart(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        val chatId = request.target.removePrefix("start:").trim()
+        val goal = request.body.substringBefore('|').trim()
+        val labels = request.body.substringAfter('|', "").split(';').map { it.trim() }.filter { it.isNotEmpty() }
+        val token = secureVoicePrefs().getString(ClientConnectors.TELEGRAM_TOKEN_PREF, "").orEmpty()
+        if (ClientConnectors.telegramSendUrl(token, chatId) == null) {
+            return result("Telegram bot token save nahi hai ya chat id sahi nahi hai. Connections me BotFather token save karo (numeric chat id use karo). Kuch nahi bheja gaya.")
+        }
+        val terms = OutreachSession.termIds(labels)
+        if (terms.isEmpty()) return result("Kam se kam ek shart (term) do. Kuch nahi bheja gaya.")
+        io.execute {
+            // Baseline: old updates are discarded so only the dealer's NEW replies count.
+            val baseline = try {
+                val (code, text) = telegramHttp("GET", "https://api.telegram.org/bot$token/getUpdates?timeout=0", null)
+                if (code in 200..299) OutreachTelegram.nextOffset(OutreachTelegram.parseUpdates(text), 0L) else 0L
+            } catch (_: Exception) { 0L }
+            val research = runCatching { DeepResearcher.run(goal) }.getOrDefault("(research fail)")
+            val draft = OutreachDrafts.intro(goal, terms)
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                authorize("Outreach pehla message ($chatId) bhej dun?\n\n${draft.take(220)}", true, result, {
+                    io.execute {
+                        val reply = try {
+                            val url = ClientConnectors.telegramSendUrl(token, chatId)!!
+                            val (code, text) = telegramHttp("POST", url, ClientConnectors.telegramSendBody(chatId, draft))
+                            if (code in 200..299) {
+                                val session = OutreachSession(chatId, goal, terms, emptyMap(), baseline, 1, "active")
+                                secureVoicePrefs().edit().putString("outreach_session", session.toJson()).apply()
+                                "Outreach shuru - pehla message bhej diya. Dealer ke reply par 'outreach aage badhao' bolna.\n\nResearch notes (owner ke liye):\n${research.take(600)}"
+                            } else "Telegram send fail (HTTP $code): ${text.take(140)}"
+                        } catch (e: Exception) { "Telegram send fail: ${e.message ?: e.javaClass.simpleName}" }
+                        runOnUiThread {
+                            if (isDestroyed) return@runOnUiThread
+                            traceSend(item.id, "outreach:start")
+                            logControlAction("Outreach start $chatId", "started", "chat")
+                            result(reply)
+                        }
+                    }
+                }, forceConfirm = true)
+            }
+        }
+    }
+
+    private fun executeOutreachStep(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        val prefs = secureVoicePrefs()
+        val session = OutreachSession.fromJson(prefs.getString("outreach_session", null))
+        if (session == null) {
+            return result("Koi outreach session nahi hai. Pehle start_outreach se shuru karo (dealer ka numeric Telegram chat id + shartein).")
+        }
+        if (session.status != "active") {
+            return result("Ye outreach session '${session.status}' hai - naya shuru karo agar dobara baat karni hai.")
+        }
+        val token = prefs.getString(ClientConnectors.TELEGRAM_TOKEN_PREF, "").orEmpty()
+        if (ClientConnectors.telegramSendUrl(token, session.chatId) == null) {
+            return result("Telegram bot token save nahi hai. Connections me save karo. Kuch nahi bheja gaya.")
+        }
+        val ownerConfirmed = request.body.trim() == "confirm"
+        io.execute {
+            var failure: String? = null
+            var latestDealerText: String? = null
+            var merged = session.responses
+            var newOffset = session.offset
+            try {
+                val (code, text) = telegramHttp("GET", "https://api.telegram.org/bot$token/getUpdates?offset=${session.offset}&timeout=0", null)
+                if (code !in 200..299) {
+                    failure = "Telegram updates fail (HTTP $code): ${text.take(140)}"
+                } else {
+                    val all = OutreachTelegram.parseUpdates(text)
+                    newOffset = OutreachTelegram.nextOffset(all, session.offset)
+                    val latest = all.filter { it.chatId == session.chatId }.lastOrNull()
+                    if (latest == null) {
+                        failure = "Dealer ka koi naya reply nahi aaya abhi. Session active hai (round ${session.rounds})."
+                    } else {
+                        latestDealerText = latest.text
+                        merged = session.responses + OutreachReplyClassifier.classify(latest.text, session.terms)
+                    }
+                }
+            } catch (e: Exception) {
+                failure = "Outreach step fail: ${e.message ?: e.javaClass.simpleName}"
+            }
+            val failText = failure
+            val dealerText = latestDealerText
+            val mergedResponses = merged
+            val resolvedOffset = newOffset
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (failText != null) {
+                    result(failText)
+                    return@runOnUiThread
+                }
+                val verdict = OutreachNegotiationPolicy.decide(session.terms, mergedResponses, ownerConfirmedDeviation = ownerConfirmed)
+                val dealerSnippet = dealerText?.take(140).orEmpty()
+                fun save(status: String, rounds: Int) {
+                    val updated = session.copy(responses = mergedResponses, offset = resolvedOffset, rounds = rounds, status = status)
+                    prefs.edit().putString("outreach_session", updated.toJson()).apply()
+                }
+                traceSend(item.id, "outreach:step:${verdict.decision.name.lowercase()}")
+                logControlAction("Outreach step", verdict.decision.name.lowercase(), "chat")
+                fun sendDraft(draft: String, doneStatus: String, doneText: String) {
+                    authorize("Outreach message bhej dun?\n\n${draft.take(220)}", true, result, {
+                        io.execute {
+                            val sendReply = try {
+                                val url = ClientConnectors.telegramSendUrl(token, session.chatId)
+                                if (url == null) "Telegram bot token missing - kuch nahi bheja."
+                                else {
+                                    val (code, text) = telegramHttp("POST", url, ClientConnectors.telegramSendBody(session.chatId, draft))
+                                    if (code in 200..299) doneText else "Telegram send fail (HTTP $code): ${text.take(140)}"
+                                }
+                            } catch (e: Exception) { "Telegram send fail: ${e.message ?: e.javaClass.simpleName}" }
+                            runOnUiThread {
+                                if (isDestroyed) return@runOnUiThread
+                                if (sendReply == doneText) save(doneStatus, session.rounds + 1)
+                                result(sendReply)
+                            }
+                        }
+                    }, forceConfirm = true)
+                }
+                when (verdict.decision) {
+                    OutreachNegotiationPolicy.Decision.STOP_NO_DEAL -> {
+                        save("closed-no-deal", session.rounds + 1)
+                        result("Dealer ne sab mana kar diya - baat band, koi deal nahi.\nDealer: \"$dealerSnippet\"\n${verdict.reason}")
+                    }
+                    OutreachNegotiationPolicy.Decision.PROCEED_WITHIN_MANDATE -> {
+                        sendDraft(OutreachDrafts.closing(), "done", "Sab terms andar accepted - closing message bhej diya. Session done.")
+                    }
+                    OutreachNegotiationPolicy.Decision.NEEDS_OWNER_CONFIRMATION -> {
+                        if (ownerConfirmed) {
+                            val openLabels = session.terms.filter { mergedResponses[it.id] != OutreachNegotiationPolicy.TermResponse.ACCEPTED }.map { it.label }
+                            sendDraft(
+                                OutreachDrafts.next(openLabels.ifEmpty { listOf("final confirmation") }),
+                                "active",
+                                "Owner-confirmation ke saath aage badha - message bhej diya. Baaki points: ${openLabels.joinToString(", ").ifBlank { "koi nahi" }}"
+                            )
+                        } else {
+                            save("active-deviation", session.rounds)
+                            result("Dealer reply: \"$dealerSnippet\"\n${verdict.reason}\nBina tumhari confirmation ke main kuch nahi bhejunga. Agar theek hai to bolo: 'confirm karke aage badhao'.")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // R: deliberate learning - study a topic on the web, distill facts
+    // + one human-behavior note, save into long-term memory.
+    private fun executeLearn(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        if (stopped || generation != uiAgentGeneration) {
+            return result("STOP CONTROL on hai - seekhna band hai.")
+        }
+        val topic = request.target.trim()
+        item.state = "running"
+        persistChatMessages()
+        renderChatMessages()
+        io.execute {
+            val notes = runCatching { DeepResearcher.run(topic) }.getOrDefault("(research fail)")
+            refreshBrainEndpoint()
+            val key = secureVoicePrefs().getString("nvidia_api_key", "").orEmpty()
+            val local = LocalEndpoint.resolve(settingsPrefs.getString("local_llm_endpoint", ""))
+            val brain = if (key.isNotBlank() || local != null) NvidiaBrain(key, nvidiaConfig) else null
+            val facts = LearnEngine.distill(topic, notes, brain)
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (stopped || generation != uiAgentGeneration) {
+                    result("Seekhna beech me ruk gaya (STOP/control badla) - kuch save nahi hua.")
+                    return@runOnUiThread
+                }
+                if (facts.isNotEmpty()) {
+                    try { memoryStore.addFacts(facts) } catch (_: Exception) { }
+                }
+                traceSend(item.id, "learn:${facts.size}")
+                logControlAction("Learn $topic", if (facts.isEmpty()) "no-facts" else "learned", "chat")
+                result(
+                    if (facts.isEmpty()) {
+                        "Topic padha ($topic) lekin koi saaf fact nahi mila - kuch save nahi hua.\n\nResearch notes:\n${notes.take(900)}"
+                    } else {
+                        "Seekh liya: $topic\n\n" + facts.joinToString("\n") +
+                            "\n\nYe meri long-term memory me save ho gaya - main aage isse use karunga."
+                    }
+                )
+            }
+        }
+    }
+
+    // R: skill playbooks - save researches the goal into steps; run
+    // hands the playbook to the brain, which executes it with tools
+    // (each step still passes its own safety gates in dispatch).
+    private fun executeSkill(item: ChatMessage, request: BrainPolicy.Request, generation: Int, brain: NvidiaBrain, result: (String) -> Unit) {
+        if (stopped || generation != uiAgentGeneration) {
+            return result("STOP CONTROL on hai - skill nahi banegi/chalegi.")
+        }
+        val isSave = request.target.startsWith("save:")
+        val name = request.target.substringAfter(':').trim()
+        if (isSave) {
+            val goal = request.body.trim()
+            if (name.isBlank() || goal.isBlank()) return result("Skill ke liye naam aur goal dono chahiye.")
+            item.state = "running"
+            persistChatMessages()
+            renderChatMessages()
+            io.execute {
+                val notes = runCatching { DeepResearcher.run(goal) }.getOrDefault("(research fail)")
+                val steps = try {
+                    refreshBrainEndpoint()
+                    brain.answer(
+                        "skill banao",
+                        "Goal: $goal\n\nResearch notes:\n${notes.take(6000)}\n\nGoal achieve karne ke liye numbered steps banao jo Vyom apne tools (device, call, sms, web, browser, image, screen, outreach, learn) se execute kar sake. Har step ek line, 'STEP n: ...' format. Sirf steps do.",
+                        allowTools = false
+                    ).text.trim()
+                } catch (_: Exception) {
+                    notes.take(2500)
+                }
+                val saved = SkillStore.save(this, SkillPlaybook(name, goal, steps, System.currentTimeMillis()))
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    traceSend(item.id, "skill:saved")
+                    logControlAction("Save skill $name", "saved", "chat")
+                    result("Skill '$name' ban gayi aur save ho gayi. Meri skills ab: ${saved.joinToString(", ") { it.name }}\n\nSteps:\n${steps.take(1200)}")
+                }
+            }
+            return
+        }
+        val playbook = SkillStore.find(this, name)
+        if (playbook == null) {
+            val names = SkillStore.load(this).map { it.name }
+            return result("Skill '$name' nahi mili. Meri saved skills: ${names.joinToString(", ").ifBlank { "koi nahi - pehle skill save karo" }}")
+        }
+        item.state = "running"
+        persistChatMessages()
+        renderChatMessages()
+        io.execute {
+            val reply = try {
+                refreshBrainEndpoint()
+                brain.answer(
+                    "skill chalao: ${playbook.name}",
+                    "Tumhe ye saved skill playbook execute karni hai apne tools se, step by step.\nSkill: ${playbook.name}\nGoal: ${playbook.goal}\nSteps:\n${playbook.steps.take(6000)}\n\nAb pehla zaroori tool call karo; agar steps me sirf jawab dena hai to final jawab do.",
+                    allowTools = true
+                )
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (!isDestroyed) result("Skill '${playbook.name}' chalane me fail: ${e.message ?: e.javaClass.simpleName}")
+                }
+                return@execute
+            }
+            val next = reply.request
+            if (next != null && next.tool != BrainPolicy.Tool.SKILL && next.tool != BrainPolicy.Tool.LEARN &&
+                !stopped && generation == uiAgentGeneration) {
+                traceSend(item.id, "skill:run:${next.tool.name.lowercase()}")
+                logControlAction("Run skill ${playbook.name}", "step", "chat")
+                runOnUiThread {
+                    if (!isDestroyed) executeBrainTool(item, next, generation, brain)
+                }
+            } else {
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    traceSend(item.id, "skill:run:plan")
+                    logControlAction("Run skill ${playbook.name}", "plan", "chat")
+                    result(
+                        "Skill '${playbook.name}' ka plan:\n${playbook.steps.take(1500)}" +
+                            if (reply.text.isNotBlank()) "\n\nJawab: ${reply.text.take(600)}"
+                            else "\n\nPehla step tool se execute nahi hua - 'aage badhao' bolo to main agla step uthaunga."
+                    )
+                }
+            }
+        }
+    }
+
+    private fun executeConfigRequest(request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        val key = request.target
+        val value = request.body.trim().lowercase()
+        if (generation != uiAgentGeneration || stopped || isFinishing || isDestroyed)
+            return result("Control stopped or changed. Nothing changed.")
+        logControlAction("Config $key ${if (value.isEmpty()) "read" else value}", "applied", "chat")
+        when (key) {
+            "wake_always_on" -> {
+                val current = settingsPrefs.getBoolean("wake_always_on", false)
+                if (value.isEmpty()) return result("wake_always_on=${if (current) "on" else "off"}")
+                val next = value == "on"
+                settingsPrefs.edit().putBoolean("wake_always_on", next).apply()
+                if (next) {
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                        startWakeService()
+                    else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_RECORD_AUDIO)
+                } else stopWakeService()
+                val micPending = next &&
+                    checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                result("wake_always_on=$value${if (micPending) " (mic permission asked - allow it, then I can verify the service)" else ""}")
+            }
+            "orb_overlay" -> {
+                val running = VyomOrbService.running
+                if (value.isEmpty()) return result("orb_overlay=${if (running) "on" else "off"}")
+                if (value == "on") {
+                    if (running) result("orb_overlay=on already.")
+                    else if (!VyomOrbService.ensureGrant(this)) {
+                        try { startActivity(VyomOrbService.grantIntent(this)) } catch (_: Exception) {}
+                        result("orb_overlay needs the Display-over-other-apps grant. I opened the Android page - allow it, then ask me again.")
+                    } else {
+                        VyomOrbService.start(this)
+                        result("orb_overlay=on - floating orb started.")
+                    }
+                } else {
+                    if (running) {
+                        VyomOrbService.stop(this)
+                        result("orb_overlay=off.")
+                    } else result("orb_overlay=off already.")
+                }
+            }
+            else -> result("Unknown setting '$key'. Allowed: orb_overlay, wake_always_on.")
+        }
+    }
+
+    /** K2: Mem0-style durable fact extraction when the regex pass finds nothing (free NVIDIA, fire-and-forget). */
+    // S: personality learning layer 1 - Vyom naturally learns from BOTH
+    // sides of every finished exchange (owner words + its own reply) in
+    // the background, without being asked. The older send-time capture
+    // (learnFrom/learnFromLlm) stays as layer 0; addFacts dedupes and
+    // filters sensitive content, so the layers never double-store.
+    // T: privacy rules the owner states in chat (locked chats mat
+    // dekhna, call mat sunna jab tak na bolu...) are saved verbatim as
+    // permanent (rule) memory; contextFor then carries them into every
+    // relevant future prompt, and the brain acknowledges them in its
+    // reply. Best-effort and silent like the other learning layers.
+    private fun capturePrivacyRule(message: String) {
+        try {
+            if (stopped) return
+            val rule = LearnEngine.privacyRuleFrom(message)
+            if (rule != null) {
+                memoryStore.addFacts(listOf("(rule) $rule"))
+                logControlAction("Privacy rule", "remembered", "chat")
+                return
+            }
+            // U: granular grants - "wholesaler ka chat hamesha padh sakta
+            // hai" stays readable while personal chats remain protected.
+            val allow = LearnEngine.allowRuleFrom(message)
+            if (allow != null) {
+                memoryStore.addFacts(listOf("(allow) $allow"))
+                logControlAction("Allow rule", "remembered", "chat")
+            }
+        } catch (_: Exception) { }
+    }
+
+    private fun enqueueExchangeLearning(ownerText: String, assistantText: String) {
+        try {
+            if (stopped || isDestroyed || exchangeLearningBusy) return
+            val owner = ownerText.trim()
+            val assistant = assistantText.trim()
+            if (owner.length < 20 && assistant.length < 60) return
+            if (owner.isNotBlank() && MemoryCapturePolicy.isSensitive(owner.take(600))) return
+            exchangeLearningBusy = true
+            learnExecutor.execute {
+                try {
+                    if (stopped || isDestroyed) return@execute
+                    refreshBrainEndpoint()
+                    val key = secureVoicePrefs().getString("nvidia_api_key", "").orEmpty()
+                    val local = LocalEndpoint.resolve(settingsPrefs.getString("local_llm_endpoint", ""))
+                    if (key.isBlank() && local == null) return@execute
+                    val brain = NvidiaBrain(key, nvidiaConfig)
+                    val exchange = "Owner: ${owner.take(1200)}\nVyom: ${assistant.take(2400)}"
+                    val facts = LearnEngine.extractConversationFacts(exchange, brain)
+                    if (facts.isNotEmpty() && !isDestroyed) {
+                        try { memoryStore.addFacts(facts) } catch (_: Exception) { }
+                    }
+                } catch (_: Exception) {
+                    // Background personality learning is best-effort and silent.
+                } finally {
+                    exchangeLearningBusy = false
+                }
+            }
+        } catch (_: Exception) { }
+    }
+
+    // S: personality learning layer 2 - while Vyom is alive it keeps
+    // studying on its own (rotation topics: human nature, language,
+    // trends, knowledge), so idle/wake time is never wasted. STOP
+    // control halts a cycle immediately; failures stay silent.
+    private fun idleLearningCycle() {
+        if (stopped || isDestroyed || idleLearningActive) return
+        idleLearningActive = true
+        learnExecutor.execute {
+            try {
+                if (stopped || isDestroyed) return@execute
+                val topic = LearnEngine.nextTopic(settingsPrefs)
+                val notes = try { DeepResearcher.run(topic) } catch (_: Exception) { "" }
+                if (notes.isBlank() || stopped) return@execute
+                refreshBrainEndpoint()
+                val key = secureVoicePrefs().getString("nvidia_api_key", "").orEmpty()
+                val local = LocalEndpoint.resolve(settingsPrefs.getString("local_llm_endpoint", ""))
+                val brain = if (key.isNotBlank() || local != null) NvidiaBrain(key, nvidiaConfig) else null
+                val facts = LearnEngine.distill(topic, notes, brain)
+                if (facts.isNotEmpty() && !isDestroyed) {
+                    try { memoryStore.addFacts(facts) } catch (_: Exception) { }
+                    logControlAction("Idle learn", facts.size.toString(), "background")
+                }
+            } catch (_: Exception) {
+                // Silent by design: self-study must never disturb the owner.
+            } finally {
+                idleLearningActive = false
+            }
+        }
+    }
+
+    // S: WhatsApp-style call screen for Vyom-managed calls; the ending
+    // callback remembers the call (duration only - no number in memory
+    // facts, sensitivity rules keep PII out) and stamps last-call prefs.
+    private fun showVyomCallScreen(number: String) {
+        if (isDestroyed || isFinishing) return
+        try {
+            VyomCallScreen(this, number) { durationSec, connected ->
+                try {
+                    if (connected && durationSec > 0) {
+                        memoryStore.addFacts(
+                            listOf("(call) Vyom Calling se ${durationSec}s baat hui")
+                        )
+                    }
+                    settingsPrefs.edit()
+                        .putString("last_call_number", number)
+                        .putLong("last_call_duration", durationSec)
+                        .putLong("last_call_at", System.currentTimeMillis())
+                        .apply()
+                    logControlAction(
+                        "Vyom call $number",
+                        if (connected) "${durationSec}s" else "not-connected",
+                        "chat"
+                    )
+                } catch (_: Exception) { }
+            }.show()
+        } catch (_: Exception) { }
+    }
+
+    private fun learnFromLlm(message: String) {
+        if (message.length !in 20..600) return
+        if (MemoryCapturePolicy.isSensitive(message)) return
+        if (MemoryCapturePolicy.extract(message).isNotEmpty()) return
+        io.execute {
+            val facts = try {
+                // brain is function-local everywhere in this file; build one like the other sites.
+                NvidiaBrain(secureVoicePrefs().getString("nvidia_api_key", "").orEmpty(), nvidiaConfig)
+                    .extractFacts(message)
+            } catch (_: Exception) { emptyList<String>() }
+            if (facts.isNotEmpty()) runOnUiThread {
+                if (!isFinishing && !isDestroyed) memoryStore.addFacts(facts)
+            }
+        }
     }
 
     private fun sendMessage() {
@@ -4280,7 +5697,7 @@ class MainActivity : Activity() {
             scheduleGitHubCodingAgentMessage(codingItem, codingTask)
             return
         }
-        if (message.isNotBlank()) memoryStore.learnFrom(message)
+        if (message.isNotBlank()) { memoryStore.learnFrom(message); learnFromLlm(message); capturePrivacyRule(message) }
         chatInput.setText("")
         val item = ChatMessage(requestId, message, "queued").apply { attachment = consumed?.name }
         chatMessages.add(item)
@@ -4288,6 +5705,12 @@ class MainActivity : Activity() {
         persistChatMessages()
         renderChatMessages()
         if (consumed == null && dispatchDeviceAction(message, "chat", requestId) { reply ->
+                item.state = "done"; item.reply = reply
+                persistChatMessages(); renderChatMessages()
+                status.text = if (chatMessages.any { it.state == "queued" || it.state == "running" }) "VYOM  •  THINKING" else "VYOM  •  READY"
+                if (voiceRepliesEnabled && !voiceLoopEnabled) speakReply(reply)
+            }) return
+        if (consumed == null && dispatchNativeFastPath(message, "chat") { reply ->
                 item.state = "done"; item.reply = reply
                 persistChatMessages(); renderChatMessages()
                 status.text = if (chatMessages.any { it.state == "queued" || it.state == "running" }) "VYOM  •  THINKING" else "VYOM  •  READY"
@@ -4837,6 +6260,7 @@ class MainActivity : Activity() {
                     item.state = "done"
                     item.reply = reply
                     persistChatMessages()
+                    enqueueExchangeLearning(item.text, reply)
                     if (voiceLoopEnabled) {
                         voiceStateMachine.replyReady()
                         if (::voiceTranscript.isInitialized) voiceTranscript.text = ""
@@ -5172,7 +6596,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(14))
             background = GradientDrawable().apply {
-                setColor(0xFF131319.toInt())
+                setColor(0xFF0C0C11.toInt())
                 cornerRadius = dp(24).toFloat()
                 setStroke(dp(1), Color.argb(150, Color.red(accent), Color.green(accent), Color.blue(accent)))
             }
@@ -5211,7 +6635,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 background = GradientDrawable().apply {
-                    setColor(if (isActive) 0x332A2A38 else 0x1816161F)
+                    setColor(if (isActive) 0x33241C52 else 0x180C0C11)
                     cornerRadius = dp(12).toFloat()
                     if (isActive) setStroke(dp(1), Color.argb(120, Color.red(accent), Color.green(accent), Color.blue(accent)))
                 }
@@ -5339,9 +6763,9 @@ class MainActivity : Activity() {
                 textSize = 16f
                 setTextColor(Color.rgb(230, 237, 247))
                 setTextIsSelectable(true)
-                setPadding(dp(4), dp(8), dp(8), dp(8))
+                setPadding(dp(14), dp(10), dp(14), dp(10))
                 setLineSpacing(dp(4).toFloat(), 1f)
-                background = null
+                background = glassBubbleBg(24, Color.argb(110, 139, 92, 246))
             }
             replyBubble.maxWidth = (resources.displayMetrics.widthPixels * 0.92f).toInt()
             val replyBubbleRow = LinearLayout(this).apply {
@@ -5390,10 +6814,10 @@ class MainActivity : Activity() {
                 setTextColor(Color.WHITE)
                 setTextIsSelectable(true)
                 setPadding(dp(16), dp(8), dp(16), dp(8))
-                background = GradientDrawable().apply {
+                background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(0xFF0EA5E9.toInt(), 0xFF8B5CF6.toInt())).apply {
                     shape = GradientDrawable.RECTANGLE
-                    setColor(VyomTheme.SURFACE_USER_BUBBLE)
-                    cornerRadius = dp(16).toFloat()
+                    cornerRadius = dp(24).toFloat()
                 }
             }
             userBubble.maxWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt()
@@ -5670,8 +7094,8 @@ class MainActivity : Activity() {
 
     private fun voiceProvider(): TtsProvider {
         val prefs = secureVoicePrefs()
-        val androidFallback = AndroidTtsProvider(textToSpeech)
         val preset = prefs.getString("tts_voice_preset", "auto") ?: "auto"
+        val androidFallback = AndroidTtsProvider(textToSpeech, if (preset == "heavy") 0.72f else 1.0f)
         val elevenLabsId = when (preset) {
             "el_rachel" -> "21m00Tcm4TlvDq8ikWAM"
             "el_adam" -> "pNInz6obpgDQGcFmaJgB"
@@ -5692,6 +7116,7 @@ class MainActivity : Activity() {
             "sherpa" -> SherpaTtsProvider(this, androidFallback)
             "studio" -> voiceStudio
             "el_rachel", "el_adam" -> elevenLabs
+            "heavy" -> androidFallback
             // V2: Sherpa first — it self-routes Devanagari text and passes everything else down.
             else -> SherpaTtsProvider(this, voiceStudio)
         }
@@ -5986,6 +7411,16 @@ class MainActivity : Activity() {
                                         }
                                     }
                                 }) return@runOnUiThread
+                            if (dispatchNativeFastPath(recognized, "voice") { reply ->
+                                    item.state = "done"; item.reply = reply
+                                    persistChatMessages(); renderChatMessages()
+                                    if (voiceLoopEnabled && !voiceMuted && !voiceActionAckInFlight) speakReply(reply) {
+                                        if (voiceLoopEnabled && !voiceMuted) {
+                                            if (voiceStateMachine.state == VoiceState.SPEAKING) voiceStateMachine.speechFinished()
+                                            startVoiceInput()
+                                        }
+                                    }
+                                }) return@runOnUiThread
                             val normalized = recognized.trim().lowercase().replace(Regex("[.!?]+$"), "").trim()
                             val instantReply = when (normalized) {
                                 "hi", "hello", "hey vyom", "hi vyom", "hello vyom", "hey" -> "Haan, bolo. Main sun raha hoon."
@@ -6090,8 +7525,11 @@ class MainActivity : Activity() {
             return
         }
         memoryStore.learnFrom(prompt)
+        learnFromLlm(prompt)
+        capturePrivacyRule(prompt)
         val livePrompt = personaPrompt(prompt)
         voiceTtsProvider?.stop()
+        voiceTtsProvider = voiceProvider()
         nemotronLiveClient?.cancel()
         val client = NemotronLiveClient(key, modelId)
         nemotronLiveClient = client
@@ -6191,6 +7629,7 @@ class MainActivity : Activity() {
         liveStateLabel?.setTextColor(VyomDesignSpec.orbAccent(visualState))
         liveStateLabel?.contentDescription = "Live voice state: $state"
         liveVoiceOrb?.setOrbState(VyomDesignSpec.orbMode(visualState))
+        VyomOrbService.pushMode(VyomDesignSpec.orbMode(visualState))
     }
 
     private fun updateHomeOrbState() {
@@ -6204,6 +7643,11 @@ class MainActivity : Activity() {
             else -> VyomDesignSpec.orbAccent(VyomDesignSpec.OrbState.READY)
         }
         VyomOrbService.pushAccent(overlayAccent)
+        VyomOrbService.pushMode(when {
+            controlKillSwitch -> VyomDesignSpec.orbMode(VyomDesignSpec.OrbState.MUTED)
+            activeTask -> VyomDesignSpec.orbMode(VyomDesignSpec.OrbState.TASK_RUNNING)
+            else -> VyomDesignSpec.orbMode(VyomDesignSpec.OrbState.READY)
+        })
         when {
             controlKillSwitch -> orb.setOrbState(VyomDesignSpec.orbMode(VyomDesignSpec.OrbState.MUTED))
             activeTask -> orb.setOrbState(VyomDesignSpec.orbMode(VyomDesignSpec.OrbState.TASK_RUNNING))
@@ -6253,6 +7697,36 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleVyomOrbIntent(intent)
+    }
+
+    /** V: floating-orb quick actions (mic / STOP) land here from VyomOrbService. */
+    private fun handleVyomOrbIntent(intent: Intent?) {
+        if (intent == null) return
+        val stop = intent.getBooleanExtra("vyom_stop", false)
+        val voice = intent.getBooleanExtra("vyom_voice", false)
+        if (!stop && !voice) return
+        intent.removeExtra("vyom_stop")
+        intent.removeExtra("vyom_voice")
+        mainHandler.postDelayed({
+            if (isDestroyed) return@postDelayed
+            if (stop) {
+                activateControlKillSwitch()
+                updateHomeOrbState()
+            }
+            if (voice) {
+                if (!voiceLoopEnabled) {
+                    voiceLoopEnabled = true
+                    runCatching { voiceButton.text = "STOP LISTENING" }
+                }
+                startVoiceInput()
+            }
+        }, 500L)
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQUEST_RECORD_AUDIO) {
@@ -6272,6 +7746,14 @@ class MainActivity : Activity() {
             if (telecomGranted() && action != null) action() else {
                 traceSend("telecom", "permission-denied")
                 denied?.invoke()
+            }
+        } else if (requestCode == 9107) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                val msg = VyomCalling.register(this)
+                if (msg.startsWith("Vyom Calling registered")) settingsPrefs.edit().putBoolean("vyom_calling", true).apply()
+                android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show()
+            } else {
+                android.widget.Toast.makeText(this, "Phone permission nahi mili — Vyom Calling ON nahi hoga. App settings me Phone permission Allow karo.", android.widget.Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -7092,6 +8574,13 @@ class MainActivity : Activity() {
 
     private fun renderTasks() {
         val allTasks = tasksById.values.toList().asReversed()
+        // O: keep the daily-report snapshot fresh for VyomReportReceiver.
+        settingsPrefs.edit()
+            .putString("report_snapshot", AutopolisStatus.summarize(
+                allTasks.map { AutopolisStatus.TaskRow(it.optString("prompt", "Task"), it.optString("status", "queued")) },
+                emptyList(), null))
+            .putLong("report_snapshot_at", System.currentTimeMillis())
+            .apply()
         orbitHomeView?.setTaskSnapshots(allTasks.take(5).map { task ->
             val title = task.optString("prompt", "Task ${task.optString("id")}")
                 .lineSequence().firstOrNull().orEmpty().ifBlank { "Task ${task.optString("id")}" }
@@ -7500,8 +8989,9 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == ownerAuthRequest) {
-            if (pendingOwnerAuth && resultCode == RESULT_OK) setAutonomy(Autonomy.L3)
+            if (pendingOwnerAuth && resultCode == RESULT_OK) setAutonomy(pendingAuthLevel ?: Autonomy.L3)
             pendingOwnerAuth = false
+            pendingAuthLevel = null
             return
         }
         if (requestCode == REQUEST_ATTACH_CAMERA || requestCode == REQUEST_ATTACH_GALLERY || requestCode == REQUEST_ATTACH_FILES) {
@@ -7612,6 +9102,47 @@ class MainActivity : Activity() {
             } catch (_: Exception) { onResult("Could not launch $pkg.") }
         }
         return true
+    }
+
+    /** V: deterministic device commands (torch/volume/brightness/timer/settings) run instantly
+     * without an LLM round-trip. Exact-match gate stays in BrainPolicy, so conversation
+     * text can never trigger these by accident. */
+    private fun dispatchNativeFastPath(text: String, source: String, onResult: (String) -> Unit): Boolean {
+        val chain = BrainPolicy.nativeChain(text)
+        val single = if (chain == null) BrainPolicy.nativeAction(text) else null
+        if (chain == null && single == null) return false
+        if (controlKillSwitch || controlPrefs.getBoolean("kill_switch", false)) {
+            onResult("STOP CONTROL on hai — koi device action nahi hua.")
+            return true
+        }
+        authorize("Device command", false, onResult) {
+            if (chain != null) runNativeChain(chain, uiAgentGeneration, onResult)
+            else executeClassifiedDeviceAction(single!!, source, onResult)
+        }
+        return true
+    }
+
+    // V: S-class surfaces — layered obsidian glass with ice/violet gradients.
+    private fun glassBubbleBg(radiusDp: Int, strokeColor: Int): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dp(radiusDp).toFloat()
+        gradientType = GradientDrawable.LINEAR_GRADIENT
+        orientation = GradientDrawable.Orientation.TOP_BOTTOM
+        colors = intArrayOf(0xFF171126.toInt(), 0xE60C0C11.toInt())
+        setStroke(dp(1), strokeColor)
+    }
+
+    private fun chatBackdrop(): android.graphics.drawable.Drawable {
+        val base = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(0xFF150C26.toInt(), VyomDesignSpec.BACKGROUND))
+        val glow = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            colors = intArrayOf(0x3D8B5CF6, android.graphics.Color.TRANSPARENT)
+        }
+        val layer = android.graphics.drawable.LayerDrawable(arrayOf<android.graphics.drawable.Drawable>(base, glow))
+        layer.setLayerInset(1, -dp(150), -dp(220), -dp(150), dp(340))
+        return layer
     }
 
     private fun showTeachCommandDialog(
@@ -7739,7 +9270,7 @@ class MainActivity : Activity() {
                 }.show()
             return
         }
-        if (source == "voice" && action.operation in setOf(ActionEngine.Operation.VOLUME_DELTA, ActionEngine.Operation.VOLUME_SET, ActionEngine.Operation.BRIGHTNESS_SET, ActionEngine.Operation.TORCH)) {
+        if (source == "voice" && action.operation in setOf(ActionEngine.Operation.VOLUME_DELTA, ActionEngine.Operation.VOLUME_SET, ActionEngine.Operation.BRIGHTNESS_SET, ActionEngine.Operation.BRIGHTNESS_DELTA, ActionEngine.Operation.TORCH)) {
             voiceActionAckInFlight = true
             speakReply("Checking: " + action.name) {
                 voiceActionAckInFlight = false
@@ -7788,6 +9319,7 @@ class MainActivity : Activity() {
         }
         cancelPendingChatRender()
         mainHandler.removeCallbacksAndMessages(null)
+        learnExecutor.shutdownNow()
         stopVoiceInput(cancel = true)
         stopVoiceForegroundService()
         voiceTtsProvider?.stop()

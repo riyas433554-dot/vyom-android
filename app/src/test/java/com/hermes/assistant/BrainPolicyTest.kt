@@ -52,6 +52,8 @@ class BrainPolicyTest {
             DeviceActionSafetyPolicy.evaluate(false, ActionEngine.Risk.SAFE, autonomy = Autonomy.L1))
         assertEquals(DeviceActionSafetyPolicy.Decision.ALLOW,
             DeviceActionSafetyPolicy.evaluate(false, ActionEngine.Risk.CONFIRM, autonomy = Autonomy.L3))
+        assertEquals(DeviceActionSafetyPolicy.Decision.ALLOW,
+            DeviceActionSafetyPolicy.evaluate(false, ActionEngine.Risk.CONFIRM, autonomy = Autonomy.L4))
         Autonomy.entries.forEach {
             assertEquals(DeviceActionSafetyPolicy.Decision.STOP_CONTROL,
                 DeviceActionSafetyPolicy.evaluate(true, ActionEngine.Risk.CONFIRM, autonomy = it))
@@ -80,8 +82,12 @@ class BrainPolicyTest {
         assertEquals(confirm, UiAgentPolicy.ownerVerdict(allow, tap, Autonomy.L1))
         assertEquals(confirm, UiAgentPolicy.ownerVerdict(confirm, tap, Autonomy.L2))
         assertEquals(allow, UiAgentPolicy.ownerVerdict(allow, tap, Autonomy.L2))
-        assertEquals(allow, UiAgentPolicy.ownerVerdict(confirm, tap, Autonomy.L3))
+        // U: L3 keeps the validated verdict (consequential control steps
+        // still confirm); only L4 promotes CONFIRM to ALLOW.
+        assertEquals(confirm, UiAgentPolicy.ownerVerdict(confirm, tap, Autonomy.L3))
+        assertEquals(allow, UiAgentPolicy.ownerVerdict(confirm, tap, Autonomy.L4))
         assertEquals(reject, UiAgentPolicy.ownerVerdict(reject, tap, Autonomy.L3))
+        assertEquals(reject, UiAgentPolicy.ownerVerdict(reject, tap, Autonomy.L4))
     }
 
     @Test fun noDuplicateSideEffects() {

@@ -18,6 +18,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.ImageView
+import android.graphics.BitmapFactory
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.view.accessibility.AccessibilityEvent
@@ -56,6 +58,30 @@ class VyomAccessibilityService : AccessibilityService() {
     @Volatile private var lastOcrTargets: List<OcrItem> = emptyList()
     private var agentOverlayRoot: LinearLayout? = null
     private var agentOverlayStatus: TextView? = null
+    private var agentOverlayThumb: ImageView? = null
+    private val thumbHandler = Handler(Looper.getMainLooper())
+    private val thumbRunnable = object : Runnable {
+        override fun run() {
+            if (agentOverlayRoot == null) return
+            try {
+                captureFrameJpeg(720, 82) { bytes, _ ->
+                    if (bytes != null && agentOverlayRoot != null) {
+                        try {
+                            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            if (bmp != null) {
+                                val targetW = 240
+                                val targetH = (bmp.height * targetW / bmp.width.coerceAtLeast(1)).coerceIn(160, 520)
+                                val scaled = Bitmap.createScaledBitmap(bmp, targetW, targetH, true)
+                                if (scaled !== bmp) bmp.recycle()
+                                agentOverlayThumb?.setImageBitmap(scaled)
+                            }
+                        } catch (_: Exception) { }
+                    }
+                }
+            } catch (_: Exception) { }
+            thumbHandler.postDelayed(this, 2000L)
+        }
+    }
     private val agentOverlayTargetMarkers = mutableListOf<View>()
 
     override fun onServiceConnected() {
@@ -165,6 +191,126 @@ class VyomAccessibilityService : AccessibilityService() {
     fun showAgentFinished(message: String): Boolean =
         showAgentOverlay(message, listOf("CLOSE" to { hideAgentOverlay() }))
 
+    /** M: proactive report panel - Vyom surfaces a finding over whatever screen
+     *  the owner is on. The action button is owner-tapped; nothing runs silently. */
+    fun showReportPanel(message: String, actionLabel: String, onAction: () -> Unit): Boolean =
+        showAgentOverlay(message, listOf(actionLabel to onAction, "CLOSE" to { hideAgentOverlay() }))
+
+    /**
+     * V: rich content panel that Vyom opens itself (brain `panel` tool) over any
+     * app — title, readable body, optional image file, primary action. Replaces
+     * the old status-only stub for report-style surfaces.
+     */
+    fun showRichPanel(title: String, body: String, imagePath: String?, primaryLabel: String, onPrimary: () -> Unit): Boolean {
+        hideAgentOverlay()
+        val density = resources.displayMetrics.density
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((18 * density).toInt(), (12 * density).toInt(), (18 * density).toInt(), (14 * density).toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 26 * density
+                gradientType = GradientDrawable.LINEAR_GRADIENT
+                orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                colors = intArrayOf(0xFF1B142E.toInt(), 0xF0050508.toInt())
+                setStroke((1.5f * density).toInt(), 0xFF8B5CF6.toInt())
+            }
+            elevation = 10 * density
+        }
+        root.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0xFF38BDF8.toInt(), 0xFF8B5CF6.toInt(), 0xFFFBBF24.toInt())).apply {
+                cornerRadius = 3 * density
+            }
+        }, LinearLayout.LayoutParams(-1, (4 * density).toInt()).apply { bottomMargin = (10 * density).toInt() })
+        root.addView(TextView(this).apply {
+            text = title
+            textSize = 17f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, (8 * density).toInt())
+        }, LinearLayout.LayoutParams(-1, -2))
+        if (!imagePath.isNullOrBlank()) {
+            val bmp = runCatching {
+                android.graphics.BitmapFactory.decodeFile(imagePath)
+            }.getOrNull()
+            if (bmp != null) {
+                root.addView(ImageView(this).apply {
+                    setImageBitmap(bmp)
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                }, LinearLayout.LayoutParams(-1, (180 * density).toInt()).apply {
+                    bottomMargin = (10 * density).toInt()
+                })
+            }
+        }
+        val scroll = android.widget.ScrollView(this)
+        scroll.addView(TextView(this).apply {
+            text = body
+            textSize = 14f
+            setTextColor(0xFFE8ECF5.toInt())
+            setLineSpacing(0f, 1.25f)
+        })
+        root.addView(scroll, LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = (12 * density).toInt()
+            height = (resources.displayMetrics.heightPixels * 0.42f).toInt()
+        })
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        val primary = Button(this).apply {
+            text = primaryLabel
+            isAllCaps = false
+            textSize = 14f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 24 * density
+                colors = intArrayOf(0xFF38BDF8.toInt(), 0xFF8B5CF6.toInt())
+                gradientType = GradientDrawable.LINEAR_GRADIENT
+                orientation = GradientDrawable.Orientation.LEFT_RIGHT
+            }
+            setPadding((18 * density).toInt(), (10 * density).toInt(), (18 * density).toInt(), (10 * density).toInt())
+            setOnClickListener {
+                hideAgentOverlay()
+                onPrimary()
+            }
+        }
+        buttons.addView(primary, LinearLayout.LayoutParams(-2, -2))
+        val close = Button(this).apply {
+            text = "CLOSE"
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(0xFF9BA3B4.toInt())
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
+            setOnClickListener { hideAgentOverlay() }
+        }
+        buttons.addView(close, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (8 * density).toInt() })
+        root.addView(buttons, LinearLayout.LayoutParams(-1, -2))
+        val availableWidth = (resources.displayMetrics.widthPixels - (28 * density).toInt()).coerceAtLeast((260 * density).toInt())
+        val params = WindowManager.LayoutParams(
+            availableWidth.coerceAtMost((430 * density).toInt()),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = (40 * density).toInt()
+        }
+        return try {
+            (getSystemService(WINDOW_SERVICE) as WindowManager).addView(root, params)
+            agentOverlayRoot = root
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun hideAgentOverlay() {
         val manager = getSystemService(WINDOW_SERVICE) as WindowManager
         agentOverlayTargetMarkers.toList().forEach { marker ->
@@ -177,6 +323,8 @@ class VyomAccessibilityService : AccessibilityService() {
         }
         agentOverlayRoot = null
         agentOverlayStatus = null
+        agentOverlayThumb = null
+        thumbHandler.removeCallbacks(thumbRunnable)
     }
 
     private fun addAgentTargetMarker(x: Int, y: Int, label: String): Boolean {
@@ -189,7 +337,7 @@ class VyomAccessibilityService : AccessibilityService() {
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 setShape(GradientDrawable.OVAL)
-                setColor(0xE622D3EE.toInt())
+                setColor(0xE638BDF8.toInt())
                 setStroke((2 * density).toInt().coerceAtLeast(1), Color.WHITE)
             }
             elevation = 12 * density
@@ -219,9 +367,9 @@ class VyomAccessibilityService : AccessibilityService() {
             orientation = LinearLayout.VERTICAL
             setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
             background = GradientDrawable().apply {
-                setColor(0xF0101A2E.toInt())
+                setColor(0xF0050508.toInt())
                 cornerRadius = 18 * density
-                setStroke((1 * density).toInt(), 0xFF22D3EE.toInt())
+                setStroke((1 * density).toInt(), 0xFF38BDF8.toInt())
             }
             elevation = 8 * density
         }
@@ -232,6 +380,17 @@ class VyomAccessibilityService : AccessibilityService() {
             setPadding(0, 0, 0, (8 * density).toInt())
         }
         root.addView(status, LinearLayout.LayoutParams(-1, -2))
+        // U: live mini pop-up of the controlled app (owner asked for the
+        // floating-app feel, as small as possible). Thumbnail only -
+        // real control still happens on the phone UI itself, and taps
+        // elsewhere on the screen never break the automation.
+        val thumb = ImageView(this).apply {
+            setBackgroundColor(0xFF0C0C11.toInt())
+            scaleType = ImageView.ScaleType.CENTER_CROP
+        }
+        root.addView(thumb, LinearLayout.LayoutParams(-1, (150 * density).toInt()).apply {
+            bottomMargin = (8 * density).toInt()
+        })
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
@@ -249,7 +408,7 @@ class VyomAccessibilityService : AccessibilityService() {
         root.addView(buttons, LinearLayout.LayoutParams(-1, -2))
         val availableWidth = (resources.displayMetrics.widthPixels - (32 * density).toInt()).coerceAtLeast((220 * density).toInt())
         val params = WindowManager.LayoutParams(
-            availableWidth.coerceAtMost((280 * density).toInt()),
+            availableWidth.coerceAtMost((340 * density).toInt()),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -264,6 +423,10 @@ class VyomAccessibilityService : AccessibilityService() {
             (getSystemService(WINDOW_SERVICE) as WindowManager).addView(root, params)
             agentOverlayRoot = root
             agentOverlayStatus = status
+            agentOverlayThumb = thumb
+            if (getSharedPreferences("vyom_settings", MODE_PRIVATE).getBoolean("control_bubble", true)) {
+                thumbHandler.post(thumbRunnable)
+            }
             true
         } catch (_: Exception) {
             false
@@ -532,6 +695,37 @@ class VyomAccessibilityService : AccessibilityService() {
         return rect
     }
 
+    /**
+     * T: joined visible text (capped traversal) for the lock-screen
+     * privacy gate in the sight loops. Best-effort: any failure returns
+     * null and the caller proceeds - this is a safety net, not a wall.
+     */
+    fun visibleTextSample(): String? {
+        return try {
+            val root = rootInActiveWindow ?: return null
+            val out = StringBuilder()
+            val queue = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
+            queue.add(root)
+            var visited = 0
+            while (queue.isNotEmpty() && visited < 200 && out.length < 4000) {
+                val node = queue.removeFirst()
+                visited++
+                if (node.isPassword) out.append("[password] ")
+                val nodeText = node.text?.toString()?.trim().orEmpty()
+                if (nodeText.isNotEmpty()) out.append(nodeText).append('\n')
+                val desc = node.contentDescription?.toString()?.trim().orEmpty()
+                if (desc.isNotEmpty()) out.append(desc).append('\n')
+                for (i in 0 until node.childCount) {
+                    val child = node.getChild(i) ?: continue
+                    queue.add(child)
+                }
+            }
+            out.toString().take(4000).ifBlank { null }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun swipeOcrTarget(expectedFingerprint: String, direction: String, durationMs: Long = 350L): Boolean {
         val rect = freshSafeOcrBounds(expectedFingerprint) ?: return false
         val insetX = rect.width() * 0.12f
@@ -627,6 +821,60 @@ class VyomAccessibilityService : AccessibilityService() {
             else -> return false
         }
         return dispatchPath(x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat(), duration)
+    }
+
+    /**
+     * P: fast single-frame JPEG capture for the live ScreenSight loop.
+     * Same app/STOP gates as captureLocalScreenshot, but returns scaled
+     * JPEG bytes directly (no PNG file IO) so ~3 fps is sustainable.
+     */
+    fun captureFrameJpeg(maxDim: Int, quality: Int, onResult: (ByteArray?, String?) -> Unit) {
+        if (!isCurrentAppAllowed()) { onResult(null, "App access is OFF or STOP CONTROL is ON."); return }
+        if (Build.VERSION.SDK_INT < 30) { onResult(null, "Screenshot requires Android 11 or newer."); return }
+        val rootAtCapture = rootInActiveWindow
+        if (!isCurrentAppAllowed(rootAtCapture)) { onResult(null, "Current app is not enabled."); return }
+        val windowIdAtCapture = rootAtCapture?.windowId ?: -1
+        val activeWindowBounds = if (Build.VERSION.SDK_INT >= 34 && windowIdAtCapture >= 0) {
+            windows.firstOrNull { it.id == windowIdAtCapture }?.let { window ->
+                android.graphics.Rect().also { window.getBoundsInScreen(it) }.takeIf { !it.isEmpty }
+            }
+        } else null
+        val callback = object : TakeScreenshotCallback {
+            override fun onSuccess(screenshot: ScreenshotResult) {
+                var bitmap: Bitmap? = null
+                var scaled: Bitmap? = null
+                try {
+                    bitmap = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
+                        ?: throw IllegalStateException("Screenshot buffer unavailable")
+                    val src = bitmap!!
+                    val longest = maxOf(src.width, src.height)
+                    val frame = if (longest > maxDim) {
+                        val scale = maxDim.toFloat() / longest.toFloat()
+                        val nw = (src.width * scale).toInt().coerceAtLeast(1)
+                        val nh = (src.height * scale).toInt().coerceAtLeast(1)
+                        Bitmap.createScaledBitmap(src, nw, nh, true).also { scaled = it }
+                    } else src
+                    val out = java.io.ByteArrayOutputStream()
+                    val ok = frame.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(10, 95), out)
+                    if (!ok) throw IllegalStateException("JPEG encode failed")
+                    onResult(out.toByteArray(), null)
+                } catch (e: Exception) {
+                    onResult(null, e.message ?: "Frame capture failed.")
+                } finally {
+                    try { scaled?.recycle() } catch (_: Exception) { }
+                    try { bitmap?.recycle() } catch (_: Exception) { }
+                    try { screenshot.hardwareBuffer.close() } catch (_: Exception) { }
+                }
+            }
+            override fun onFailure(errorCode: Int) {
+                onResult(null, if (errorCode == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW) "Secure window screenshot blocked by Android." else "Frame capture failed (code $errorCode).")
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 34 && windowIdAtCapture >= 0 && activeWindowBounds != null) {
+            takeScreenshotOfWindow(windowIdAtCapture, mainExecutor, callback)
+        } else {
+            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, callback)
+        }
     }
 
     fun captureLocalScreenshot(onResult: (File?, android.graphics.Rect?, String?) -> Unit) {

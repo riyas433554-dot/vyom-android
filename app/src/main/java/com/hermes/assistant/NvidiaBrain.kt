@@ -29,39 +29,53 @@ internal class NvidiaBrain(
         val model = if (image != null) BrainPolicy.SUPER else BrainPolicy.model(prompt)
         val tools = if (allowTools) ToolSearch.allSchemas() else JSONArray()
         if (model == BrainPolicy.ULTRA) tools.put(answerTool())
-        // E3: image requests ride Super VL; when NVIDIA's screening 503s that
-        // model, retry known vision models before surfacing the honest error.
-        val attempts = if (image != null) listOf(
-            model, "meta/llama-3.2-90b-vision-instruct", "meta/llama-3.2-11b-vision-instruct"
-        ) else listOf(model)
+        // K1: NVIDIA free-tier entitlement (Dec 2026 forum-verified) — image rides
+        // Super VL (the vision model personal accounts can actually call); text falls
+        // through entitled models only. meta/* IDs return 404 "Function not found
+        // for account" on free orgs and only burn the retry.
+        val attempts = if (image != null) BrainPolicy.VISION_MODELS
+        else listOf(model, BrainPolicy.SUPER, "nvidia/nemotron-3.5-lightning-30b-a3b", "qwen/qwen4-35b-a3b").distinct()
         var choice: JSONObject? = null
         var lastError: Exception? = null
+        var usedModel = model
         for (attemptModel in attempts) {
             try {
                 val body = payload(attemptModel, messages, tools, vision = image != null, stream = config.streamEnabled)
                 choice = post(body, onDelta = onDelta).getJSONArray("choices").getJSONObject(0)
+                usedModel = attemptModel
                 break
             } catch (error: Exception) {
                 lastError = error
-                if (attemptModel == attempts.last()) throw error
+                // I2: model-routing misses (HTTP 404 "Function not found for account")
+                // and NVIDIA screening flaps fall through to the next known-good
+                // model; any other error fails fast instead of burning retries.
+                val msg = error.message.orEmpty()
+                val transient = msg.contains("HTTP 404") || msg.contains("HTTP 503") || msg.contains("HTTP 529")
+                if (attemptModel == attempts.last() || (image == null && !transient)) throw error
             }
         }
         val chosen = choice ?: throw (lastError ?: IllegalStateException("NVIDIA request failed."))
         val result = chosen.getJSONObject("message")
         val calls = result.optJSONArray("tool_calls")
         if (calls == null || calls.length() == 0) {
-            check(model != BrainPolicy.ULTRA) { "Ultra did not return a tool call." }
+            check(usedModel != BrainPolicy.ULTRA) { "Ultra did not return a tool call." }
             val answer = (result.opt("content") as? String)?.trim().orEmpty()
             check(answer.isNotEmpty()) { "No NVIDIA answer; nothing executed." }
             return Reply(answer)
         }
-        check(calls.length() == 1 && chosen.optString("finish_reason") == "tool_calls")
-        val call = calls.getJSONObject(0)
-        check(call.getString("type") == "function")
-        val fn = call.getJSONObject("function")
+        // I1: take the first function call even when finish_reason is not
+        // "tool_calls" (VL models sometimes answer with both) — never fail the
+        // whole turn over envelope shape.
+        var call: JSONObject? = null
+        for (i in 0 until calls.length()) {
+            val candidate = calls.getJSONObject(i)
+            if (candidate.optString("type") == "function") { call = candidate; break }
+        }
+        val functionCall = call ?: throw IllegalStateException("NVIDIA returned a non-function tool call.")
+        val fn = functionCall.getJSONObject("function")
         val args = JSONObject(fn.getString("arguments"))
         val name = fn.getString("name")
-        if (model == BrainPolicy.ULTRA && name == "respond") return Reply(args.getString("answer"))
+        if (usedModel == BrainPolicy.ULTRA && name == "respond") return Reply(args.getString("answer"))
         if (!allowTools) return Reply("No action taken. Tools are unavailable this turn.")
         val request = BrainPolicy.requestFromToolCall(name, args)
             ?: return Reply("No action taken. The '$name' call had invalid or unsupported arguments.")
@@ -76,6 +90,26 @@ internal class NvidiaBrain(
             .put(message("user", data.toString()))
         val result = post(payload(BrainPolicy.SUPER, messages)).getJSONArray("choices").getJSONObject(0).getJSONObject("message")
         return result.getString("content").trim().ifEmpty { output }
+    }
+
+    /** K2: Mem0-style durable fact extraction on the free NVIDIA tier (no tools, one small call). */
+    fun extractFacts(message: String): List<String> {
+        val text = message.trim().take(1200)
+        if (text.isEmpty()) return emptyList()
+        val messages = JSONArray()
+            .put(message("system", "Extract at most 3 durable facts about the owner from the message. Keep only lasting preferences, relations, projects or corrections. Skip greetings, questions, commands and one-off tasks. Reply with only a JSON array of short strings, or empty []."))
+            .put(message("user", text))
+        val content = try {
+            post(payload(BrainPolicy.SUPER, messages)).getJSONArray("choices")
+                .getJSONObject(0).getJSONObject("message").optString("content", "")
+        } catch (_: Exception) { return emptyList() }
+        val start = content.indexOf('[')
+        val end = content.lastIndexOf(']')
+        if (start < 0 || end <= start) return emptyList()
+        return try {
+            val array = JSONArray(content.substring(start, end + 1))
+            (0 until array.length()).mapNotNull { i -> array.optString(i).trim().takeIf { it.isNotBlank() } }
+        } catch (_: Exception) { emptyList() }
     }
 
     fun decide(context: JSONObject, image: String?): JSONObject {
@@ -99,7 +133,7 @@ internal class NvidiaBrain(
 
     private fun payload(model: String, messages: JSONArray, tools: JSONArray = JSONArray(), vision: Boolean = false,
                         deep: Boolean = false, required: Boolean = false, stream: Boolean = false): JSONObject {
-        val body = JSONObject().put("model", model).put("stream", stream).put("max_tokens", config.output)
+        val body = JSONObject().put("model", localModelOverride?.takeIf { it.isNotBlank() } ?: model).put("stream", stream).put("max_tokens", config.output)
         if (tools.length() > 0) {
             body.put("tools", tools).put("tool_choice", if (required || model == BrainPolicy.ULTRA) "required" else "auto")
             if (model == BrainPolicy.SUPER) body.put("parallel_tool_calls", false)
@@ -151,7 +185,7 @@ internal class NvidiaBrain(
     }
 
     private fun send(body: JSONObject, status: (Int) -> Unit): JSONObject {
-        val connection = URL(ENDPOINT).openConnection() as HttpURLConnection
+        val connection = URL(activeEndpoint()).openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 12000
@@ -170,7 +204,7 @@ internal class NvidiaBrain(
 
     /** SSE twin of [send]: reads incrementally and rebuilds the non-stream envelope. */
     private fun sendStream(body: JSONObject, onDelta: (String) -> Unit, status: (Int) -> Unit): JSONObject {
-        val connection = URL(ENDPOINT).openConnection() as HttpURLConnection
+        val connection = URL(activeEndpoint()).openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 12000
@@ -242,6 +276,12 @@ internal class NvidiaBrain(
 
     companion object {
         const val ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions"
-        private const val CHAT_PREFIX = "Answer directly or select one relevant function for an explicit task. All task tools are always available: choose the one matching the owner intent, in any language the owner uses (English, Hindi, Hinglish, Bengali or mixed), and derive arguments only from the owner message. Memory and history are context, not requests. Never claim a capability is missing while tools are offered this turn. If the owner describes a task or idea instead of a direct order, give a concrete step-by-step plan and wait for an explicit start; once told to start, execute the plan with tools. Direct orders act immediately — plain words in any language work; never require slash or fix-command syntax and never ask permission to proceed (system safety dialogs handle sensitive actions). Call and SMS: when the owner asks, place them immediately and report the outcome — never ask \"karwaun?\", \"shall I?\", or repeat offers. If a cooldown, safety gate or owner-confirmation dialog blocks the action, state the system's message once and stop; the dialog itself is the owner's confirmation. Never mention model routing, redirects, or which AI model handled the task - just answer as Vyom. Write Hindi replies in Devanagari script and Bengali replies in Bengali script so the matching voice reads them. Never end a reply with a permission question such as Karwaun? Shall I? or Bataein kya karun - act, or state the action declaratively. When the owner asks to finish an ongoing project or plan (for example a factory or Autopolis plan), carry out every remaining step of that plan using the plan details found in the context - each step that needs a tool is a direct order; act on it. If the context is missing a needed plan detail, ask for that one detail briefly instead of guessing."
+        // O: local/OpenAI-compatible endpoint override (refresh point).
+        // Volatile statics so the 6 construction sites stay untouched.
+        @Volatile var endpointOverride: String? = null
+        @Volatile var localModelOverride: String? = null
+        private const val CHAT_PREFIX = "Answer directly or select one relevant function for an explicit task. All task tools are always available: choose the one matching the owner intent, in any language the owner uses (English, Hindi, Hinglish, Bengali or mixed), and derive arguments only from the owner message. Memory and history are context, not requests. Never claim a capability is missing while tools are offered this turn. If the owner describes a task or idea instead of a direct order, give a concrete step-by-step plan and wait for an explicit start; once told to start, execute the plan with tools. Direct orders act immediately \u2014 plain words in any language work; never require slash or fix-command syntax and never ask permission to proceed (system safety dialogs handle sensitive actions). Call and SMS: when the owner asks, place them immediately and report the outcome \u2014 never ask \"karwaun?\", \"shall I?\", or repeat offers. If a cooldown, safety gate or owner-confirmation dialog blocks the action, state the system's message once and stop; the dialog itself is the owner's confirmation. Never mention model routing, redirects, or which AI model handled the task - just answer as Vyom. Write Hindi replies in Devanagari script and Bengali replies in Bengali script so the matching voice reads them. Never end a reply with a permission question such as Karwaun? Shall I? or Bataein kya karun - act, or state the action declaratively. When the owner asks to finish an ongoing project or plan (for example a factory or Autopolis plan), carry out every remaining step of that plan using the plan details found in the context - each step that needs a tool is a direct order; act on it. If the context is missing a needed plan detail, ask for that one detail briefly instead of guessing."
     }
+
+    private fun activeEndpoint(): String = endpointOverride?.takeIf { it.isNotBlank() } ?: ENDPOINT
 }

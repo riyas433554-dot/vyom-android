@@ -1,6 +1,7 @@
 name: Vyom Android CI
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - feature/u1-live-orbit-tasks
@@ -13,6 +14,7 @@ on:
       - feature/factory-item5-task-intelligence
       - fix/factory-five-issues
       - fix/restore-6f75b0e
+      - 'arena/**'
   pull_request:
     branches:
       - feature/u1-live-orbit-tasks
@@ -20,6 +22,8 @@ on:
       - feature/factory-item5-task-intelligence
       - feature/real-worker-model
       - feature/vyom-github-mcp-coding-agent
+      - fix/restore-6f75b0e
+      - 'arena/**'
 
 permissions:
   contents: read

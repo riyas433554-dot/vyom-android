@@ -78,7 +78,8 @@ internal class VyomAutonomyScreen(
         ), 4)
         frame.addToBody(frame.note(
             "L2 is the default: known reversible navigation proceeds, irreversible actions always ask. " +
-                "L3 needs a device lock; STOP CONTROL can still disable every device action."
+                "L3 needs a device lock and still asks before consequential Android-control steps. " +
+                "L4 needs a device lock too and auto-runs even full Android control; STOP CONTROL, privacy rules and no-go zones always apply."
         ), 4)
         frame.show()
     }
@@ -97,8 +98,13 @@ internal class VyomAutonomyScreen(
             ),
             LevelOption(
                 Autonomy.L3,
-                "L3 · NO ACTION PROMPTS",
-                "No action prompts. STOP CONTROL and app/access limits still apply. Requires a device lock."
+                "L3 · ASK FOR ANDROID-CONTROL STEPS",
+                "Normal tools run without prompts, but consequential screen-control steps (send, call, delete) still ask. STOP CONTROL and access limits apply. Requires a device lock."
+            ),
+            LevelOption(
+                Autonomy.L4,
+                "L4 · FULL AUTO (HIGHLY ADVANCED)",
+                "Everything auto - including full Android control. Policy no-go zones (secrets/passwords, locked or personal-denied chats, apps without permission, Render env keys) still block at every level. Requires a device lock."
             )
         )
     }
