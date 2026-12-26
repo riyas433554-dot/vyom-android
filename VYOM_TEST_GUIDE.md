@@ -254,3 +254,17 @@ U10 | naye number par CALL/SMS (L4 par bhi) | confirm ayega hi - ye suraksha rul
 9. "aaj India me kya trending hai" -> jawab ke saath background learning bhi honi chahiye (Memory me naye facts).
 10. Settings > Autonomy > L4 ON karke: "torch on karo" phir "screen dikhao" -> bina confirm hona chahiye; L3 par screen-control steps par confirm aana chahiye.
 11. STOP CONTROL dabao -> upar wale saare kaam rukne chahiye, phir STOP hatao.
+
+## Batch V rows (native fast path, UI-agent fix, Sherpa HI+EN voices, orb rebuild, rich panel, calling toggle, S-class surfaces)
+V1 | native fast path | chat me ek-ek karke bhejo: "flashlight on", "flashlight off", "torch band karo", "mute karo", "volume kam karo", "do minute ka timer lagao" | har command turant chale (torch jal-bujhe, mute ho, timer lage) — "native call invalid arguments" errors nahi aane chahiye. TALK se bolne par bhi chalega.
+V2 | UI agent app launch | (Accessibility ON + YouTube allowed) chat me "YouTube me trending search kholo" | Vyom pehle YouTube kholega, phir andar khud tap/swipe/scroll karke trending search tak jayega. "From Vyom only app launch possible" wala dead-end nahi aana chahiye.
+V3 | UI agent stale tolerance | koi screen-control kaam chalao, beech me keyboard kholo/band karo | jab tak app wahi hai kaam abort NAHI hona chahiye — target control nayi screen par dobara milega. App sach me badal jaye tabhi stale rukega.
+V4 | Hindi voice (transliteration) | Voice preset "Hindi Offline" ya "Vyom Auto" karo, DOWNLOAD HINDI+ENGLISH VOICE dabao (130 MB ek baar), phir Roman Hinglish me jawab bulwao ("ek line bolo mujhe") | Sherpa Hindi awaz aani chahiye (text Devanagari me badal kar bolta hai), Android feeki awaz NAHI. Status line: "Sherpa local: HI ready".
+V5 | English voice | preset Auto/Hindi Offline par English jawab bulwao ("explain photosynthesis in one line") | English jawab bhi local Sherpa (lessac) awaz me aaye, status "EN ready".
+V6 | voice input languages | settings me STT LANGUAGE cycle karke HINDI / ENGLISH / BENGALI chuno, DOWNLOAD STT MODEL dabao (42 MB), phir TALK dabakar bolo | chuni bhasha me Vyom sunega. App khulte hi model background me pre-download hota hai isliye pehli baar se sunna chahiye.
+V7 | orb overlay naya | chat me "orb overlay on karo" | orb me harkat: ghoomta dashed ring, orbit dots, waveform bars, state-rang. Tap = quick panel (Bolo/Chat/STOP); Bolo = Vyom sunega shuru; STOP = STOP CONTROL; drag = move; der dabao (long-press) = app khulega.
+V8 | panel tool | Vyom se bolo: "ek panel khol kar report dikhao: game ready hai" | kisi bhi screen ke upar bada obsidian panel: gradient strip, title, saaf text, OPEN VYOM + CLOSE. (Dhokha-patti nahi: sirf /panel type mat karna, Vyom ko bolna hai.)
+V9 | Vyom Calling toggle | Settings hub > CONNECTORS > VYOM CALLING > TOGGLE dabao | pehli baar phone permission mangega — Allow karo; Vyom Calling khud ON hoga, status "ON (registered)", toast dikhega. Phir "9876543210 par call karo" se WhatsApp-jaisi call screen.
+V10 | design surfaces | pura app ghumao: chat background violet glow, user bubble ice-violet gradient, Vyom jawab glass card, composer pill, home gradient strip, dock me gol gradient voice button | layout-level naya look (sirf rang nahi). Logo unchanged.
+V11 | Heavy preset samajh | preset Heavy chuno, kuch bulwao | gehri bhari Android pitch (0.72) — ye preset jaan-boojh kar Android par hai; asal human voice ke liye Auto/Hindi Offline (Sherpa) use karo.
+V12 | STOP regression | STOP CONTROL ON karke V1/V2/V8 try karo | sab rukne chahiye; STOP hatao to sab wapas chalega.

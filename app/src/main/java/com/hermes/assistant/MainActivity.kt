@@ -393,7 +393,9 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xD90C0C11.toInt())
+                gradientType = GradientDrawable.LINEAR_GRADIENT
+                orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                colors = intArrayOf(0xFF171126.toInt(), 0xD90C0C11.toInt())
                 cornerRadius = dp(34).toFloat()
                 setStroke(dp(1), Color.argb(115, Color.red(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan")), Color.green(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan")), Color.blue(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan"))))
             }
@@ -408,6 +410,13 @@ class MainActivity : Activity() {
             textSize = if (label == "◉") 22f else 10f
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             setTextColor(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan"))
+            if (label == "◉") {
+                background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(0xFF38BDF8.toInt(), 0xFF8B5CF6.toInt())).apply {
+                    shape = GradientDrawable.OVAL
+                }
+                setTextColor(Color.WHITE)
+            }
             setOnClickListener { action() }
         }
         chatTab = dockItem("Chat") { showTab(false) }
@@ -448,6 +457,7 @@ class MainActivity : Activity() {
         transcriptScroll = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
+            background = chatBackdrop()
             addView(chatMessageList, FrameLayout.LayoutParams(-1, -2))
         }
         chatMessageList.addView(transcript, LinearLayout.LayoutParams(-1, -2))
@@ -465,13 +475,8 @@ class MainActivity : Activity() {
             maxLines = 5
             isVerticalScrollBarEnabled = true
             gravity = Gravity.TOP or Gravity.START
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                setColor(Color.rgb(23, 23, 31))
-                cornerRadius = dp(14).toFloat()
-                setStroke(dp(1), Color.argb(100, 90, 90, 110))
-            }
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = null // V: the composer pill below frames the input now
         }
         sendButton = Button(this).apply {
             text = "SEND"
@@ -550,6 +555,13 @@ class MainActivity : Activity() {
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.BOTTOM
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(28).toFloat()
+                setColor(0xE612101C.toInt())
+                setStroke(dp(1), Color.argb(150, 139, 92, 246))
+            }
+            setPadding(dp(6), dp(6), dp(6), dp(6))
             addView(attachButton, LinearLayout.LayoutParams(-2, dp(48)))
             addView(chatInput, LinearLayout.LayoutParams(0, -2, 1f))
             addView(sendButton, LinearLayout.LayoutParams(-2, dp(48)))
@@ -704,20 +716,55 @@ class MainActivity : Activity() {
         }
         settingsContent.addView(voicePresetButton, LinearLayout.LayoutParams(-1, dp(44)))
         settingsContent.addView(Button(this).apply {
-            text = "DOWNLOAD HINDI VOICE · 75 MB"
-            contentDescription = "Pre-download the offline Hindi voice model"
+            text = "DOWNLOAD HINDI+ENGLISH VOICE · 130 MB"
+            contentDescription = "Pre-download the offline Hindi and English voice models"
             setOnClickListener {
                 val provider = voiceProvider()
                 if (provider is SherpaTtsProvider) {
                     val button = this
                     button.text = "DOWNLOADING HINDI VOICE…"
                     provider.prefetch { message ->
-                        button.text = "DOWNLOAD HINDI VOICE · 75 MB"
+                        button.text = "DOWNLOAD HINDI+ENGLISH VOICE · 130 MB"
                         status.text = message
                         if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = voiceProvider().status()
                     }
                 } else {
                     status.text = "Set VOICE to Vyom Auto or Hindi Offline first."
+                }
+            }
+        }, LinearLayout.LayoutParams(-1, dp(44)))
+        settingsContent.addView(Button(this).apply {
+            fun sttLabel(): String = when (secureVoicePrefs().getString("stt_language_code", "").orEmpty().lowercase().take(2)) {
+                "hi" -> "STT LANGUAGE: HINDI"; "en" -> "STT LANGUAGE: ENGLISH"; "bn" -> "STT LANGUAGE: BENGALI"; else -> "STT LANGUAGE: AUTO (HINDI)"
+            }
+            text = sttLabel()
+            contentDescription = "Choose speech recognition language"
+            setOnClickListener {
+                val cur = secureVoicePrefs().getString("stt_language_code", "").orEmpty().lowercase().take(2)
+                val next = when (cur) { "hi" -> "en"; "en" -> "bn"; "bn" -> ""; else -> "hi" }
+                secureVoicePrefs().edit().putString("stt_language_code", next).apply()
+                text = sttLabel()
+            }
+        }, LinearLayout.LayoutParams(-1, dp(44)))
+        settingsContent.addView(Button(this).apply {
+            text = "DOWNLOAD STT MODEL · 42 MB"
+            contentDescription = "Pre-download the offline speech model for the selected STT language"
+            setOnClickListener {
+                val button = this
+                val langPref = secureVoicePrefs().getString("stt_language_code", "").orEmpty().lowercase()
+                val lang = when { langPref.startsWith("en") -> "en"; langPref.startsWith("bn") -> "bn"; else -> "hi" }
+                val langName = when (lang) { "en" -> "ENGLISH"; "bn" -> "BENGALI"; else -> "HINDI" }
+                button.text = "DOWNLOADING $langName STT…"
+                io.execute {
+                    val ok = runCatching {
+                        val stt = VoskOfflineStt(this@MainActivity, lang)
+                        try { stt.prepare { } } finally { stt.close() }
+                    }.getOrDefault(false)
+                    mainHandler.post {
+                        button.text = "DOWNLOAD STT MODEL · 42 MB"
+                        status.text = if (ok) "Offline $langName STT ready — bina net sunega." else "STT model download fail — net check karke dobara dabao."
+                        if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = voiceProvider().status()
+                    }
                 }
             }
         }, LinearLayout.LayoutParams(-1, dp(44)))
@@ -1690,7 +1737,18 @@ class MainActivity : Activity() {
                 if (provider is SherpaTtsProvider) provider.prefetch { }
             }
         }
+        // V: pre-download the offline STT model at first run. It used to download only
+        // while the owner was already speaking, so early words were lost ("sun nahi pa raha").
+        io.execute {
+            runCatching {
+                val langPref = secureVoicePrefs().getString("stt_language_code", "").orEmpty().lowercase()
+                val lang = when { langPref.startsWith("en") -> "en"; langPref.startsWith("bn") -> "bn"; else -> "hi" }
+                val stt = VoskOfflineStt(this, lang)
+                try { stt.prepare { } } finally { stt.close() }
+            }
+        }
         chatReady = true
+        handleVyomOrbIntent(intent)
         sendButton.isEnabled = true
         if (api.hasPairingCode()) {
             status.text = "VYOM  •  RECONNECTING"
@@ -1725,6 +1783,12 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(2), dp(4), dp(2), dp(8))
         }
+        content.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(VyomDesignSpec.CYAN, VyomDesignSpec.VIOLET, VyomDesignSpec.AMBER)).apply {
+                cornerRadius = dp(3).toFloat()
+            }
+        }, LinearLayout.LayoutParams(dp(96), dp(4)).apply { bottomMargin = dp(10) })
         content.addView(TextView(this).apply {
             text = "Good to see you"
             textSize = 21f
@@ -1743,9 +1807,11 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xC70C0C11.toInt())
+                gradientType = GradientDrawable.LINEAR_GRADIENT
+                orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                colors = intArrayOf(0xFF1B142E.toInt(), 0xC70C0C11.toInt())
                 cornerRadius = dp(VyomTheme.RADIUS_CHAT_DP).toFloat()
-                setStroke(dp(1), Color.argb(140, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
+                setStroke(dp(1), Color.argb(170, 139, 92, 246))
             }
             setPadding(dp(10), dp(2), dp(4), dp(2))
         }
@@ -2571,7 +2637,7 @@ class MainActivity : Activity() {
                 if (hasEditableField && visionEnabled) updateProgress("Text input is open • screenshot/OCR sharing disabled; using accessibility controls.")
                 val allowedApps = uiAgentAllowedApps().filterNot { it.first == packageName }
                 val foreground = planningObservation.foregroundPackage
-                if (service.screenObservation() != planningObservation || stopped || !AppAccessPolicy.isAllowed(this, foreground)) {
+                if (service.screenObservation().foregroundPackage != planningObservation.foregroundPackage || stopped || !AppAccessPolicy.isAllowed(this, foreground)) {
                     finish("Stale observation or STOP; no action taken.")
                     return
                 }
@@ -2579,10 +2645,11 @@ class MainActivity : Activity() {
                     .put("allowed_apps", JSONArray(allowedApps.sortedByDescending { goal.contains(it.second, true) }
                         .take(24).map { "${it.second.take(50)}: ${it.first}" }))
                     .put("ocr_targets", JSONArray(ocrTargets.take(15).map { "[${it.index}] ${it.text.take(80)}" }))
+                    .put("planner_note", if (ownScreen) "Foreground app is Vyom itself. Your FIRST action must be open_app of the target app; never tap or search inside Vyom." else "")
                 val canUseVision = exception && visionEnabled && !hasEditableField && ocrError.isNullOrBlank()
                 val planWithFile: (File?, android.graphics.Rect?) -> Unit = { screenshotFile, screenshotBounds ->
                     io.execute {
-                        val action = try {
+                        var action = try {
                             if (generation != uiAgentGeneration || stopped) null
                             else requestUiAgentAction(decider, state, screenshotFile, screenshotBounds)
                         } catch (limit: NvidiaLimit) {
@@ -2593,18 +2660,50 @@ class MainActivity : Activity() {
                         }
                         runOnUiThread {
                         if (generation != uiAgentGeneration) return@runOnUiThread
-                        if (action == null || (ownScreen && action.kind !in setOf(UiAgentPolicy.Kind.OPEN_APP, UiAgentPolicy.Kind.DONE))) {
-                            finish("Unverified: no valid next action. From Vyom only an allowed app launch is possible.")
+                        if (ownScreen && action != null && action.kind !in setOf(UiAgentPolicy.Kind.OPEN_APP, UiAgentPolicy.Kind.DONE)) {
+                            // V: the planner tried to tap inside Vyom itself. Instead launch the
+                            // goal's app first (the one operation allowed from Vyom), then the
+                            // loop re-plans inside that app on the next step.
+                            val goalPkg = allowedApps.firstOrNull { goal.contains(it.second, true) }?.first
+                            if (goalPkg != null && AppAccessPolicy.isAllowed(this@MainActivity, goalPkg)) {
+                                action = UiAgentPolicy.Action(UiAgentPolicy.Kind.OPEN_APP, target = goalPkg)
+                            } else {
+                                finish("Unverified: Vyom ke andar se sirf allowed app launch ho sakta hai. Target app ka naam saath me likho (jaise: YouTube me trending kholo).")
+                                return@runOnUiThread
+                            }
+                        }
+                        if (action == null) {
+                            finish("Unverified: planner ne koi valid next action nahi diya. Dobara try karo.")
                             return@runOnUiThread
                         }
                         val currentObservation = service.screenObservation()
-                        if (!AppAccessPolicy.isAllowed(this@MainActivity, foreground) || currentObservation != planningObservation || stopped || !UiAgentPolicy.isPlannerResponseFresh(
+                        val samePackage = currentObservation.foregroundPackage == planningObservation.foregroundPackage
+                        val packageChanged = !samePackage && (currentObservation != planningObservation || !UiAgentPolicy.isPlannerResponseFresh(
                                 planningObservation.revision, currentObservation.revision,
-                                planningObservation.foregroundPackage, currentObservation.foregroundPackage
-                            )) {
+                                planningObservation.foregroundPackage, currentObservation.foregroundPackage))
+                        if (!AppAccessPolicy.isAllowed(this@MainActivity, foreground) || stopped || packageChanged) {
                             logControlAction("UI Agent planner response", "stale-observation-rejected", "ui-agent")
                             finish("Screen changed while Vyom was planning. Stale response discarded; no action taken.")
                             return@runOnUiThread
+                        }
+                        if (samePackage && currentObservation.revision != planningObservation.revision && action.nodeIndex >= 0) {
+                            // V: the screen shifted a little (keyboard up, new chat line, clock)
+                            // while planning. If we are still in the same app, re-locate the
+                            // planned control by fingerprint instead of aborting the task.
+                            val freshTree = service.describeVisibleTree(180)
+                            val posInOld = visibleNodes.indexOfFirst { it.index == action.nodeIndex }
+                            val freshPrints = (0 until freshTree.length()).map { freshTree.optJSONObject(it)?.optString("fingerprint").orEmpty() }
+                            val freshIndexes = (0 until freshTree.length()).map { freshTree.optJSONObject(it)?.optInt("index", -1) ?: -1 }
+                            val newPos = UiAgentPolicy.remapByFingerprint(visibleNodes.map { it.fingerprint }, freshPrints, posInOld)
+                            val oldFp = if (posInOld >= 0) visibleNodes[posInOld].fingerprint else ""
+                            if (oldFp.isNotBlank()) {
+                                if (newPos < 0) {
+                                    logControlAction("UI Agent planner response", "stale-node-gone", "ui-agent")
+                                    finish("Screen planning ke dauraan badal gaya aur target wala control nahi mila. Dobara bhejo — Vyom fresh screen dekh kar phir try karega.")
+                                    return@runOnUiThread
+                                }
+                                action = action.copy(nodeIndex = freshIndexes[newPos])
+                            }
                         }
                         if (action.kind == UiAgentPolicy.Kind.DONE) {
                             val installed = if (goal.startsWith("Install ", true) && goal.endsWith("from Google Play Store", true))
@@ -4264,6 +4363,19 @@ class MainActivity : Activity() {
             executeClassifiedDeviceAction(action, "chat", ::result)
             return
         }
+        if (request.tool == BrainPolicy.Tool.PANEL) {
+            val service = VyomAccessibilityService.current()
+            if (service == null) {
+                return result("Panel nahi khula — Accessibility service ON karo (Profile > Setup permissions > App access).")
+            }
+            mainHandler.post {
+                service.showRichPanel(request.target, request.body, null, "OPEN VYOM") {
+                    val launch = packageManager.getLaunchIntentForPackage(packageName)
+                    if (launch != null) { launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(launch) }
+                }
+            }
+            return result("Panel screen ke upar khol diya: " + request.target.take(60))
+        }
         if (request.tool == BrainPolicy.Tool.CONFIG) {
             return authorize("${request.tool}: ${request.target}", false, ::result,
                 { executeConfigRequest(request, generation, ::result) }, forceConfirm = false)
@@ -5597,6 +5709,12 @@ class MainActivity : Activity() {
                 status.text = if (chatMessages.any { it.state == "queued" || it.state == "running" }) "VYOM  •  THINKING" else "VYOM  •  READY"
                 if (voiceRepliesEnabled && !voiceLoopEnabled) speakReply(reply)
             }) return
+        if (consumed == null && dispatchNativeFastPath(message, "chat") { reply ->
+                item.state = "done"; item.reply = reply
+                persistChatMessages(); renderChatMessages()
+                status.text = if (chatMessages.any { it.state == "queued" || it.state == "running" }) "VYOM  •  THINKING" else "VYOM  •  READY"
+                if (voiceRepliesEnabled && !voiceLoopEnabled) speakReply(reply)
+            }) return
         status.text = "VYOM  •  QUEUED"
         traceSend(requestId, "BRAIN")
         if (consumed == null) {
@@ -6644,9 +6762,9 @@ class MainActivity : Activity() {
                 textSize = 16f
                 setTextColor(Color.rgb(230, 237, 247))
                 setTextIsSelectable(true)
-                setPadding(dp(4), dp(8), dp(8), dp(8))
+                setPadding(dp(14), dp(10), dp(14), dp(10))
                 setLineSpacing(dp(4).toFloat(), 1f)
-                background = null
+                background = glassBubbleBg(24, Color.argb(110, 139, 92, 246))
             }
             replyBubble.maxWidth = (resources.displayMetrics.widthPixels * 0.92f).toInt()
             val replyBubbleRow = LinearLayout(this).apply {
@@ -6695,10 +6813,10 @@ class MainActivity : Activity() {
                 setTextColor(Color.WHITE)
                 setTextIsSelectable(true)
                 setPadding(dp(16), dp(8), dp(16), dp(8))
-                background = GradientDrawable().apply {
+                background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(0xFF0EA5E9.toInt(), 0xFF8B5CF6.toInt())).apply {
                     shape = GradientDrawable.RECTANGLE
-                    setColor(VyomTheme.SURFACE_USER_BUBBLE)
-                    cornerRadius = dp(16).toFloat()
+                    cornerRadius = dp(24).toFloat()
                 }
             }
             userBubble.maxWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt()
@@ -7292,6 +7410,16 @@ class MainActivity : Activity() {
                                         }
                                     }
                                 }) return@runOnUiThread
+                            if (dispatchNativeFastPath(recognized, "voice") { reply ->
+                                    item.state = "done"; item.reply = reply
+                                    persistChatMessages(); renderChatMessages()
+                                    if (voiceLoopEnabled && !voiceMuted && !voiceActionAckInFlight) speakReply(reply) {
+                                        if (voiceLoopEnabled && !voiceMuted) {
+                                            if (voiceStateMachine.state == VoiceState.SPEAKING) voiceStateMachine.speechFinished()
+                                            startVoiceInput()
+                                        }
+                                    }
+                                }) return@runOnUiThread
                             val normalized = recognized.trim().lowercase().replace(Regex("[.!?]+$"), "").trim()
                             val instantReply = when (normalized) {
                                 "hi", "hello", "hey vyom", "hi vyom", "hello vyom", "hey" -> "Haan, bolo. Main sun raha hoon."
@@ -7500,6 +7628,7 @@ class MainActivity : Activity() {
         liveStateLabel?.setTextColor(VyomDesignSpec.orbAccent(visualState))
         liveStateLabel?.contentDescription = "Live voice state: $state"
         liveVoiceOrb?.setOrbState(VyomDesignSpec.orbMode(visualState))
+        VyomOrbService.pushMode(VyomDesignSpec.orbMode(visualState))
     }
 
     private fun updateHomeOrbState() {
@@ -7513,6 +7642,11 @@ class MainActivity : Activity() {
             else -> VyomDesignSpec.orbAccent(VyomDesignSpec.OrbState.READY)
         }
         VyomOrbService.pushAccent(overlayAccent)
+        VyomOrbService.pushMode(when {
+            controlKillSwitch -> VyomDesignSpec.orbMode(VyomDesignSpec.OrbState.MUTED)
+            activeTask -> VyomDesignSpec.orbMode(VyomDesignSpec.OrbState.TASK_RUNNING)
+            else -> VyomDesignSpec.orbMode(VyomDesignSpec.OrbState.READY)
+        })
         when {
             controlKillSwitch -> orb.setOrbState(VyomDesignSpec.orbMode(VyomDesignSpec.OrbState.MUTED))
             activeTask -> orb.setOrbState(VyomDesignSpec.orbMode(VyomDesignSpec.OrbState.TASK_RUNNING))
@@ -7562,6 +7696,36 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleVyomOrbIntent(intent)
+    }
+
+    /** V: floating-orb quick actions (mic / STOP) land here from VyomOrbService. */
+    private fun handleVyomOrbIntent(intent: Intent?) {
+        if (intent == null) return
+        val stop = intent.getBooleanExtra("vyom_stop", false)
+        val voice = intent.getBooleanExtra("vyom_voice", false)
+        if (!stop && !voice) return
+        intent.removeExtra("vyom_stop")
+        intent.removeExtra("vyom_voice")
+        mainHandler.postDelayed({
+            if (isDestroyed) return@postDelayed
+            if (stop) {
+                activateControlKillSwitch()
+                updateHomeOrbState()
+            }
+            if (voice) {
+                if (!voiceLoopEnabled) {
+                    voiceLoopEnabled = true
+                    runCatching { voiceButton.text = "STOP LISTENING" }
+                }
+                startVoiceInput()
+            }
+        }, 500L)
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQUEST_RECORD_AUDIO) {
@@ -7581,6 +7745,14 @@ class MainActivity : Activity() {
             if (telecomGranted() && action != null) action() else {
                 traceSend("telecom", "permission-denied")
                 denied?.invoke()
+            }
+        } else if (requestCode == 9107) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                val msg = VyomCalling.register(this)
+                if (msg.startsWith("Vyom Calling registered")) settingsPrefs.edit().putBoolean("vyom_calling", true).apply()
+                android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show()
+            } else {
+                android.widget.Toast.makeText(this, "Phone permission nahi mili — Vyom Calling ON nahi hoga. App settings me Phone permission Allow karo.", android.widget.Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -8929,6 +9101,47 @@ class MainActivity : Activity() {
             } catch (_: Exception) { onResult("Could not launch $pkg.") }
         }
         return true
+    }
+
+    /** V: deterministic device commands (torch/volume/brightness/timer/settings) run instantly
+     * without an LLM round-trip. Exact-match gate stays in BrainPolicy, so conversation
+     * text can never trigger these by accident. */
+    private fun dispatchNativeFastPath(text: String, source: String, onResult: (String) -> Unit): Boolean {
+        val chain = BrainPolicy.nativeChain(text)
+        val single = if (chain == null) BrainPolicy.nativeAction(text) else null
+        if (chain == null && single == null) return false
+        if (controlKillSwitch || controlPrefs.getBoolean("kill_switch", false)) {
+            onResult("STOP CONTROL on hai — koi device action nahi hua.")
+            return true
+        }
+        authorize("Device command", false, onResult) {
+            if (chain != null) runNativeChain(chain, uiAgentGeneration, onResult)
+            else executeClassifiedDeviceAction(single!!, source, onResult)
+        }
+        return true
+    }
+
+    // V: S-class surfaces — layered obsidian glass with ice/violet gradients.
+    private fun glassBubbleBg(radiusDp: Int, strokeColor: Int): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dp(radiusDp).toFloat()
+        gradientType = GradientDrawable.LINEAR_GRADIENT
+        orientation = GradientDrawable.Orientation.TOP_BOTTOM
+        colors = intArrayOf(0xFF171126.toInt(), 0xE60C0C11.toInt())
+        setStroke(dp(1), strokeColor)
+    }
+
+    private fun chatBackdrop(): android.graphics.drawable.Drawable {
+        val base = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(0xFF150C26.toInt(), VyomDesignSpec.BACKGROUND))
+        val glow = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            colors = intArrayOf(0x3D8B5CF6, android.graphics.Color.TRANSPARENT)
+        }
+        val layer = android.graphics.drawable.LayerDrawable(arrayOf<android.graphics.drawable.Drawable>(base, glow))
+        layer.setLayerInset(1, -dp(150), -dp(220), -dp(150), dp(340))
+        return layer
     }
 
     private fun showTeachCommandDialog(

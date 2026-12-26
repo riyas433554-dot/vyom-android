@@ -314,13 +314,14 @@ class VoiceStudioTtsProvider(
 }
 
 /**
- * V2 (owner GO): in-app sherpa-onnx Hindi TTS.
- * Routing: only Devanagari text goes here; Latin/Hinglish falls through the
- * chain untouched. Model files are fetched on first Hindi reply from the
- * csukuangfj/vits-piper-hi_IN-pratham-medium (sherpa-packaged: onnx + tokens.txt + espeak) into
- * filesDir/sherpa_hi with LFS SHA-256 verification of the .onnx and size
- * checks for the rest; a marker file makes later replies offline.
- * Any failure falls back down the chain — never blocks a reply.
+ * V: two local Piper packs (Hindi pratham + English lessac) on the sherpa-onnx
+ * 1.10.x runtime, whose VITS frontend still uses the bundled espeak-ng-data.
+ * The 2.x runtime ignores espeak data entirely, so generation silently
+ * produced no audio and every reply fell back to the flat Android voice
+ * (owner's "feeki awaz" across all presets). Routing: Devanagari or Roman
+ * Hinglish -> Hindi pack (Roman is transliterated first, since Vyom replies
+ * in Roman Hinglish); other Latin text -> English pack; Bengali script ->
+ * platform fallback (no local Bengali pack in this build).
  */
 class SherpaTtsProvider(
     private val context: Context,
@@ -329,19 +330,37 @@ class SherpaTtsProvider(
     private val executor = Executors.newSingleThreadExecutor()
     @Volatile private var player: MediaPlayer? = null
     @Volatile private var stopped = false
-    @Volatile private var engine: com.k2fsa.sherpa.onnx.OfflineTts? = null
-    private val modelDir = File(context.filesDir, "sherpa_hi")
-    private val marker = File(modelDir, ".complete")
+
+    private data class Pack(val lang: String, val dirName: String, val repo: String)
+    private val packs: Map<String, Pack> = linkedMapOf(
+        "hi" to Pack("hi", "sherpa_hi", "csukuangfj/vits-piper-hi_IN-pratham-medium"),
+        "en" to Pack("en", "sherpa_en", "csukuangfj/vits-piper-en_US-lessac-medium")
+    )
+    private val engines = mutableMapOf<String, com.k2fsa.sherpa.onnx.OfflineTts>()
+    private val silentPacks = mutableSetOf<String>()
     private val devanagari = Regex("[\u0900-\u097F]")
+    private val bengaliScript = Regex("[\u0980-\u09FF]")
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var focusRequest: AudioFocusRequest? = null
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         if (change <= AudioManager.AUDIOFOCUS_LOSS) stop()
     }
 
-    override fun status(): String =
-        if (marker.exists()) "Sherpa Hindi local ready"
-        else "Sherpa Hindi: model not fetched yet (downloads ~75 MB once)"
+    private fun packDir(pack: Pack): File = File(context.filesDir, pack.dirName)
+
+    private fun packReady(pack: Pack): Boolean =
+        File(packDir(pack), ".complete").exists() && pack.lang !in silentPacks
+
+    override fun status(): String {
+        val parts = packs.values.map { p ->
+            when {
+                p.lang in silentPacks -> p.lang.uppercase() + " BROKEN (no audio)"
+                packReady(p) -> p.lang.uppercase() + " ready"
+                else -> p.lang.uppercase() + " not downloaded"
+            }
+        }
+        return "Sherpa local: " + parts.joinToString(" \u00b7 ")
+    }
 
     private fun requestAudioFocus(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -362,35 +381,52 @@ class SherpaTtsProvider(
     }
 
     private fun abandonAudioFocus() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) focusRequest?.let {
-            audioManager.abandonAudioFocusRequest(it)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
         } else {
             @Suppress("DEPRECATION")
             audioManager.abandonAudioFocus(focusListener)
         }
     }
 
-    /** E4: pre-fetch the ~65 MB Hindi model on demand (settings button). */
+    /** Download both packs on demand (settings button) and probe-speak to verify real audio. */
     fun prefetch(onDone: (String) -> Unit) {
         executor.execute {
-            val message = try {
-                ensureModel()
-                "Hindi voice ready — Sherpa local. Hindi replies now speak offline."
-            } catch (error: Exception) {
-                "Hindi voice download failed: ${error.message ?: "network error"}. Try again on Wi-Fi."
+            val msgs = mutableListOf<String>()
+            for (pack in packs.values) {
+                try {
+                    ensurePack(pack)
+                    val probe = engineFor(pack).generate(probeText(pack.lang), 0, 1.0f)
+                    if (probe.samples.isEmpty()) {
+                        silentPacks += pack.lang
+                        msgs += pack.lang.uppercase() + " voice produced no audio (engine incompatible)"
+                    } else {
+                        msgs += pack.lang.uppercase() + " voice ready"
+                    }
+                } catch (error: Exception) {
+                    msgs += pack.lang.uppercase() + " voice failed: " + (error.message ?: "network error")
+                }
             }
+            val message = msgs.joinToString(". ") + ". Ab replies local voice me bolenge (offline)."
             android.os.Handler(android.os.Looper.getMainLooper()).post { onDone(message) }
         }
     }
 
+    private fun probeText(lang: String): String = if (lang == "hi") "\u0928\u092e\u0938\u094d\u0924\u0947" else "Hello"
+
     override fun speak(text: String, onComplete: () -> Unit, onError: (String) -> Unit) {
-        if (!devanagari.containsMatchIn(text)) { fallback.speak(text, onComplete, onError); return }
+        val routed = route(text)
+        if (routed == null) { fallback.speak(text, onComplete, onError); return }
+        val lang = routed.first
+        val spoken = routed.second
+        val pack = packs.getValue(lang)
         stopped = false
         executor.execute {
             try {
-                ensureModel()
-                val local = engine ?: createEngine().also { engine = it }
-                val audio = local.generate(text.take(1000))
+                ensurePack(pack)
+                val local = engineFor(pack)
+                val audio = local.generate(spoken.take(1000), 0, 1.0f)
+                if (audio.samples.isEmpty()) throw IllegalStateException("Sherpa $lang produced no audio")
                 val wav = File(context.cacheDir, "vyom-sherpa-" + System.nanoTime() + ".wav")
                 if (!audio.save(wav.absolutePath)) throw IllegalStateException("WAV save failed")
                 if (stopped) { wav.delete(); return@execute }
@@ -399,65 +435,54 @@ class SherpaTtsProvider(
                     playWav(wav, text, onComplete, onError)
                 }
             } catch (error: Exception) {
+                silentPacks += lang
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     if (!stopped) fallback.speak(text, onComplete) {
-                        onError("Sherpa Hindi failed (" + error.message + "); fallback: " + it)
+                        onError("Sherpa $lang failed (" + error.message + "); fallback: " + it)
                     }
                 }
             }
         }
     }
 
-    private fun playWav(wav: File, text: String, onComplete: () -> Unit, onError: (String) -> Unit) {
-        try {
-            if (!requestAudioFocus()) throw IllegalStateException("Audio focus unavailable")
-            player?.release()
-            player = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
-                )
-                setDataSource(wav.absolutePath)
-                setOnCompletionListener {
-                    release(); player = null; wav.delete(); abandonAudioFocus()
-                    if (!stopped) onComplete()
-                }
-                setOnErrorListener { mp, _, _ ->
-                    mp.release(); player = null; wav.delete(); abandonAudioFocus()
-                    onError("Sherpa playback failed"); true
-                }
-                prepare()
-                start()
-            }
-        } catch (error: Exception) {
-            wav.delete()
-            fallback.speak(text, onComplete) { onError("Sherpa playback failed: " + it) }
-        }
+    /** (packLang, textToSpeak) or null for the platform fallback voice. */
+    private fun route(text: String): Pair<String, String>? = when {
+        devanagari.containsMatchIn(text) -> "hi" to text
+        bengaliScript.containsMatchIn(text) -> null
+        RomanHindi.isHinglish(text) -> "hi" to RomanHindi.toDevanagari(text)
+        else -> "en" to text
     }
 
-    private fun createEngine(): com.k2fsa.sherpa.onnx.OfflineTts {
-        val lines = marker.readText().trim().lines()
-        require(lines.size >= 3) { "Sherpa model marker incomplete" }
-        // Android AAR API: Kotlin data classes + getOfflineTtsConfig helper.
-        // tokens.txt and espeak-ng-data are resolved from modelDir; the marker
-        // records the exact .onnx basename found in the HF tree.
-        val config = com.k2fsa.sherpa.onnx.getOfflineTtsConfig(
-            modelDir = modelDir.absolutePath,
-            modelName = File(modelDir, lines[0]).name,
-            numThreads = 2
+    private fun engineFor(pack: Pack): com.k2fsa.sherpa.onnx.OfflineTts =
+        engines.getOrPut(pack.lang) { createEngine(pack) }
+
+    private fun createEngine(pack: Pack): com.k2fsa.sherpa.onnx.OfflineTts {
+        val dir = packDir(pack)
+        val lines = File(dir, ".complete").readText().trim().lines()
+        require(lines.size >= 2) { "Sherpa model marker incomplete" }
+        val onnx = File(dir, lines[0])
+        val tokens = File(dir, lines[1])
+        // 1.10.x runtime: VITS piper packs phonemize through the bundled espeak-ng-data.
+        val config = com.k2fsa.sherpa.onnx.OfflineTtsConfig(
+            model = com.k2fsa.sherpa.onnx.OfflineTtsModelConfig(
+                vits = com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig(
+                    model = onnx.absolutePath,
+                    tokens = tokens.absolutePath,
+                    dataDir = File(dir, "espeak-ng-data").absolutePath
+                ),
+                numThreads = 2
+            )
         )
         return com.k2fsa.sherpa.onnx.OfflineTts(config = config)
     }
 
-    /** One-shot fetch of the sherpa-packaged hi_IN pratham medium model (HF tree API + resolve URLs). */
-    private fun ensureModel() {
+    /** One-shot fetch of a sherpa-packaged piper voice (HF tree API + resolve URLs, SHA/size gated). */
+    private fun ensurePack(pack: Pack) {
+        val dir = packDir(pack)
+        dir.mkdirs()
+        val marker = File(dir, ".complete")
         if (marker.exists()) return
-        // G1: the raw rhasspy tree has no tokens.txt/espeak-ng-data (engine cannot
-        // start) and resolve URLs 404'd on device. csukuangfj (sherpa maintainer)
-        // hosts the sherpa-packaged layout: onnx + tokens.txt + espeak-ng-data at root.
-        val repo = "csukuangfj/vits-piper-hi_IN-pratham-medium"
-        val baseApi = "https://huggingface.co/api/models/$repo/tree/main?recursive=1"
+        val baseApi = "https://huggingface.co/api/models/${pack.repo}/tree/main?recursive=1"
         val tree = JSONArray(getUrl(baseApi))
         var onnxRel: String? = null
         var tokensRel: String? = null
@@ -466,13 +491,14 @@ class SherpaTtsProvider(
             if (entry.optString("type") != "file") continue
             val rel = entry.optString("path")
             if (rel.isBlank() || rel.contains("..")) continue
-            val dest = File(modelDir, rel)
+            if (rel.startsWith(".git") || rel == "MODEL_CARD" || rel.endsWith(".md") || rel.endsWith(".py") || rel.endsWith(".sh") || rel.endsWith(".onnx.json")) continue
+            val dest = File(dir, rel)
             dest.parentFile?.mkdirs()
             val lfsOid = entry.optJSONObject("lfs")?.optString("oid").orEmpty()
             val expectedSize = entry.optLong("size", -1L)
             if (!dest.exists() || (expectedSize > 0 && dest.length() != expectedSize)) {
                 val tmp = File(dest.parentFile, dest.name + ".part")
-                download("https://huggingface.co/$repo/resolve/main/" + rel, tmp)
+                download("https://huggingface.co/" + pack.repo + "/resolve/main/" + rel, tmp)
                 if (expectedSize > 0 && tmp.length() != expectedSize) {
                     tmp.delete()
                     throw IllegalStateException("Size mismatch for " + rel)
@@ -490,9 +516,37 @@ class SherpaTtsProvider(
             if (rel.endsWith(".onnx") && onnxRel == null) onnxRel = rel
             if (rel.endsWith("tokens.txt") && tokensRel == null) tokensRel = rel
         }
-        val onnx = onnxRel ?: throw IllegalStateException("No .onnx in piper-voices tree")
-        val tokens = tokensRel ?: throw IllegalStateException("No tokens.txt in piper-voices tree")
+        val onnx = onnxRel ?: throw IllegalStateException("No .onnx in piper tree")
+        val tokens = tokensRel ?: throw IllegalStateException("No tokens.txt in piper tree")
         marker.writeText(onnx + "\n" + tokens + "\nespeak-ng-data")
+    }
+
+    private fun playWav(wav: File, text: String, onComplete: () -> Unit, onError: (String) -> Unit) {
+        try {
+            if (!requestAudioFocus()) throw IllegalStateException("Audio focus unavailable")
+            player?.release()
+            player = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+                )
+                setDataSource(wav.absolutePath)
+                setOnCompletionListener {
+                    release(); player = null; wav.delete(); abandonAudioFocus()
+                    if (!stopped) onComplete()
+                }
+                setOnErrorListener { _, _ ->
+                    player?.release(); player = null; wav.delete(); abandonAudioFocus()
+                    onError("Sherpa playback failed"); true
+                }
+                prepare()
+                start()
+            }
+        } catch (error: Exception) {
+            wav.delete()
+            fallback.speak(text, onComplete) { onError("Sherpa playback failed: " + it) }
+        }
     }
 
     private fun getUrl(url: String): String {
@@ -516,9 +570,6 @@ class SherpaTtsProvider(
     }
 
     private fun download(url: String, dest: File) {
-        // N: one flaky connection used to kill the whole 75 MB voice install.
-        // Retry each file 3 times with backoff; partial files are deleted so
-        // the SHA-256/size gate in ensureModel only ever sees complete files.
         var lastError: Exception? = null
         for (attempt in 1..3) {
             try {

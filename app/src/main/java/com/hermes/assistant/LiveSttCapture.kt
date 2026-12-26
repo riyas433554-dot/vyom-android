@@ -31,7 +31,7 @@ internal class LiveSttCapture(
     private val onStatus: (String) -> Unit
 ) {
     private val sampleRate = 16_000
-    private val silenceMs = 950L // E5: fewer mid-sentence/noise commits
+    private val silenceMs = 1300L // V: longer endpoint so Hindi phrases are not cut mid-sentence
     private var noiseFloorRms = 140.0
     private val preRollFrames = java.util.ArrayDeque<ByteArray>()
     private var calibrationUntilMs = 0L
@@ -57,21 +57,29 @@ internal class LiveSttCapture(
     /** Offline fallback language: Hindi-first for the owner (blank = Auto still means hi offline). */
     private fun offlineLang(): String {
         val l = languageCode.lowercase()
-        return if (l.startsWith("hi") || l.startsWith("bn") || l.isBlank()) "hi" else "en"
+        return when {
+            l.startsWith("bn") -> "bn"
+            l.startsWith("en") -> "en"
+            else -> "hi"
+        }
+    }
+
+    private fun offlineName(): String = when (offlineLang()) {
+        "hi" -> "HINDI"; "bn" -> "BENGALI"; else -> "ENGLISH"
     }
 
     fun start() {
         if (running) return
         running = true
         if (apiKey.isBlank()) {
-            onStatus("NO LIVE STT KEY — PREPARING OFFLINE ENGLISH STT")
+            onStatus("NO LIVE STT KEY — PREPARING OFFLINE " + offlineName() + " STT")
             thread(name = "vyom-vosk-prepare") {
                 val fallback = VoskOfflineStt(context, offlineLang())
                 if (fallback.prepare(onStatus)) {
                     offlineStt?.close()
                     offlineStt = fallback
                     offlineReady = true
-                    onStatus("OFFLINE ENGLISH STT READY — AUDIO STAYS ON DEVICE")
+                    onStatus("OFFLINE " + offlineName() + " STT READY — AUDIO STAYS ON DEVICE")
                 } else {
                     fallback.close()
                     onStatus("OFFLINE STT UNAVAILABLE")
@@ -108,14 +116,14 @@ internal class LiveSttCapture(
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 socketReady = false
-                onStatus("LIVE STT FAILED — PREPARING OFFLINE ENGLISH STT")
+                onStatus("LIVE STT FAILED — PREPARING OFFLINE " + offlineName() + " STT")
                 thread(name = "vyom-vosk-prepare") {
                     val fallback = VoskOfflineStt(context, offlineLang())
                     if (fallback.prepare(onStatus)) {
                         offlineStt?.close()
                         offlineStt = fallback
                         offlineReady = true
-                        onStatus("OFFLINE ENGLISH STT READY — AUDIO STAYS ON DEVICE")
+                        onStatus("OFFLINE " + offlineName() + " STT READY — AUDIO STAYS ON DEVICE")
                     } else {
                         fallback.close()
                         onStatus("LIVE AND OFFLINE STT UNAVAILABLE")
@@ -132,7 +140,7 @@ internal class LiveSttCapture(
 
     private fun prepareOfflineFallback(message: String) {
         if (!running || offlineReady) return
-        onStatus("$message — PREPARING OFFLINE ENGLISH STT")
+        onStatus("$message — PREPARING OFFLINE " + offlineName() + " STT")
         thread(name = "vyom-vosk-prepare") {
             if (!running || offlineReady) return@thread
             val fallback = VoskOfflineStt(context, offlineLang())
@@ -140,7 +148,7 @@ internal class LiveSttCapture(
                 offlineStt?.close()
                 offlineStt = fallback
                 offlineReady = true
-                onStatus("OFFLINE ENGLISH STT READY — AUDIO STAYS ON DEVICE")
+                onStatus("OFFLINE " + offlineName() + " STT READY — AUDIO STAYS ON DEVICE")
             } else {
                 fallback.close()
                 if (running) onStatus("LIVE AND OFFLINE STT UNAVAILABLE")

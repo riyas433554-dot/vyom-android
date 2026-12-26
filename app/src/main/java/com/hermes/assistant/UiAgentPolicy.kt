@@ -474,6 +474,19 @@ internal object UiAgentPolicy {
         observedRevision >= 0L && observedRevision == currentRevision &&
             observedPackage.isNotBlank() && observedPackage == currentPackage
 
+    /**
+     * V: when the foreground package is unchanged but the screen shifted a
+     * little while the planner was thinking (keyboard, chat append, clock),
+     * the planned node can be re-located by fingerprint instead of aborting.
+     * Returns the new index, or -1 when the node is genuinely gone.
+     */
+    fun remapByFingerprint(oldFingerprints: List<String>, newFingerprints: List<String>, oldIndex: Int): Int {
+        if (oldIndex !in oldFingerprints.indices) return -1
+        val fp = oldFingerprints[oldIndex]
+        if (fp.isBlank()) return -1
+        return newFingerprints.indexOf(fp)
+    }
+
     fun isPlannerResponseFresh(observedRevision: Long, currentRevision: Long, observedPackage: String, currentPackage: String): Boolean =
         isFreshScreen(observedRevision, currentRevision, observedPackage, currentPackage)
 

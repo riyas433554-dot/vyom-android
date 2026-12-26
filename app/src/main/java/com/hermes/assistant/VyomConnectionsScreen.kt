@@ -210,7 +210,7 @@ internal class VyomConnectionsScreen(
         fun refresh() {
             val on = settings().getBoolean("vyom_calling", false)
             val reg = VyomCalling.isRegistered(activity)
-            state.text = "VYOM CALLING · " + if (on && reg) "ON (registered)" else if (reg) "REGISTERED, toggle OFF" else "OFF (registered nahi)"
+            state.text = "VYOM CALLING · " + if (on && reg) "ON (registered)" else if (on) "ON hai par registered NAHI — phone permission do" else if (reg) "REGISTERED hai, toggle OFF hai" else "OFF (registered nahi)"
             state.setTextColor(if (on && reg) VyomDesignSpec.GREEN else VyomDesignSpec.TEXT_SECONDARY)
             val lastNum = settings().getString("last_call_number", "").orEmpty()
             val lastDur = settings().getLong("last_call_duration", 0L)
@@ -224,10 +224,25 @@ internal class VyomConnectionsScreen(
         card.addView(pill("TOGGLE VYOM CALLING", true).apply {
             setOnClickListener {
                 val prefs = settings()
-                val on = !prefs.getBoolean("vyom_calling", false)
-                val msg = if (on) VyomCalling.register(activity) else VyomCalling.unregister(activity)
-                prefs.edit().putBoolean("vyom_calling", on).apply()
-                setStatus(msg, VyomDesignSpec.TEXT_PRIMARY)
+                val turningOn = !prefs.getBoolean("vyom_calling", false)
+                if (turningOn) {
+                    val hasPhonePerm = activity.checkSelfPermission(android.Manifest.permission.MANAGE_OWN_CALLS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (!hasPhonePerm) {
+                        // V: register() needs MANAGE_OWN_CALLS; ask first instead of silently failing.
+                        activity.requestPermissions(arrayOf(android.Manifest.permission.MANAGE_OWN_CALLS, android.Manifest.permission.CALL_PHONE), 9107)
+                        setStatus("Phone permission maang rahe hain — Allow karo, Vyom Calling khud ON ho jayega.", VyomDesignSpec.AMBER)
+                        return@setOnClickListener
+                    }
+                    val msg = VyomCalling.register(activity)
+                    if (msg.startsWith("Vyom Calling registered")) prefs.edit().putBoolean("vyom_calling", true).apply()
+                    setStatus(msg, VyomDesignSpec.TEXT_PRIMARY)
+                    android.widget.Toast.makeText(activity, msg, android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    val msg = VyomCalling.unregister(activity)
+                    prefs.edit().putBoolean("vyom_calling", false).apply()
+                    setStatus(msg, VyomDesignSpec.TEXT_PRIMARY)
+                    android.widget.Toast.makeText(activity, msg, android.widget.Toast.LENGTH_LONG).show()
+                }
                 refresh()
             }
         }, LinearLayout.LayoutParams(-1, frame.dp(44)).apply { topMargin = frame.dp(8) })

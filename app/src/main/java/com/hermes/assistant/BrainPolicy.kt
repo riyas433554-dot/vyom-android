@@ -28,7 +28,7 @@ internal object BrainPolicy {
         return allowed.filter { it.second.equals(name, true) }.map { it.first }.distinct().singleOrNull()
     }
 
-    enum class Tool { NATIVE, DEVICE, WEB, GITHUB, READ, WRITE, TERMUX, CALL, SMS, CONFIG, CONNECT, RESEARCH, AUTOPOLIS, ARTIFACT, HOMEASSISTANT, IMAGE, OUTREACH, BROWSER, SCREEN, LEARN, SKILL }
+    enum class Tool { NATIVE, DEVICE, WEB, GITHUB, READ, WRITE, TERMUX, CALL, SMS, CONFIG, CONNECT, RESEARCH, AUTOPOLIS, ARTIFACT, HOMEASSISTANT, IMAGE, OUTREACH, BROWSER, SCREEN, LEARN, SKILL, PANEL }
     data class Request(val tool: Tool, val target: String, val body: String = "") {
         val irreversible get() = tool == Tool.WRITE || (tool == Tool.TERMUX && target.startsWith("rm ")) ||
             tool == Tool.CALL || tool == Tool.SMS || tool == Tool.CONNECT || tool == Tool.HOMEASSISTANT || tool == Tool.OUTREACH
@@ -44,10 +44,43 @@ internal object BrainPolicy {
         "wake_always_on" to setOf("on", "off")
     )
 
+    /**
+     * V: canonicalize LLM/user command variants before the exact-match gate
+     * ("torch_on", "VOLUME-UP", "please mute karo", "do minute ka timer lagao").
+     * The gate stays exact; normalization only folds spelling variants.
+     */
+    fun normalizeNativeCommand(raw: String): String {
+        var s = raw.trim().lowercase().replace('_', ' ').replace('-', ' ')
+            .replace(Regex("""\s+"""), " ").trim().trimEnd('.', '!', '?')
+        if (s.startsWith("please ")) s = s.removePrefix("please ")
+        if (s.endsWith(" please")) s = s.removeSuffix(" please")
+        val timerWords = mapOf("ek" to 1, "do" to 2, "teen" to 3, "chaar" to 4, "paanch" to 5,
+            "chhah" to 6, "saat" to 7, "aath" to 8, "nau" to 9, "das" to 10)
+        fun unitWord(u: String): String = when {
+            u.startsWith("gh") || u.startsWith("hour") -> "hours"
+            u.startsWith("sec") -> "seconds"
+            else -> "minutes"
+        }
+        Regex("""^(\w+) (minute|minutes|second|seconds|ghanta|ghante|hour|hours|min|mins|sec|secs) ka timer lagao$""").find(s)?.let { m ->
+            val n = timerWords[m.groupValues[1]] ?: m.groupValues[1].toIntOrNull()
+            if (n != null) s = "set timer for $n ${unitWord(m.groupValues[2])}"
+        }
+        Regex("""^timer lagao (\w+) (minute|minutes|second|seconds|ghanta|ghante|hour|hours|min|mins|sec|secs)$""").find(s)?.let { m ->
+            val n = timerWords[m.groupValues[1]] ?: m.groupValues[1].toIntOrNull()
+            if (n != null) s = "set timer for $n ${unitWord(m.groupValues[2])}"
+        }
+        Regex("""^(?:lagao|set|start) (?:a )?(\w+) (minute|minutes|second|seconds|ghanta|ghante|hour|hours|min|mins|sec|secs) (?:ka )?timer(?: lagao)?$""").find(s)?.let { m ->
+            val n = timerWords[m.groupValues[1]] ?: m.groupValues[1].toIntOrNull()
+            if (n != null) s = "set timer for $n ${unitWord(m.groupValues[2])}"
+        }
+        return s.trim()
+    }
+
     // Exact native operations only. Legacy substring matching never sees conversation text.
     fun nativeAction(prompt: String): ActionEngine.Intent? {
-        if (!nativeCommand.matches(prompt)) return null
-        return ActionEngine.classify(prompt)?.takeIf { it.operation in setOf(
+        val normalized = normalizeNativeCommand(prompt)
+        if (!nativeCommand.matches(normalized)) return null
+        return ActionEngine.classify(normalized)?.takeIf { it.operation in setOf(
             ActionEngine.Operation.VOLUME_DELTA, ActionEngine.Operation.VOLUME_MUTE, ActionEngine.Operation.VOLUME_UNMUTE,
             ActionEngine.Operation.TORCH, ActionEngine.Operation.SET_TIMER, ActionEngine.Operation.SET_ALARM,
             ActionEngine.Operation.OPEN_SETTINGS, ActionEngine.Operation.BRIGHTNESS_SET,
@@ -56,7 +89,7 @@ internal object BrainPolicy {
     }
 
     private val nativeCommand = Regex(
-        """(?i)(?:volume (?:up|down)|brightness (?:up|down|badhao|badha de|badha do|kam karo|ghatao)|increase brightness|decrease brightness|mute|unmute|turn (?:on|off) (?:torch|flashlight)|open (?:wi-fi |display |bluetooth )?settings|set (?:a )?timer for [1-9]\d{0,3} (?:seconds?|minutes?|hours?)|set (?:an )?alarm for \d{1,2}:\d{2})"""
+        """(?i)(?:volume (?:up|down|badhao|badha do|badha de|kam karo|kam kar do|ghatao|zyada karo)|awaaz (?:badhao|kam karo|zyada karo|band|chalu)|sound (?:up|down)|brightness (?:up|down|badhao|badha de|badha do|kam karo|ghatao)|increase brightness|decrease brightness|mute(?: karo| kar do| ho jao)?|unmute(?: karo| kar do)?|(?:turn|switch) (?:on|off) (?:the )?(?:torch|flashlight)|(?:torch|flashlight) (?:on|off|chalu|band|jalao|bujha)(?: karo| kar do)?|open (?:wi-fi |display |bluetooth )?settings|set (?:a )?timer for [1-9]\d{0,3} (?:seconds?|minutes?|hours?)|set (?:an )?alarm for \d{1,2}:\d{2})"""
     )
 
     private val chainAllowed = setOf(
@@ -80,7 +113,7 @@ internal object BrainPolicy {
         if (segments.size !in 2..4) return null
         return segments.map { seg ->
             if (seg.length > 90) return null
-            nativeAction(seg) ?: ActionEngine.classify(seg)?.takeIf { it.operation in chainAllowed }
+            nativeAction(seg) ?: ActionEngine.classify(normalizeNativeCommand(seg))?.takeIf { it.operation in chainAllowed }
                 ?: return null
         }
     }
@@ -179,7 +212,15 @@ internal object BrainPolicy {
             TelecomSafetyPolicy.canonical(number) != null || isContactName(number)
         return when (name) {
             "device" -> s("goal").takeIf { it.length in 1..500 }?.let { Request(Tool.DEVICE, it) }
-            "native" -> s("command").takeIf { nativeAction(it) != null || nativeChain(it) != null }?.let { Request(Tool.NATIVE, it) }
+            "native" -> {
+                val cmd = normalizeNativeCommand(s("command"))
+                if (nativeAction(cmd) != null || nativeChain(cmd) != null) Request(Tool.NATIVE, cmd) else null
+            }
+            "panel" -> {
+                val title = s("title").take(120)
+                val body = s("body").take(2000)
+                if (title.isNotBlank() && body.isNotBlank()) Request(Tool.PANEL, title, body) else null
+            }
             "web" -> s("query").takeIf { it.isNotEmpty() && it.length <= 500 }?.let { Request(Tool.WEB, it) }
             "github" -> s("repo").takeIf { repo.matches(it) }?.let { Request(Tool.GITHUB, it) }
             "read" -> s("file").takeIf { file.matches(it) }?.let { Request(Tool.READ, it) }

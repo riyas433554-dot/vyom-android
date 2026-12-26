@@ -64,7 +64,7 @@ class VyomAccessibilityService : AccessibilityService() {
         override fun run() {
             if (agentOverlayRoot == null) return
             try {
-                captureFrameJpeg(360, 45) { bytes, _ ->
+                captureFrameJpeg(720, 82) { bytes, _ ->
                     if (bytes != null && agentOverlayRoot != null) {
                         try {
                             val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
@@ -196,6 +196,121 @@ class VyomAccessibilityService : AccessibilityService() {
     fun showReportPanel(message: String, actionLabel: String, onAction: () -> Unit): Boolean =
         showAgentOverlay(message, listOf(actionLabel to onAction, "CLOSE" to { hideAgentOverlay() }))
 
+    /**
+     * V: rich content panel that Vyom opens itself (brain `panel` tool) over any
+     * app — title, readable body, optional image file, primary action. Replaces
+     * the old status-only stub for report-style surfaces.
+     */
+    fun showRichPanel(title: String, body: String, imagePath: String?, primaryLabel: String, onPrimary: () -> Unit): Boolean {
+        hideAgentOverlay()
+        val density = resources.displayMetrics.density
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((18 * density).toInt(), (12 * density).toInt(), (18 * density).toInt(), (14 * density).toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 26 * density
+                gradientType = GradientDrawable.LINEAR_GRADIENT
+                orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                colors = intArrayOf(0xFF1B142E.toInt(), 0xF0050508.toInt())
+                setStroke((1.5f * density).toInt(), 0xFF8B5CF6.toInt())
+            }
+            elevation = 10 * density
+        }
+        root.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0xFF38BDF8.toInt(), 0xFF8B5CF6.toInt(), 0xFFFBBF24.toInt())).apply {
+                cornerRadius = 3 * density
+            }
+        }, LinearLayout.LayoutParams(-1, (4 * density).toInt()).apply { bottomMargin = (10 * density).toInt() })
+        root.addView(TextView(this).apply {
+            text = title
+            textSize = 17f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, (8 * density).toInt())
+        }, LinearLayout.LayoutParams(-1, -2))
+        if (!imagePath.isNullOrBlank()) {
+            val bmp = runCatching {
+                android.graphics.BitmapFactory.decodeFile(imagePath)
+            }.getOrNull()
+            if (bmp != null) {
+                root.addView(ImageView(this).apply {
+                    setImageBitmap(bmp)
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                }, LinearLayout.LayoutParams(-1, (180 * density).toInt()).apply {
+                    bottomMargin = (10 * density).toInt()
+                })
+            }
+        }
+        val scroll = android.widget.ScrollView(this)
+        scroll.addView(TextView(this).apply {
+            text = body
+            textSize = 14f
+            setTextColor(0xFFE8ECF5.toInt())
+            setLineSpacing(0f, 1.25f)
+        })
+        root.addView(scroll, LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = (12 * density).toInt()
+            height = (resources.displayMetrics.heightPixels * 0.42f).toInt()
+        })
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        val primary = Button(this).apply {
+            text = primaryLabel
+            isAllCaps = false
+            textSize = 14f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 24 * density
+                colors = intArrayOf(0xFF38BDF8.toInt(), 0xFF8B5CF6.toInt())
+                gradientType = GradientDrawable.LINEAR_GRADIENT
+                orientation = GradientDrawable.Orientation.LEFT_RIGHT
+            }
+            setPadding((18 * density).toInt(), (10 * density).toInt(), (18 * density).toInt(), (10 * density).toInt())
+            setOnClickListener {
+                hideAgentOverlay()
+                onPrimary()
+            }
+        }
+        buttons.addView(primary, LinearLayout.LayoutParams(-2, -2))
+        val close = Button(this).apply {
+            text = "CLOSE"
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(0xFF9BA3B4.toInt())
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
+            setOnClickListener { hideAgentOverlay() }
+        }
+        buttons.addView(close, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (8 * density).toInt() })
+        root.addView(buttons, LinearLayout.LayoutParams(-1, -2))
+        val availableWidth = (resources.displayMetrics.widthPixels - (28 * density).toInt()).coerceAtLeast((260 * density).toInt())
+        val params = WindowManager.LayoutParams(
+            availableWidth.coerceAtMost((430 * density).toInt()),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = (40 * density).toInt()
+        }
+        return try {
+            (getSystemService(WINDOW_SERVICE) as WindowManager).addView(root, params)
+            agentOverlayRoot = root
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun hideAgentOverlay() {
         val manager = getSystemService(WINDOW_SERVICE) as WindowManager
         agentOverlayTargetMarkers.toList().forEach { marker ->
@@ -293,7 +408,7 @@ class VyomAccessibilityService : AccessibilityService() {
         root.addView(buttons, LinearLayout.LayoutParams(-1, -2))
         val availableWidth = (resources.displayMetrics.widthPixels - (32 * density).toInt()).coerceAtLeast((220 * density).toInt())
         val params = WindowManager.LayoutParams(
-            availableWidth.coerceAtMost((280 * density).toInt()),
+            availableWidth.coerceAtMost((340 * density).toInt()),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or

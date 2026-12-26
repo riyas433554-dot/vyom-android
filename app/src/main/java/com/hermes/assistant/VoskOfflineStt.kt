@@ -17,18 +17,26 @@ internal class VoskOfflineStt(private val context: Context, private val lang: St
     private var model: Model? = null
     private var recognizer: Recognizer? = null
 
-    private val modelDirName = if (lang == "hi") "vosk-model-small-hi-0.22" else "vosk-model-small-en-us-0.15"
-    private val modelUrl = if (lang == "hi") {
-        "https://alphacephei.com/vosk/models/vosk-model-small-hi-0.22.zip"
-    } else {
-        "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
+    private val modelDirName = when (lang) {
+        "hi" -> "vosk-model-small-hi-0.22"
+        "bn" -> "vosk-model-small-bn-0.42"
+        else -> "vosk-model-small-en-us-0.15"
+    }
+    private val modelUrl = when (lang) {
+        "hi" -> "https://alphacephei.com/vosk/models/vosk-model-small-hi-0.22.zip"
+        "bn" -> "https://alphacephei.com/vosk/models/vosk-model-small-bn-0.42.zip"
+        else -> "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
+    }
+
+    private fun langDisplay(): String = when (lang) {
+        "hi" -> "HINDI"; "bn" -> "BENGALI"; else -> "ENGLISH"
     }
 
     fun prepare(onStatus: (String) -> Unit): Boolean {
         return try {
             val root = File(context.filesDir, modelDirName)
             if (!File(root, "am").exists()) {
-                onStatus(if (lang == "hi") "DOWNLOADING OFFLINE HINDI MODEL · 42 MB" else "DOWNLOADING OFFLINE ENGLISH MODEL")
+                onStatus("DOWNLOADING OFFLINE " + langDisplay() + " STT MODEL · 42 MB")
                 val zip = File(context.cacheDir, "vosk-model.zip")
                 // N: transient network failures were fatal on attempt one (owner's
                 // "install nahi ho rahi"). Retry the whole fetch+extract 3 times

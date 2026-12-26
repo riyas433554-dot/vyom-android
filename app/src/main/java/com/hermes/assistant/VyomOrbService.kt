@@ -1,38 +1,59 @@
 package com.hermes.assistant
 
 import android.app.Service
+import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
-import android.widget.FrameLayout
-import android.widget.ImageView
+import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.Toast
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
 
 /**
- * O1 floating orb overlay: the launcher logo (indigo disc + carved V + cyan
- * orbit) inside an accent ring that tracks the live orb state (cyan idle /
- * green task running / rose stopped). Drag to move, tap to open Vyom.
+ * V floating orb overlay (owner-directed rebuild of the static F-rank orb):
+ * an animated Canvas orb — pulsing glow, rotating dashed ring, two tilted
+ * satellite orbits, waveform bars — whose speed and colors follow the voice
+ * state modes pushed from MainActivity (0 ready/listening, 1 task running,
+ * 2 thinking/speaking, 4 muted/offline, 5 error). Tap toggles a quick-action
+ * panel (Bolo / Chat / STOP) so the owner controls Vyom from the overlay
+ * itself; long-press opens Vyom; drag moves the orb. The launcher logo is
+ * untouched — the overlay draws its own living orb with the logo disc center.
  *
- * Grant flow is a hard precondition: [ensureGrant] sends the owner to the
- * system "display over other apps" screen (SYSTEM_ALERT_WINDOW is already
- * declared in the manifest — no new permission). This is a plain started
- * service, deliberately NOT a foreground service: no FGS type, no new
- * FOREGROUND_SERVICE_* permission, no persistent notification. The OS may
- * reclaim it when the app is backgrounded; the Settings row restarts it.
+ * Grant flow unchanged (SYSTEM_ALERT_WINDOW already declared): a plain started
+ * service, deliberately NOT a foreground service. The OS may reclaim it when
+ * the app is backgrounded; the Settings row restarts it.
  */
 internal class VyomOrbService : Service() {
 
     private var windowManager: WindowManager? = null
-    private var orbRoot: FrameLayout? = null
-    private var ring: GradientDrawable? = null
+    private var root: LinearLayout? = null
+    private var orbView: OrbView? = null
+    private var quickPanel: LinearLayout? = null
+    private var expanded = false
     private var density = 1f
+    private lateinit var orbParams: WindowManager.LayoutParams
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -47,22 +68,51 @@ internal class VyomOrbService : Service() {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         windowManager = wm
 
-        val container = FrameLayout(this)
-        val accent = accentColor
-        ring = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(Color.argb(36, Color.red(accent), Color.green(accent), Color.blue(accent)))
-            setStroke(dp(2), accent)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
         }
-        container.background = ring
-        container.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_launcher_vyom)
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            setPadding(dp(7), dp(7), dp(7), dp(7))
-        }, FrameLayout.LayoutParams(dp(50), dp(50)))
+        val orb = OrbView(this)
+        orbView = orb
+        container.addView(orb, LinearLayout.LayoutParams(dp(64), dp(64)))
 
-        val params = WindowManager.LayoutParams(
-            dp(54), dp(54),
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(30).toFloat()
+                setColor(0xE60C0C11.toInt())
+                setStroke(dp(1), 0xFF8B5CF6.toInt())
+            }
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+        }
+        quickPanel = panel
+        fun quickButton(label: String, action: () -> Unit): Button = Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(30).toFloat()
+                setColor(0x2638BDF8)
+            }
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            setOnClickListener { action() }
+        }
+        panel.addView(quickButton("\uD83C\uDFA4 Bolo") { launchMain("vyom_voice"); setExpanded(false) },
+            LinearLayout.LayoutParams(-2, -2))
+        panel.addView(quickButton("\uD83D\uDCAC Chat") { launchMain(null); setExpanded(false) },
+            LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
+        panel.addView(quickButton("\u23F9 STOP") { launchMain("vyom_stop"); setExpanded(false) },
+            LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
+        container.addView(panel, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
+
+        orbParams = WindowManager.LayoutParams(
+            dp(64), dp(64),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
@@ -77,35 +127,33 @@ internal class VyomOrbService : Service() {
         var startParamsX = 0
         var startParamsY = 0
         var dragged = false
-        container.setOnTouchListener { v, event ->
+        var downAt = 0L
+        orb.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downRawX = event.rawX
                     downRawY = event.rawY
-                    startParamsX = params.x
-                    startParamsY = params.y
+                    startParamsX = orbParams.x
+                    startParamsY = orbParams.y
                     dragged = false
+                    downAt = System.currentTimeMillis()
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downRawX
                     val dy = event.rawY - downRawY
-                    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) dragged = true
-                    params.x = (startParamsX + dx).toInt()
-                    params.y = (startParamsY + dy).toInt()
-                    wm.updateViewLayout(v, params)
+                    if (Math.abs(dx) > dp(4) || Math.abs(dy) > dp(4)) dragged = true
+                    if (dragged) {
+                        orbParams.x = (startParamsX + dx).toInt()
+                        orbParams.y = (startParamsY + dy).toInt()
+                        wm.updateViewLayout(v.rootView, orbParams)
+                    }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!dragged) {
-                        try {
-                            val launch = packageManager.getLaunchIntentForPackage(packageName)
-                            if (launch != null) {
-                                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                startActivity(launch)
-                            }
-                        } catch (_: Exception) {
-                        }
+                        val heldMs = System.currentTimeMillis() - downAt
+                        if (heldMs >= 600L) launchMain(null) else setExpanded(!expanded)
                     }
                     true
                 }
@@ -113,32 +161,184 @@ internal class VyomOrbService : Service() {
             }
         }
 
-        wm.addView(container, params)
-        orbRoot = container
+        wm.addView(container, orbParams)
+        root = container
         instance = this
         running = true
+    }
+
+    private fun setExpanded(exp: Boolean) {
+        expanded = exp
+        quickPanel?.visibility = if (exp) View.VISIBLE else View.GONE
+        val wm = windowManager ?: return
+        if (exp) {
+            orbParams.width = dp(330)
+            orbParams.height = WindowManager.LayoutParams.WRAP_CONTENT
+            val maxY = (resources.displayMetrics.heightPixels - dp(170)).coerceAtLeast(0)
+            if (orbParams.y > maxY) orbParams.y = maxY
+        } else {
+            orbParams.width = dp(64)
+            orbParams.height = dp(64)
+        }
+        root?.let { runCatching { wm.updateViewLayout(it, orbParams) } }
+        orbView?.invalidate()
+    }
+
+    private fun launchMain(extra: String?) {
+        try {
+            val intent = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                if (extra != null) putExtra(extra, true)
+            }
+            startActivity(intent)
+        } catch (_: Exception) {
+        }
     }
 
     override fun onDestroy() {
         running = false
         instance = null
-        orbRoot?.let { root ->
-            try {
-                windowManager?.removeView(root)
-            } catch (_: Exception) {
-            }
+        root?.let { r ->
+            try { windowManager?.removeView(r) } catch (_: Exception) { }
         }
-        orbRoot = null
+        root = null
         super.onDestroy()
     }
 
     private fun dp(value: Int): Int = (value * density).toInt()
 
-    /** Repaint the accent ring from any thread; MainActivity pushes state here. */
-    fun repaintAccent(color: Int) {
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            ring?.setStroke(dp(2), color)
-            ring?.setColor(Color.argb(36, Color.red(color), Color.green(color), Color.blue(color)))
+    /** Animated orb face: glow pulse, dashed ring, satellite orbits, waveform bars. */
+    private class OrbView(context: Context) : View(context) {
+        private val handler = Handler(Looper.getMainLooper())
+        private var animating = false
+        private var logo: Bitmap? = null
+        private val loop = object : Runnable {
+            override fun run() {
+                if (animating) {
+                    invalidate()
+                    handler.postDelayed(this, if (VyomOrbService.mode == 5) 250L else 33L)
+                }
+            }
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            if (logo == null) {
+                logo = runCatching { BitmapFactory.decodeResource(resources, R.drawable.ic_launcher_vyom) }.getOrNull()
+            }
+            animating = true
+            handler.post(loop)
+        }
+
+        override fun onDetachedFromWindow() {
+            animating = false
+            handler.removeCallbacks(loop)
+            super.onDetachedFromWindow()
+        }
+
+        private fun accent(): Int = when (VyomOrbService.mode) {
+            1 -> 0xFFD946EF.toInt()
+            2 -> 0xFFA78BFA.toInt()
+            4 -> 0xFF9BA3B4.toInt()
+            5 -> 0xFFFF5C7A.toInt()
+            else -> 0xFF8B5CF6.toInt()
+        }
+
+        private fun speedMul(): Float = when (VyomOrbService.mode) {
+            1 -> 2.2f
+            2 -> 1.6f
+            4 -> 0.35f
+            5 -> 0f
+            else -> 1f
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val cx = w / 2f
+            val cy = h / 2f
+            val r = min(w, h) / 2f
+            val t = System.currentTimeMillis() / 1000f * speedMul()
+            val accent = accent()
+            val pulse = 1f + 0.06f * sin(t * 2.1f)
+            // outer glow
+            val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    cx, cy, r * 1.3f * pulse,
+                    intArrayOf(Color.argb(95, Color.red(accent), Color.green(accent), Color.blue(accent)), Color.TRANSPARENT),
+                    null, Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawCircle(cx, cy, r * 1.3f * pulse, glowPaint)
+            // rotating dashed ring
+            val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = r * 0.055f
+                color = accent
+                pathEffect = DashPathEffect(floatArrayOf(r * 0.16f, r * 0.10f), -t * r * 0.35f)
+            }
+            canvas.drawCircle(cx, cy, r * 0.94f, ringPaint)
+            // tilted satellite orbits
+            val orbitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = r * 0.03f
+                color = Color.argb(120, Color.red(accent), Color.green(accent), Color.blue(accent))
+            }
+            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
+            for (k in 0..1) {
+                val orbitR = r * (0.82f - k * 0.12f)
+                canvas.save()
+                canvas.translate(cx, cy)
+                canvas.rotate(Math.toDegrees(0.35f + k * 0.55).toFloat())
+                canvas.scale(1f, 0.42f)
+                canvas.drawCircle(0f, 0f, orbitR, orbitPaint)
+                val a = t * (1.1f + k * 0.7f) + k * 2.2f
+                canvas.drawCircle(cos(a) * orbitR, sin(a) * orbitR, r * 0.07f, dotPaint)
+                canvas.restore()
+            }
+            // obsidian disc
+            val discPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    cx - r * 0.3f, cy - r * 0.35f, r * 1.3f,
+                    intArrayOf(0xFF2A2140.toInt(), 0xFF0C0C11.toInt()), null, Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawCircle(cx, cy, r * 0.78f * pulse, discPaint)
+            // waveform bars in calm/thinking modes
+            if (VyomOrbService.mode == 0 || VyomOrbService.mode == 2) {
+                val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
+                val bars = 5
+                val bw = r * 0.07f
+                val gap = r * 0.09f
+                var x = cx - (bars * bw + (bars - 1) * gap) / 2f
+                val baseY = cy + r * 0.52f
+                for (i in 0 until bars) {
+                    val bh = r * (0.10f + 0.16f * (0.5f + 0.5f * sin(t * 3f + i * 1.3f)))
+                    canvas.drawRoundRect(RectF(x, baseY - bh, x + bw, baseY + bh * 0.4f), bw / 2, bw / 2, barPaint)
+                    x += bw + gap
+                }
+            }
+            // center logo disc (launcher art untouched, drawn live)
+            val bmp = logo
+            if (bmp != null) {
+                val dst = RectF(cx - r * 0.42f, cy - r * 0.42f, cx + r * 0.42f, cy + r * 0.42f)
+                canvas.save()
+                val path = Path().apply { addOval(dst, Path.Direction.CW) }
+                canvas.clipPath(path)
+                canvas.drawBitmap(bmp, null, dst, Paint(Paint.ANTI_ALIAS_FLAG))
+                canvas.restore()
+                val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = r * 0.04f
+                    color = Color.argb(150, 255, 255, 255)
+                }
+                canvas.drawCircle(cx, cy, r * 0.42f, edgePaint)
+            } else {
+                val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
+                canvas.drawCircle(cx, cy, r * 0.3f, corePaint)
+            }
         }
     }
 
@@ -147,7 +347,11 @@ internal class VyomOrbService : Service() {
         var running: Boolean = false
 
         @Volatile
-        var accentColor: Int = 0  // set by MainActivity before/while running
+        var accentColor: Int = 0 // set by MainActivity before/while running
+
+        /** VyomDesignSpec orbMode ints: 0 ready/listening, 1 task, 2 thinking/speaking, 4 muted, 5 error. */
+        @Volatile
+        var mode: Int = 0
 
         @Volatile
         private var instance: VyomOrbService? = null
@@ -164,15 +368,20 @@ internal class VyomOrbService : Service() {
 
         fun pushAccent(color: Int) {
             accentColor = color
-            instance?.repaintAccent(color)
+            instance?.orbView?.invalidate()
         }
 
-        fun start(context: android.content.Context) {
+        fun pushMode(m: Int) {
+            mode = m
+            instance?.orbView?.invalidate()
+        }
+
+        fun start(context: Context) {
             if (!Settings.canDrawOverlays(context)) return
             context.startService(Intent(context, VyomOrbService::class.java))
         }
 
-        fun stop(context: android.content.Context) {
+        fun stop(context: Context) {
             context.stopService(Intent(context, VyomOrbService::class.java))
         }
     }

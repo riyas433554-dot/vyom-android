@@ -27,7 +27,8 @@ internal object ToolSearch {
         BrainPolicy.Tool.BROWSER to "Open a website or web search in Vyom's built-in browser screen",
         BrainPolicy.Tool.SCREEN to "See the phone screen with vision: scope now captures one frame and describes it; scope live streams screenshot frames (~3/sec, vision updates on change); scope video streams smooth MediaProjection frames (~10/sec, needs the system screen-share consent dialog); scope stop ends either stream",
         BrainPolicy.Tool.LEARN to "Study a topic from the live web (books, news, YouTube trends, social buzz) and save distilled facts plus human-behavior notes into Vyom's long-term memory",
-        BrainPolicy.Tool.SKILL to "Save a reusable skill playbook (Vyom researches the goal and writes the steps) or run a saved skill by name"
+        BrainPolicy.Tool.SKILL to "Save a reusable skill playbook (Vyom researches the goal and writes the steps) or run a saved skill by name",
+        BrainPolicy.Tool.PANEL to "Open a rich floating panel over any screen with a title, readable body text and an OPEN VYOM button — use it to show reports, summaries and findings on the spot"
     )
     /** U: schema names grouped by tool, for detail-first execution. */
     private val SCHEMA_NAMES_BY_TOOL: Map<BrainPolicy.Tool, List<String>> = mapOf(
@@ -51,7 +52,8 @@ internal object ToolSearch {
         BrainPolicy.Tool.SCREEN to listOf("show_screen"),
         BrainPolicy.Tool.OUTREACH to listOf("start_outreach", "outreach_step"),
         BrainPolicy.Tool.LEARN to listOf("learn_topic"),
-        BrainPolicy.Tool.SKILL to listOf("save_skill", "run_skill")
+        BrainPolicy.Tool.SKILL to listOf("save_skill", "run_skill"),
+        BrainPolicy.Tool.PANEL to listOf("panel")
     )
 
     /**
@@ -84,6 +86,8 @@ internal object ToolSearch {
             JSONObject().put("goal", str("Phone UI goal in the owner's words")), listOf("goal"))
         add("native", descriptions.getValue(BrainPolicy.Tool.NATIVE),
             JSONObject().put("command", str("Exact native command, e.g. 'volume up'")), listOf("command"))
+        add("panel", descriptions.getValue(BrainPolicy.Tool.PANEL),
+            JSONObject().put("title", str("Panel heading")).put("body", str("Readable panel body text (report, summary or findings)")), listOf("title", "body"))
         add("web", descriptions.getValue(BrainPolicy.Tool.WEB),
             JSONObject().put("query", str("Search query")), listOf("query"))
         add("github", descriptions.getValue(BrainPolicy.Tool.GITHUB),
