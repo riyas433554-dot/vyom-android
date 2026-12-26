@@ -4,6 +4,7 @@ import android.telecom.Connection
 import android.telecom.ConnectionRequest
 import android.telecom.ConnectionService
 import android.telecom.DisconnectCause
+import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 
 /**
@@ -15,15 +16,18 @@ import android.telecom.TelecomManager
  * with a clear cause instead of hanging. When the Vyom Calling
  * account is NOT registered, Android never routes here and the
  * system dialer path stays the only caller (Batch O behavior).
+ *
+ * SDK 36 note: only the PhoneAccountHandle-based overrides exist
+ * (the old String-callId variants were removed), and Connection has
+ * no setAudioMode - audio mode is steered via setAudioModeIsVoip.
  */
 internal class VyomConnectionService : ConnectionService() {
 
-    override fun onCreateOutgoingConnection(
-        connectionId: String,
-        request: ConnectionRequest
-    ): Connection {
+    private fun outgoing(request: ConnectionRequest): Connection {
         val connection = object : Connection() { }
         connection.setConnectionCapabilities(Connection.CAPABILITY_MUTE)
+        // PSTN-style call: Telecom keeps managing the audio mode.
+        connection.setAudioModeIsVoip(false)
         val address = request.address
         if (address != null) {
             try {
@@ -36,15 +40,11 @@ internal class VyomConnectionService : ConnectionService() {
                 // Display extras are cosmetic; never fail the call over them.
             }
         }
-        connection.setAudioMode(Connection.AUDIO_MODE_IN_CALL)
         connection.setActive()
         return connection
     }
 
-    override fun onCreateIncomingConnection(
-        connectionId: String,
-        request: ConnectionRequest
-    ): Connection {
+    private fun incoming(): Connection {
         val connection = object : Connection() { }
         connection.setDisconnected(
             DisconnectCause(
@@ -56,8 +56,18 @@ internal class VyomConnectionService : ConnectionService() {
         return connection
     }
 
+    override fun onCreateOutgoingConnection(
+        connectionAccount: PhoneAccountHandle,
+        request: ConnectionRequest
+    ): Connection = outgoing(request)
+
+    override fun onCreateIncomingConnection(
+        connectionAccount: PhoneAccountHandle,
+        request: ConnectionRequest
+    ): Connection = incoming()
+
     override fun onCreateOutgoingConnectionFailed(
-        connectionId: String,
+        connectionAccount: PhoneAccountHandle,
         request: ConnectionRequest
     ) {
         // Nothing to clean up: no connection object was handed out.
