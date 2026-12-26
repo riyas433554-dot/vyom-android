@@ -200,6 +200,11 @@ internal class VyomConnectionsScreen(
             textSize = 11f
             typeface = Typeface.MONOSPACE
         }
+        val lastCallView = TextView(activity).apply {
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(VyomDesignSpec.TEXT_SECONDARY)
+        }
         fun settings(): SharedPreferences =
             activity.getSharedPreferences("vyom_settings", android.content.Context.MODE_PRIVATE)
         fun refresh() {
@@ -207,10 +212,15 @@ internal class VyomConnectionsScreen(
             val reg = VyomCalling.isRegistered(activity)
             state.text = "VYOM CALLING · " + if (on && reg) "ON (registered)" else if (reg) "REGISTERED, toggle OFF" else "OFF (registered nahi)"
             state.setTextColor(if (on && reg) VyomDesignSpec.GREEN else VyomDesignSpec.TEXT_SECONDARY)
+            val lastNum = settings().getString("last_call_number", "").orEmpty()
+            val lastDur = settings().getLong("last_call_duration", 0L)
+            lastCallView.text = if (lastNum.isBlank()) "LAST CALL · abhi tak koi nahi"
+                else "LAST CALL · $lastNum · ${lastDur}s"
         }
         refresh()
         card.addView(state)
-        card.addView(bodyText("ON karne par Vyom apna khud ka calling account register karega aur calls Vyom Calling se lagengi (system dialer fallback hamesha maujood hai). Incoming calls abhi supported nahi hain - beta hai, device par test karke batao."))
+        card.addView(lastCallView)
+        card.addView(bodyText("ON karne par Vyom apna khud ka calling account register karega aur calls Vyom Calling se lagengi (system dialer fallback hamesha maujood hai). Incoming calls abhi supported nahi hain - beta hai, device par test karke batao. Call lagte hi WhatsApp-jaisi in-app call screen khulegi (timer, mute, speaker, END) - bilkul WhatsApp wala feel."))
         card.addView(pill("TOGGLE VYOM CALLING", true).apply {
             setOnClickListener {
                 val prefs = settings()

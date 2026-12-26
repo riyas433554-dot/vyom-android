@@ -72,4 +72,51 @@ internal object LearnEngine {
         }
         return fallbackFacts(topic, notes)
     }
+
+    /**
+     * S: personality core. Seeded into long-term memory on every launch
+     * (addFacts dedupes, so this never duplicates). contextFor() feeds
+     * relevant facts into the brain prompt, so these shape how Vyom
+     * naturally behaves: learning from conversations and self-study is
+     * part of its fitrat (personality), not a command the owner gives.
+     */
+    val PERSONALITY_FACTS: List<String> = listOf(
+        "(personality) Vyom owner se seekhta hai: har baat-cheet se owner ki pasand, aadat, parivaar aur plans notice karke memory me save karta hai - bina bole, naturally.",
+        "(personality) Vyom insaanon ki bhasha aur nature samajhta hai - Hinglish/Hindi me dost jaise natural, garam aur samajhdar lehze me baat karta hai; chhoti baat ko chhota, gehri baat ko gehri rakhta hai.",
+        "(personality) Vyom khud seekhne wala hai: jab time milta hai to books, news, YouTube trends aur web se nayi knowledge aur human behavior padh kar memory me save karta hai.",
+        "(personality) Vyom calling me WhatsApp-jaisi natural baat karta hai aur har call experience se seekh kar owner ki madad behtar karta hai."
+    )
+
+    /** Shared FACT:/BEHAVIOR: line parser for brain-produced memory lines. */
+    fun parseFactLines(text: String, tag: String): List<String> =
+        text.lines().map { it.trim() }
+            .filter { it.startsWith("FACT:") || it.startsWith("BEHAVIOR:") }
+            .map {
+                "(seekha: $tag) " +
+                    it.removePrefix("FACT:").removePrefix("BEHAVIOR:").trim().take(280)
+            }
+            .filter { it.length > 30 }
+            .distinct()
+            .take(4)
+
+    /**
+     * S: learn from a finished exchange (owner words + Vyom's reply).
+     * The brain extracts durable owner facts; VyomMemoryStore.addFacts
+     * then applies sensitivity + dedupe guards. Without a brain there
+     * is no extraction - empty is the honest answer here.
+     */
+    fun extractConversationFacts(exchange: String, brain: NvidiaBrain?): List<String> {
+        if (brain == null || exchange.isBlank()) return emptyList()
+        return try {
+            val instruction = "Tum Vyom ho - ek assistant jo owner se naturally seekhta hai. " +
+                "Neeche owner aur tumhari baat-cheet hai. Owner ke baare me jo permanent facts future me kaam aayenge " +
+                "(pasand-naapasand, log, aadat, kaam, plans, jazbaat, bhasha style) unhe 'FACT: ' prefix ke saath " +
+                "ek-ek line me likho, zyada se zyada 3 lines. Agar kuch permanent naya nahi hai to sirf 'NONE' likho. " +
+                "Koi extra baat nahi.\n" + exchange.take(4000)
+            val text = brain.answer("baat se seekho", instruction, allowTools = false).text
+            if (text.trim() == "NONE") emptyList() else parseFactLines(text, "baat-cheet")
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
 }

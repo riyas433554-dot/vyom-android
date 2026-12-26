@@ -61,4 +61,24 @@ class LearnSkillTest {
         assertNull(SkillStore.findIn(items, "xyz-not-there"))
         assertNull(SkillStore.findIn(items, "  "))
     }
+
+    @Test fun parseFactLinesKeepsOnlyFacts() {
+        val facts = LearnEngine.parseFactLines(
+            "FACT: Pehli lambi fact line jo memory ke layak hai bilkul sahi tarike se likhi hai yahan.\n" +
+                "BEHAVIOR: Dusri behavior line bhi kaafi lambi hai taaki filter pass ho jaye yahan par.\n" +
+                "NONE\nrandom junk line",
+            "test-tag"
+        )
+        assertEquals(2, facts.size)
+        assertTrue(facts.all { it.startsWith("(seekha: test-tag) ") })
+    }
+
+    @Test fun personalityFactsSeededShape() {
+        assertTrue(LearnEngine.PERSONALITY_FACTS.size >= 3)
+        assertTrue(LearnEngine.PERSONALITY_FACTS.all { it.startsWith("(personality)") && it.length in 40..300 })
+    }
+
+    @Test fun conversationFactsWithoutBrainIsEmpty() {
+        assertTrue(LearnEngine.extractConversationFacts("Owner: hi\nVyom: hello ji", null).isEmpty())
+    }
 }

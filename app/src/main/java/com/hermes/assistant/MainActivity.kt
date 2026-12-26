@@ -207,6 +207,19 @@ class MainActivity : Activity() {
     private val io = Executors.newSingleThreadExecutor()
     private val codingAgentExecutor = Executors.newFixedThreadPool(3)
     private val mainHandler = Handler(Looper.getMainLooper())
+    // S: personality learning runs on its own single thread so study work
+    // never queues behind owner-facing turns on `io`. The idle loop is
+    // mainHandler-driven (auto-cancelled in onDestroy) - first cycle 90s
+    // after launch, then every 5 minutes while Vyom is alive.
+    private val learnExecutor = Executors.newSingleThreadExecutor()
+    @Volatile private var exchangeLearningBusy = false
+    @Volatile private var idleLearningActive = false
+    private val idleLearningRunnable = object : Runnable {
+        override fun run() {
+            idleLearningCycle()
+            mainHandler.postDelayed(this, 300_000L)
+        }
+    }
     private val settingsPrefs by lazy { getSharedPreferences("vyom_settings", MODE_PRIVATE) }
     private val controlPrefs by lazy { getSharedPreferences("vyom_control_audit", MODE_PRIVATE) }
     private var shizukuShellClient: VyomShizukuShellClient? = null
@@ -310,6 +323,9 @@ class MainActivity : Activity() {
         memoryStore = VyomMemoryStore(applicationContext)
         memoryStore.ensureCorePrinciples()
         memoryStore.ensureCapabilityProfile()
+        // S: personality core - learning is Vyom's fitrat, not a command.
+        memoryStore.addFacts(LearnEngine.PERSONALITY_FACTS)
+        mainHandler.postDelayed(idleLearningRunnable, 90_000L)
         try {
             contentUpdateManager.ensureSeeded()
             contentUpdateManager.installCrashRollbackHandler()
@@ -4111,6 +4127,7 @@ class MainActivity : Activity() {
                             telecomQuota.record(op, canonical)
                             traceSend(traceId, "telecom:call:vyom-placed")
                             logControlAction("Telecom CALL $number", "vyom-placed", "chat")
+                            runOnUiThread { showVyomCallScreen(number) }
                             result("Call Vyom Calling se laga diya $number ko. Tum control karo.")
                         } else {
                             val telecom = getSystemService(android.telecom.TelecomManager::class.java)
@@ -4177,6 +4194,8 @@ class MainActivity : Activity() {
                     }
                 }
             }
+            // S: Vyom learns from this finished exchange in the background.
+            enqueueExchangeLearning(item.text, message)
         }
         if (generation != uiAgentGeneration || stopped || !hasWindowFocus() || chatPanel.visibility != View.VISIBLE)
             return result("Control state changed. Nothing executed.")
@@ -5316,6 +5335,99 @@ class MainActivity : Activity() {
     }
 
     /** K2: Mem0-style durable fact extraction when the regex pass finds nothing (free NVIDIA, fire-and-forget). */
+    // S: personality learning layer 1 - Vyom naturally learns from BOTH
+    // sides of every finished exchange (owner words + its own reply) in
+    // the background, without being asked. The older send-time capture
+    // (learnFrom/learnFromLlm) stays as layer 0; addFacts dedupes and
+    // filters sensitive content, so the layers never double-store.
+    private fun enqueueExchangeLearning(ownerText: String, assistantText: String) {
+        try {
+            if (stopped || isDestroyed || exchangeLearningBusy) return
+            val owner = ownerText.trim()
+            val assistant = assistantText.trim()
+            if (owner.length < 20 && assistant.length < 60) return
+            if (owner.isNotBlank() && MemoryCapturePolicy.isSensitive(owner.take(600))) return
+            exchangeLearningBusy = true
+            learnExecutor.execute {
+                try {
+                    if (stopped || isDestroyed) return@execute
+                    refreshBrainEndpoint()
+                    val key = secureVoicePrefs().getString("nvidia_api_key", "").orEmpty()
+                    val local = LocalEndpoint.resolve(settingsPrefs.getString("local_llm_endpoint", ""))
+                    if (key.isBlank() && local == null) return@execute
+                    val brain = NvidiaBrain(key, nvidiaConfig)
+                    val exchange = "Owner: ${owner.take(1200)}\nVyom: ${assistant.take(2400)}"
+                    val facts = LearnEngine.extractConversationFacts(exchange, brain)
+                    if (facts.isNotEmpty() && !isDestroyed) {
+                        try { memoryStore.addFacts(facts) } catch (_: Exception) { }
+                    }
+                } catch (_: Exception) {
+                    // Background personality learning is best-effort and silent.
+                } finally {
+                    exchangeLearningBusy = false
+                }
+            }
+        } catch (_: Exception) { }
+    }
+
+    // S: personality learning layer 2 - while Vyom is alive it keeps
+    // studying on its own (rotation topics: human nature, language,
+    // trends, knowledge), so idle/wake time is never wasted. STOP
+    // control halts a cycle immediately; failures stay silent.
+    private fun idleLearningCycle() {
+        if (stopped || isDestroyed || idleLearningActive) return
+        idleLearningActive = true
+        learnExecutor.execute {
+            try {
+                if (stopped || isDestroyed) return@execute
+                val topic = LearnEngine.nextTopic(settingsPrefs)
+                val notes = try { DeepResearcher.run(topic) } catch (_: Exception) { "" }
+                if (notes.isBlank() || stopped) return@execute
+                refreshBrainEndpoint()
+                val key = secureVoicePrefs().getString("nvidia_api_key", "").orEmpty()
+                val local = LocalEndpoint.resolve(settingsPrefs.getString("local_llm_endpoint", ""))
+                val brain = if (key.isNotBlank() || local != null) NvidiaBrain(key, nvidiaConfig) else null
+                val facts = LearnEngine.distill(topic, notes, brain)
+                if (facts.isNotEmpty() && !isDestroyed) {
+                    try { memoryStore.addFacts(facts) } catch (_: Exception) { }
+                    logControlAction("Idle learn", facts.size.toString(), "background")
+                }
+            } catch (_: Exception) {
+                // Silent by design: self-study must never disturb the owner.
+            } finally {
+                idleLearningActive = false
+            }
+        }
+    }
+
+    // S: WhatsApp-style call screen for Vyom-managed calls; the ending
+    // callback remembers the call (duration only - no number in memory
+    // facts, sensitivity rules keep PII out) and stamps last-call prefs.
+    private fun showVyomCallScreen(number: String) {
+        if (isDestroyed || isFinishing) return
+        try {
+            VyomCallScreen(this, number) { durationSec, connected ->
+                try {
+                    if (connected && durationSec > 0) {
+                        memoryStore.addFacts(
+                            listOf("(call) Vyom Calling se ${durationSec}s baat hui")
+                        )
+                    }
+                    settingsPrefs.edit()
+                        .putString("last_call_number", number)
+                        .putLong("last_call_duration", durationSec)
+                        .putLong("last_call_at", System.currentTimeMillis())
+                        .apply()
+                    logControlAction(
+                        "Vyom call $number",
+                        if (connected) "${durationSec}s" else "not-connected",
+                        "chat"
+                    )
+                } catch (_: Exception) { }
+            }.show()
+        } catch (_: Exception) { }
+    }
+
     private fun learnFromLlm(message: String) {
         if (message.length !in 20..600) return
         if (MemoryCapturePolicy.isSensitive(message)) return
@@ -5958,6 +6070,7 @@ class MainActivity : Activity() {
                     item.state = "done"
                     item.reply = reply
                     persistChatMessages()
+                    enqueueExchangeLearning(item.text, reply)
                     if (voiceLoopEnabled) {
                         voiceStateMachine.replyReady()
                         if (::voiceTranscript.isInitialized) voiceTranscript.text = ""
@@ -8919,6 +9032,7 @@ class MainActivity : Activity() {
         }
         cancelPendingChatRender()
         mainHandler.removeCallbacksAndMessages(null)
+        learnExecutor.shutdownNow()
         stopVoiceInput(cancel = true)
         stopVoiceForegroundService()
         voiceTtsProvider?.stop()

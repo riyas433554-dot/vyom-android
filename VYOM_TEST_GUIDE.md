@@ -211,3 +211,12 @@ R7 | "skill chalao <naam>" | Vyom playbook padh kar pehla tool step chalata hai 
 R8 | Settings hub sabse upar CONNECTORS card | tap karne par Connections screen khulti hai - saare channels ek jagah. Design ab obsidian (gehra kala) hai, rows bade tap-area ke saath.
 R9 | Voice preset me "Heavy" chuno, phir kuch bulwao | awaz gehri/bhari aani chahiye (Android TTS pitch 0.72). Hindi Offline (Sherpa) preset par apni hi awaz rahegi.
 R10 | Connections > VYOM CALLING toggle ON, phir "9876543210 par call karo" | call Vyom Calling se lagni chahiye (notification/call screen me Vyom dikhega). Toggle OFF ho to system dialer. Incoming abhi Vyom par nahi aayega (beta) - system dialer se hi aayega.
+
+## Batch S rows (personality learning, WhatsApp-style calling)
+S1 | Vyom khud seekhega - tum kuch nahi bologe | normal baat-cheet karo (apni pasand/plan batao); agli baaton me Vyom ko yaad hoga. Memory screen/drawer me "(seekha: baat-cheet)" wale facts dikhenge - Vyom ne khud seekha, tumne bola nahi.
+S2 | app khula rakho 10-15 minute, kuch mat bolo | background learning cycle chalti rahegi (pehli cycle launch ke ~90s baad, phir har 5 min). Activity log me "Idle learn" entries aur Memory facts badhte dikhenge.
+S3 | "9876543210 par call karo" (Vyom Calling toggle ON) | WhatsApp-jaisi call screen khulegi: avatar circle, number, "Calling..." phir live timer. MUTE aur SPEAKER buttons kaam karenge; VIDEO dabane par note aayega (video abhi beta me nahi); END dabane par call cutt aur "Call ended · 0:xx" summary dikhegi.
+S4 | call ke baad Connections > VYOM CALLING card dekho | LAST CALL line me number + duration dikhega. Memory me "(call) Vyom Calling se ..s baat hui" fact save milega.
+S5 | Vyom Calling OFF rakho, phir call karo | WhatsApp wali call screen NAHI khulegi - call system dialer se jayegi (purana behavior, fallback intact).
+S6 | kisi se incoming call lo | call Vyom par nahi aayegi - system dialer par hi ring hogi (beta limit, honest). Vyom Calling sirf outgoing hai abhi.
+S7 | STOP CONTROL ON karo, phir baat-cheet aur idle time do | learning turant band: koi naya baat-cheet fact nahi banega, idle cycle skip hogi. STOP hatao to learning wapas shuru.
