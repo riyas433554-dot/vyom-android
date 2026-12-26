@@ -4694,9 +4694,12 @@ class MainActivity : Activity() {
             "stop" -> {
                 if (!sightRunning) return result("Live screen pehle se band hai.")
                 sightRunning = false
+                VyomProjectionService.frameListener = null
+                try { stopService(Intent(this, VyomProjectionService::class.java)) } catch (_: Exception) { }
                 traceSend(item.id, "screen:stop")
                 result("Live screen band kar diya - loop ruk raha hai.")
             }
+            "video" -> startVideoSight(item, generation, result)
             "live" -> startScreenSight(item, generation, result)
             else -> captureAndDescribeOnce(item, generation, result)
         }
@@ -4752,15 +4755,87 @@ class MainActivity : Activity() {
         logControlAction("Screen sight live", "started", "chat")
         result("Live screen shuru - main ~3 frame/sec dekh raha hoon; screen badlegi to vision update dunga. Band: 'screen band karo' ya STOP CONTROL.")
         io.execute {
-            val startedAt = System.currentTimeMillis()
-            var lastThumb: IntArray? = null
-            var lastSendAt = 0L
-            var sent = 0
-            val log = StringBuilder()
+            runSightLoop(item, generation, result, { captureJpegBlocking(service) }, ScreenSight.CAPTURE_INTERVAL_MS) { }
+        }
+    }
+
+    // Q: MediaProjection video mode - smooth ~10 fps frames after the
+    // system consent dialog. Same sight loop/policy as screenshot mode;
+    // only the frame source differs. Accessibility service not needed.
+    private fun startVideoSight(item: ChatMessage, generation: Int, result: (String) -> Unit) {
+        if (sightRunning) {
+            return result("Ek live mode pehle se chal raha hai. Pehle 'screen band karo' bolo, phir video mode shuru karo.")
+        }
+        sightRunning = true
+        item.state = "running"
+        persistChatMessages()
+        renderChatMessages()
+        traceSend(item.id, "screen:video-start")
+        logControlAction("Screen video live", "starting", "chat")
+        result("Video mode: ab Android ka screen-share permission dialog aayega - Allow dabao. Phir smooth live stream chalegi (~10 frame/sec).")
+        val queue = java.util.concurrent.ArrayBlockingQueue<ByteArray>(2)
+        VyomProjectionService.frameListener = { bytes ->
+            if (!queue.offer(bytes)) {
+                queue.poll()
+                queue.offer(bytes)
+            }
+        }
+        ProjectionConsentActivity.pendingCallback = consentCb@{ code, data ->
+            if (code != android.app.Activity.RESULT_OK || data == null) {
+                sightRunning = false
+                VyomProjectionService.frameListener = null
+                runOnUiThread {
+                    if (!isDestroyed) result("Screen-share permission nahi mili - video mode nahi chala. Bina permission wala screenshot live mode hai: 'live screen dekho'.")
+                }
+                return@consentCb
+            }
+            try {
+                startForegroundService(VyomProjectionService.startIntent(this, code, data))
+            } catch (e: Exception) {
+                sightRunning = false
+                VyomProjectionService.frameListener = null
+                runOnUiThread {
+                    if (!isDestroyed) result("Video service shuru nahi hua: ${e.message ?: e.javaClass.simpleName}")
+                }
+                return@consentCb
+            }
+            io.execute {
+                runSightLoop(item, generation, result, { queue.poll(400, java.util.concurrent.TimeUnit.MILLISECONDS) }, 0L) {
+                    VyomProjectionService.frameListener = null
+                    try { stopService(Intent(this, VyomProjectionService::class.java)) } catch (_: Exception) { }
+                }
+            }
+        }
+        try {
+            startActivity(Intent(this, ProjectionConsentActivity::class.java))
+        } catch (e: Exception) {
+            sightRunning = false
+            VyomProjectionService.frameListener = null
+            ProjectionConsentActivity.pendingCallback = null
+            result("Screen-share dialog khul nahi paya: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    // Shared sight loop (screenshot ~3fps mode and video ~10fps mode).
+    // Runs on the io thread; frame source + pacing differ per mode.
+    private fun runSightLoop(
+        item: ChatMessage,
+        generation: Int,
+        result: (String) -> Unit,
+        nextFrame: () -> ByteArray?,
+        paceMs: Long,
+        onStopCleanup: () -> Unit
+    ) {
+        val startedAt = System.currentTimeMillis()
+        var lastThumb: IntArray? = null
+        var lastSendAt = 0L
+        var sent = 0
+        val log = StringBuilder()
+        try {
             while (sightRunning && !stopped && generation == uiAgentGeneration &&
                 System.currentTimeMillis() - startedAt < ScreenSight.MAX_RUN_MS) {
                 val loopStart = System.currentTimeMillis()
-                val jpeg = captureJpegBlocking(service)
+                val jpeg = nextFrame()
                 if (jpeg != null) {
                     val thumb = luminanceThumb(jpeg)
                     if (thumb != null) {
@@ -4792,31 +4867,37 @@ class MainActivity : Activity() {
                         }
                     }
                 }
-                val elapsed = System.currentTimeMillis() - loopStart
-                val wait = ScreenSight.CAPTURE_INTERVAL_MS - elapsed
-                if (wait > 0) {
-                    try { Thread.sleep(wait) } catch (_: InterruptedException) { break }
+                if (paceMs > 0) {
+                    val elapsed = System.currentTimeMillis() - loopStart
+                    val wait = paceMs - elapsed
+                    if (wait > 0) {
+                        try { Thread.sleep(wait) } catch (_: InterruptedException) { break }
+                    }
                 }
             }
-            val wasRunning = sightRunning
-            sightRunning = false
-            val reason = when {
-                !wasRunning -> "tumne band kar diya"
-                stopped -> "STOP CONTROL on ho gaya"
-                generation != uiAgentGeneration -> "naya control session aa gaya"
-                else -> "10 minute ki safety limit poori ho gayi"
+        } catch (_: Exception) {
+            // Loop errors must still reach the cleanup + final summary below.
+        } finally {
+            onStopCleanup()
+        }
+        val wasRunning = sightRunning
+        sightRunning = false
+        val reason = when {
+            !wasRunning -> "tumne band kar diya"
+            stopped -> "STOP CONTROL on ho gaya"
+            generation != uiAgentGeneration -> "naya control session aa gaya"
+            else -> "10 minute ki safety limit poori ho gayi"
+        }
+        runOnUiThread {
+            if (isDestroyed) return@runOnUiThread
+            traceSend(item.id, "screen:live-stop")
+            logControlAction("Screen sight live", "stopped", "chat")
+            val finalText = if (sent == 0) {
+                "Live screen chala lekin ek bhi frame vision ko nahi gaya ($reason)."
+            } else {
+                "Live screen band ($reason). Kul $sent vision updates bheje. Aakhri updates:\n\n" + log.toString().trim().take(1500)
             }
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                traceSend(item.id, "screen:live-stop")
-                logControlAction("Screen sight live", "stopped", "chat")
-                val finalText = if (sent == 0) {
-                    "Live screen chala lekin ek bhi frame vision ko nahi gaya ($reason)."
-                } else {
-                    "Live screen band ($reason). Kul $sent vision updates bheje. Aakhri updates:\n\n" + log.toString().trim().take(1500)
-                }
-                result(finalText)
-            }
+            result(finalText)
         }
     }
 

@@ -25,7 +25,7 @@ internal object ToolSearch {
         BrainPolicy.Tool.IMAGE to "Generate an image from a text prompt with NVIDIA GenAI (FLUX) and show it in chat",
         BrainPolicy.Tool.OUTREACH to "Supplier/dealer outreach over Telegram (owner's bot): research the goal, draft the message, send only after a confirmation dialog; later steps fetch the reply and apply the negotiation mandate rules",
         BrainPolicy.Tool.BROWSER to "Open a website or web search in Vyom's built-in browser screen",
-        BrainPolicy.Tool.SCREEN to "See the phone screen with vision: scope now captures one frame and describes it; scope live streams frames (~3/sec capture, vision updates on change) until scope stop"
+        BrainPolicy.Tool.SCREEN to "See the phone screen with vision: scope now captures one frame and describes it; scope live streams screenshot frames (~3/sec, vision updates on change); scope video streams smooth MediaProjection frames (~10/sec, needs the system screen-share consent dialog); scope stop ends either stream"
     )
     /** Full tool list offered every turn — the model selects intent; Kotlin validates arguments later. */
     fun allSchemas(): JSONArray {
@@ -87,7 +87,7 @@ internal object ToolSearch {
         add("open_website", descriptions.getValue(BrainPolicy.Tool.BROWSER),
             JSONObject().put("query", str("Website URL or search words")), listOf("query"))
         add("show_screen", descriptions.getValue(BrainPolicy.Tool.SCREEN),
-            JSONObject().put("scope", str("'now' describe screen once; 'live' stream ~3 frames/sec with vision updates on change; 'stop' end live stream")), emptyList())
+            JSONObject().put("scope", str("'now' describe screen once; 'live' screenshot stream ~3 frames/sec; 'video' smooth MediaProjection stream ~10 frames/sec (consent dialog); 'stop' end the stream")), emptyList())
         add("start_outreach", descriptions.getValue(BrainPolicy.Tool.OUTREACH),
             JSONObject().put("chat", str("Telegram numeric chat id of the dealer/supplier"))
                 .put("goal", str("Business goal, e.g. 'bulk oil wholesale supplier jo khud deliver kare'"))

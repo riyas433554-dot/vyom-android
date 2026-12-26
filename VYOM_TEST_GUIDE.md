@@ -191,3 +191,11 @@ P3 | "screen band karo" | live loop rukta hai, final summary aata hai (kitne upd
 P4 | vision model 404/entitlement fail ho to | Vyom agla VL model try karta hai (SUPER -> qwen-vl -> llama-vision). Sab fail ho to honest error text aata hai, photo phir bhi chat me dikhta hai.
 P5 | Secrets me local_llm_endpoint (vision model wala, jaise llava) set karke live chalao | frames local server ko jate hain, NVIDIA par nahi. Khaali karne par wapas NVIDIA chain.
 P6 | 10 minute live chalao | safety limit par khud band ho jata hai aur summary deta hai. Dobara "live screen" bolne par restart hoga.
+
+## Batch Q rows (MediaProjection video mode - dono modes saath)
+Q1 | "video mode screen dekho" / "smooth live screen" | Android ka screen-share consent dialog aata hai. Allow dabao to smooth live stream (~10 frame/sec) shuru hoti hai; upar notification dikhega "Vyom live screen chal raha hai".
+Q2 | video mode me screen badlo (app switch, scroll) | badlav par vision update aata hai timestamp ke saath, bilkul screenshot-live mode jaisa, bas frames smooth hain.
+Q3 | video mode me "screen band karo" | stream rukti hai, notification bhi hat jata hai, final summary aata hai. STOP CONTROL bhi turant rokta hai.
+Q4 | consent dialog par Cancel dabao | video mode nahi chalta; clear message aata hai ki permission nahi mili, screenshot wala "live screen dekho" bina permission ke chalega.
+Q5 | dusra mode pehle se chal raha ho to dusra maango | Vyom mana karega ("pehle band karo") - ek time par ek hi live mode chalta hai.
+Q6 | banking/password screen par video mode | Android secure window block karega - frames nahi aayenge, Vyom andha ho jayega us screen par (OS protection, bypass nahi hota). Normal screens par wapas dikhega.

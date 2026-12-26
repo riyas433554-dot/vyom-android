@@ -57,6 +57,9 @@ class ScreenSightPolicyTest {
         assertEquals(300L, ScreenSight.CAPTURE_INTERVAL_MS)
         assertTrue(ScreenSight.MIN_SEND_GAP_MS > ScreenSight.CAPTURE_INTERVAL_MS)
         assertTrue(ScreenSight.MAX_RUN_MS >= 5 * 60 * 1000L)
+        // Video mode delivers faster than the screenshot cadence.
+        assertTrue(ScreenSight.VIDEO_FRAME_INTERVAL_MS < ScreenSight.CAPTURE_INTERVAL_MS)
+        assertEquals(100L, ScreenSight.VIDEO_FRAME_INTERVAL_MS)
     }
 
     @Test fun visionChainStartsWithSuperAndIsDistinct() {

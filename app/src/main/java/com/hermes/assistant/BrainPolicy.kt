@@ -116,6 +116,7 @@ internal object BrainPolicy {
             "/show" -> Request(Tool.ARTIFACT, "show", target.lowercase().take(40))
             "/image" -> Request(Tool.IMAGE, target).takeIf { target.length in 3..500 }
             "/screen" -> Request(Tool.SCREEN, when {
+                target.contains("video") -> "video"
                 target.contains("live") -> "live"
                 target.contains("stop") || target.contains("band") -> "stop"
                 else -> "now"
@@ -208,7 +209,8 @@ internal object BrainPolicy {
             "show_screen" -> {
                 val scope = s("scope").lowercase()
                 Request(Tool.SCREEN, when {
-                    scope.contains("live") || scope.contains("stream") -> "live"
+                    scope.contains("video") || scope.contains("stream") -> "video"
+                    scope.contains("live") -> "live"
                     scope.contains("stop") || scope.contains("band") -> "stop"
                     else -> "now"
                 })

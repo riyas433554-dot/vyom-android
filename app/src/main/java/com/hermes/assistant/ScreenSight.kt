@@ -8,8 +8,10 @@ package com.hermes.assistant
  * burning 180 vision requests a minute.
  */
 internal object ScreenSight {
-    /** Target capture cadence: ~3 frames per second (owner ask). */
+    /** Screenshot-mode capture cadence: ~3 frames per second (owner ask). */
     const val CAPTURE_INTERVAL_MS = 300L
+    /** Video-mode (MediaProjection) delivery throttle: ~10 frames per second. */
+    const val VIDEO_FRAME_INTERVAL_MS = 100L
     /** Minimum gap between two cloud vision calls. */
     const val MIN_SEND_GAP_MS = 1200L
     /** Even a static screen re-sends this often (keeps the owner posted). */
