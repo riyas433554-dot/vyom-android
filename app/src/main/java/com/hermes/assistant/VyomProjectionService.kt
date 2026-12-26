@@ -180,7 +180,7 @@ internal class VyomProjectionService : Service() {
             NotificationChannel(CHANNEL, "Vyom live screen", NotificationManager.IMPORTANCE_LOW)
         )
         return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_sys_camera)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("Vyom live screen chal raha hai")
             .setContentText("Band karne ke liye Vyom me 'screen band karo' bolo")
             .setOngoing(true)
