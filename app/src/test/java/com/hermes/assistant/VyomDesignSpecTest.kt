@@ -7,8 +7,8 @@ import org.junit.Test
 
 class VyomDesignSpecTest {
     @Test fun designTokensMatchTheAuroraPalette() {
-        assertEquals(0xFF05060F.toInt(), VyomDesignSpec.BACKGROUND)
-        assertEquals(0xFF0C0F24.toInt(), VyomDesignSpec.GLASS)
+        assertEquals(0xFF070708.toInt(), VyomDesignSpec.BACKGROUND)
+        assertEquals(0xFF111114.toInt(), VyomDesignSpec.GLASS)
         assertEquals(0xFF2DD4BF.toInt(), VyomDesignSpec.CYAN)
         assertEquals(0xFF7C5CFF.toInt(), VyomDesignSpec.VIOLET)
         assertEquals(0xFFF59E0B.toInt(), VyomDesignSpec.AMBER)

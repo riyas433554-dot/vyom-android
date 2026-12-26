@@ -28,7 +28,7 @@ internal object BrainPolicy {
         return allowed.filter { it.second.equals(name, true) }.map { it.first }.distinct().singleOrNull()
     }
 
-    enum class Tool { NATIVE, DEVICE, WEB, GITHUB, READ, WRITE, TERMUX, CALL, SMS, CONFIG, CONNECT, RESEARCH, AUTOPOLIS, ARTIFACT, HOMEASSISTANT, IMAGE, OUTREACH, BROWSER, SCREEN }
+    enum class Tool { NATIVE, DEVICE, WEB, GITHUB, READ, WRITE, TERMUX, CALL, SMS, CONFIG, CONNECT, RESEARCH, AUTOPOLIS, ARTIFACT, HOMEASSISTANT, IMAGE, OUTREACH, BROWSER, SCREEN, LEARN, SKILL }
     data class Request(val tool: Tool, val target: String, val body: String = "") {
         val irreversible get() = tool == Tool.WRITE || (tool == Tool.TERMUX && target.startsWith("rm ")) ||
             tool == Tool.CALL || tool == Tool.SMS || tool == Tool.CONNECT || tool == Tool.HOMEASSISTANT || tool == Tool.OUTREACH
@@ -115,6 +115,16 @@ internal object BrainPolicy {
             "/autopolis" -> Request(Tool.AUTOPOLIS, "status")
             "/show" -> Request(Tool.ARTIFACT, "show", target.lowercase().take(40))
             "/image" -> Request(Tool.IMAGE, target).takeIf { target.length in 3..500 }
+            "/learn" -> Request(Tool.LEARN, target).takeIf { target.length in 3..300 }
+            "/skill" -> {
+                val text = target.trim()
+                if (text.startsWith("save ", true)) {
+                    val rest = text.drop(5)
+                    val skillName = rest.substringBefore(":").trim()
+                    val skillGoal = rest.substringAfter(":", "").trim()
+                    if (skillName.length in 2..40 && skillGoal.length >= 10) Request(Tool.SKILL, "save:$skillName", skillGoal) else null
+                } else if (text.length in 2..60) Request(Tool.SKILL, "run:$text") else null
+            }
             "/screen" -> Request(Tool.SCREEN, when {
                 target.contains("video") -> "video"
                 target.contains("live") -> "live"
@@ -226,6 +236,13 @@ internal object BrainPolicy {
                 Tool.OUTREACH, "step",
                 if (s("confirm").lowercase() in setOf("true", "yes", "haan", "confirm")) "confirm" else ""
             )
+            "learn_topic" -> s("topic").takeIf { it.length in 3..300 }?.let { Request(Tool.LEARN, it) }
+            "save_skill" -> {
+                val skillName = s("name").trim()
+                val skillGoal = s("goal")
+                if (skillName.length in 2..40 && skillGoal.length in 10..500) Request(Tool.SKILL, "save:$skillName", skillGoal) else null
+            }
+            "run_skill" -> s("name").takeIf { it.length in 2..60 }?.let { Request(Tool.SKILL, "run:$it") }
             "config" -> {
                 val key = s("key")
                 val value = s("value").lowercase()

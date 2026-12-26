@@ -11,9 +11,9 @@ import android.widget.Button
  */
 internal object VyomTheme {
     // Vyom Aurora tokens (Batch M redesign) - mirrors VyomDesignSpec values.
-    const val BACKGROUND: Int = 0xFF05060F.toInt()
-    const val SURFACE_GLASS: Int = 0xE60C0F24.toInt()
-    const val SURFACE_GLASS_SOFT: Int = 0xB80C0F24.toInt()
+    const val BACKGROUND: Int = 0xFF070708.toInt()
+    const val SURFACE_GLASS: Int = 0xE6111114.toInt()
+    const val SURFACE_GLASS_SOFT: Int = 0xB8111114.toInt()
     const val SURFACE_USER_BUBBLE: Int = 0xFF1A2049.toInt()
     const val SURFACE_ASSISTANT_BUBBLE: Int = 0xE6111430.toInt()
     const val SURFACE_TASK_CARD: Int = 0xC7111430.toInt()
@@ -62,7 +62,7 @@ internal object VyomTheme {
     fun panel(context: Context, theme: String = "cyan"): GradientDrawable {
         val color = accent(context, theme)
         return GradientDrawable().apply {
-            setColor(0xFF0C0F24.toInt())
+            setColor(0xFF111114.toInt())
             cornerRadius = RADIUS_LARGE_DP * context.resources.displayMetrics.density
             setStroke((context.resources.displayMetrics.density).toInt().coerceAtLeast(1),
                 Color.argb(105, Color.red(color), Color.green(color), Color.blue(color)))

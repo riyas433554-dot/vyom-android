@@ -43,7 +43,7 @@ internal class VyomAuditLogDialog(
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(12))
-            background = GradientDrawable().apply { setColor(0xFF0C0F24.toInt()) }.apply {
+            background = GradientDrawable().apply { setColor(0xFF111114.toInt()) }.apply {
                 cornerRadius = dp(26).toFloat()
                 setStroke(dp(1), Color.argb(110, Color.red(VyomDesignSpec.ROSE), Color.green(VyomDesignSpec.ROSE), Color.blue(VyomDesignSpec.ROSE)))
             }

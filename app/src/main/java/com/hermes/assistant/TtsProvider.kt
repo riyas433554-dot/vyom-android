@@ -34,7 +34,7 @@ object TtsTextSanitizer {
         .trim()
 }
 
-class AndroidTtsProvider(private val engine: TextToSpeech?) : TtsProvider {
+class AndroidTtsProvider(private val engine: TextToSpeech?, private val pitch: Float = 1.0f) : TtsProvider {
     override fun speak(text: String, onComplete: () -> Unit, onError: (String) -> Unit) {
         val tts = engine
         if (tts == null) { onError("Android TTS unavailable"); return }
@@ -51,6 +51,7 @@ class AndroidTtsProvider(private val engine: TextToSpeech?) : TtsProvider {
             else -> Locale("en", "IN")
         }
         tts.setSpeechRate(1.12f)
+        tts.setPitch(pitch)
         tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
             override fun onDone(utteranceId: String?) {

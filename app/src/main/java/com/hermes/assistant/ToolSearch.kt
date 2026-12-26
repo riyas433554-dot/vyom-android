@@ -25,7 +25,9 @@ internal object ToolSearch {
         BrainPolicy.Tool.IMAGE to "Generate an image from a text prompt with NVIDIA GenAI (FLUX) and show it in chat",
         BrainPolicy.Tool.OUTREACH to "Supplier/dealer outreach over Telegram (owner's bot): research the goal, draft the message, send only after a confirmation dialog; later steps fetch the reply and apply the negotiation mandate rules",
         BrainPolicy.Tool.BROWSER to "Open a website or web search in Vyom's built-in browser screen",
-        BrainPolicy.Tool.SCREEN to "See the phone screen with vision: scope now captures one frame and describes it; scope live streams screenshot frames (~3/sec, vision updates on change); scope video streams smooth MediaProjection frames (~10/sec, needs the system screen-share consent dialog); scope stop ends either stream"
+        BrainPolicy.Tool.SCREEN to "See the phone screen with vision: scope now captures one frame and describes it; scope live streams screenshot frames (~3/sec, vision updates on change); scope video streams smooth MediaProjection frames (~10/sec, needs the system screen-share consent dialog); scope stop ends either stream",
+        BrainPolicy.Tool.LEARN to "Study a topic from the live web (books, news, YouTube trends, social buzz) and save distilled facts plus human-behavior notes into Vyom's long-term memory",
+        BrainPolicy.Tool.SKILL to "Save a reusable skill playbook (Vyom researches the goal and writes the steps) or run a saved skill by name"
     )
     /** Full tool list offered every turn — the model selects intent; Kotlin validates arguments later. */
     fun allSchemas(): JSONArray {
@@ -92,6 +94,13 @@ internal object ToolSearch {
             JSONObject().put("chat", str("Telegram numeric chat id of the dealer/supplier"))
                 .put("goal", str("Business goal, e.g. 'bulk oil wholesale supplier jo khud deliver kare'"))
                 .put("terms", str("Owner mandate terms separated by ';', e.g. 'hamara rate; supplier delivery; payment 30 din'")), listOf("chat", "goal", "terms"))
+        add("learn_topic", descriptions.getValue(BrainPolicy.Tool.LEARN),
+            JSONObject().put("topic", str("Topic to study and remember, e.g. 'how Indians say no politely in Hinglish chats'")), listOf("topic"))
+        add("save_skill", descriptions.getValue(BrainPolicy.Tool.SKILL),
+            JSONObject().put("name", str("Short skill name, e.g. 'window AC service dhundna'"))
+                .put("goal", str("What the skill should achieve, in the owner's words")), listOf("name", "goal"))
+        add("run_skill", descriptions.getValue(BrainPolicy.Tool.SKILL),
+            JSONObject().put("name", str("Saved skill name to run")), listOf("name"))
         add("outreach_step", descriptions.getValue(BrainPolicy.Tool.OUTREACH),
             JSONObject().put("confirm", str("'true' only when the owner explicitly confirmed a deviation; otherwise 'false'")), emptyList())
         return tools

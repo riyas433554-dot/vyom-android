@@ -69,6 +69,10 @@ internal class VyomConnectionsScreen(
             "OPEN INSTAGRAM"
         ) { onOpenPackage(ClientConnectors.Channel.INSTAGRAM.packageName!!) }
 
+        socialSection()
+        remoteSkillsSection()
+        vyomCallingSection()
+
         homeAssistantCard()
         autopolisCard()
         frame.show()
@@ -145,6 +149,77 @@ internal class VyomConnectionsScreen(
         }, LinearLayout.LayoutParams(-1, frame.dp(44)).apply { topMargin = frame.dp(10) })
         card.addView(pill("OPEN TELEGRAM", true).apply {
             setOnClickListener { onOpenPackage(ClientConnectors.Channel.TELEGRAM.packageName!!) }
+        }, LinearLayout.LayoutParams(-1, frame.dp(44)).apply { topMargin = frame.dp(8) })
+        frame.addToBody(card, 6)
+    }
+
+    private fun openWeb(url: String) {
+        val target = BrowserUrl.normalize(url) ?: return
+        VyomBrowserScreen(activity, target).show()
+    }
+
+    private fun socialSection() {
+        channelCard(
+            "X (TWITTER)",
+            "X par trending aur public posts Vyom browser me khol kar padh sakta hai (login tum browser me karoge). Seekhne ke liye bolo: 'X par <topic> trending kya hai' - Vyom web se padh kar memory me save karega.",
+            "OPEN X"
+        ) { openWeb("https://x.com") }
+
+        channelCard(
+            "LINKEDIN",
+            "LinkedIn feed/profile browser me khulta hai - login tumhara apna hoga. Vyom bina tumhari confirmation ke kuch post nahi karega.",
+            "OPEN LINKEDIN"
+        ) { openWeb("https://www.linkedin.com/feed") }
+
+        channelCard(
+            "FACEBOOK",
+            "Facebook browser me khulta hai - login tumhara apna hoga. Vyom bina confirmation ke kuch post/message nahi karega.",
+            "OPEN FACEBOOK"
+        ) { openWeb("https://www.facebook.com") }
+    }
+
+    private fun remoteSkillsSection() {
+        frame.addToBody(frame.sectionLabel("REMOTE SKILLS — NVIDIA · HUGGING FACE"))
+        val card = frame.card(90)
+        card.addView(bodyText("Ye skills Vyom ke andar install nahi hoti - Vyom inhe dekh kar use karta hai. NVIDIA ke models same saved API key se call hote hain (chat/vision/image tools pehle se inhi par chalte hain). Hugging Face par hazaron free models/spaces hain - browser me kholo, model ka page dekh kar Vyom ko batao, Vyom vahi tareeka istemal karega."))
+        fun skillRow(label: String, url: String) {
+            card.addView(pill(label, false).apply {
+                setOnClickListener { openWeb(url) }
+            }, LinearLayout.LayoutParams(-1, frame.dp(44)).apply { topMargin = frame.dp(8) })
+        }
+        skillRow("NVIDIA MODELS KHOLO", "https://build.nvidia.com/models")
+        skillRow("HUGGING FACE MODELS KHOLO", "https://huggingface.co/models")
+        skillRow("HUGGING FACE SPACES KHOLO", "https://huggingface.co/spaces")
+        frame.addToBody(card, 6)
+    }
+
+    private fun vyomCallingSection() {
+        frame.addToBody(frame.sectionLabel("VYOM CALLING (BETA)"))
+        val card = frame.card(90)
+        val state = TextView(activity).apply {
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+        }
+        fun settings(): SharedPreferences =
+            activity.getSharedPreferences("vyom_settings", android.content.Context.MODE_PRIVATE)
+        fun refresh() {
+            val on = settings().getBoolean("vyom_calling", false)
+            val reg = VyomCalling.isRegistered(activity)
+            state.text = "VYOM CALLING · " + if (on && reg) "ON (registered)" else if (reg) "REGISTERED, toggle OFF" else "OFF (registered nahi)"
+            state.setTextColor(if (on && reg) VyomDesignSpec.GREEN else VyomDesignSpec.TEXT_SECONDARY)
+        }
+        refresh()
+        card.addView(state)
+        card.addView(bodyText("ON karne par Vyom apna khud ka calling account register karega aur calls Vyom Calling se lagengi (system dialer fallback hamesha maujood hai). Incoming calls abhi supported nahi hain - beta hai, device par test karke batao."))
+        card.addView(pill("TOGGLE VYOM CALLING", true).apply {
+            setOnClickListener {
+                val prefs = settings()
+                val on = !prefs.getBoolean("vyom_calling", false)
+                val msg = if (on) VyomCalling.register(activity) else VyomCalling.unregister(activity)
+                prefs.edit().putBoolean("vyom_calling", on).apply()
+                setStatus(msg, VyomDesignSpec.TEXT_PRIMARY)
+                refresh()
+            }
         }, LinearLayout.LayoutParams(-1, frame.dp(44)).apply { topMargin = frame.dp(8) })
         frame.addToBody(card, 6)
     }

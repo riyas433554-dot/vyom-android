@@ -76,6 +76,24 @@ internal class VyomReportReceiver : BroadcastReceiver() {
             .setAutoCancel(true)
             .build()
         runCatching { manager.notify(4103, notification) }
+        // R: idle learning - one rotation topic per daily cycle, distilled
+        // into long-term memory. Best-effort: never blocks the report, and
+        // goAsync keeps the process alive until the study finishes.
+        val pending = goAsync()
+        Thread {
+            try {
+                val topic = LearnEngine.nextTopic(prefs)
+                val notes = DeepResearcher.run(topic)
+                val facts = LearnEngine.distill(topic, notes, null)
+                if (facts.isNotEmpty()) {
+                    VyomMemoryStore(context.applicationContext).addFacts(facts)
+                }
+            } catch (_: Exception) {
+                // Learning is background work; failures stay silent.
+            } finally {
+                pending.finish()
+            }
+        }.start()
     }
 
     companion object {

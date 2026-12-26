@@ -199,3 +199,15 @@ Q3 | video mode me "screen band karo" | stream rukti hai, notification bhi hat j
 Q4 | consent dialog par Cancel dabao | video mode nahi chalta; clear message aata hai ki permission nahi mili, screenshot wala "live screen dekho" bina permission ke chalega.
 Q5 | dusra mode pehle se chal raha ho to dusra maango | Vyom mana karega ("pehle band karo") - ek time par ek hi live mode chalta hai.
 Q6 | banking/password screen par video mode | Android secure window block karega - frames nahi aayenge, Vyom andha ho jayega us screen par (OS protection, bypass nahi hota). Normal screens par wapas dikhega.
+
+## Batch R rows (learning, skills, social, calling, obsidian, heavy voice)
+R1 | "seekho kaise log Hinglish me politely na bolte hain" | Vyom web research karta hai, facts + behavior note chat me dikhata hai aur long-term memory me save ho jate hain. Dobara poochhne par saved facts use honge.
+R2 | roz 9 baje wali daily report ON rakho, agle din dekho | report ke saath-sath ek rotation topic par learning bhi chalti hai (background me). Memory facts badh jayenge (Memory screen me dikhega).
+R3 | "X par aaj kya trending hai India me" | Vyom web se padh kar batayega aur seekh lega. Login-wala X andar se scrape nahi hota - public web results use hote hain.
+R4 | Connections me SOCIAL section: X / LinkedIn / Facebook buttons | Vyom ka apna browser khulta hai us site par. Login tum apna karoge; Vyom bina confirmation kuch post nahi karega.
+R5 | Connections me REMOTE SKILLS: NVIDIA / Hugging Face buttons | browser me catalog khulta hai. Ye Vyom ke andar install nahi hote - Vyom inhe dekh kar use karta hai (NVIDIA models to same key se pehle se call hote hain).
+R6 | "skill banao: <naam> - <goal>" jaise "skill save karo naam subah ki planning, goal roz subah workout aur kaam ki list banana" | Vyom goal research karke steps banata hai, skill save ho jati hai, steps chat me dikhte hain.
+R7 | "skill chalao <naam>" | Vyom playbook padh kar pehla tool step chalata hai (har step apni safety check ke saath). Naam galat ho to saved skills ki list dikhegi.
+R8 | Settings hub sabse upar CONNECTORS card | tap karne par Connections screen khulti hai - saare channels ek jagah. Design ab obsidian (gehra kala) hai, rows bade tap-area ke saath.
+R9 | Voice preset me "Heavy" chuno, phir kuch bulwao | awaz gehri/bhari aani chahiye (Android TTS pitch 0.72). Hindi Offline (Sherpa) preset par apni hi awaz rahegi.
+R10 | Connections > VYOM CALLING toggle ON, phir "9876543210 par call karo" | call Vyom Calling se lagni chahiye (notification/call screen me Vyom dikhega). Toggle OFF ho to system dialer. Incoming abhi Vyom par nahi aayega (beta) - system dialer se hi aayega.

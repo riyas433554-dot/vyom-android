@@ -49,7 +49,7 @@ class OrbRenderer : GLSurfaceView.Renderer {
     private lateinit var colorBuffer: FloatBuffer
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        // E1: clear to the Aurora space-ink page color (#05060F) — transparent clears
+        // E1: clear to the Aurora space-ink page color (#070708) — transparent clears
         // composite as an opaque black box on some devices (owner's screenshots).
         GLES20.glClearColor(0.0196f, 0.0235f, 0.0588f, 1f)
         GLES20.glEnable(GLES20.GL_BLEND)

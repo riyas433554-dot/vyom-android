@@ -364,7 +364,7 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(8), dp(14), dp(12))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xE60C0F24.toInt())
+                setColor(0xE6111114.toInt())
                 cornerRadius = dp(VyomTheme.RADIUS_LARGE_DP).toFloat()
                 setStroke(dp(1), Color.argb(125, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
             }
@@ -375,7 +375,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                setColor(0xD90C0F24.toInt())
+                setColor(0xD9111114.toInt())
                 cornerRadius = dp(34).toFloat()
                 setStroke(dp(1), Color.argb(115, Color.red(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan")), Color.green(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan")), Color.blue(VyomTheme.accent(this@MainActivity, settingsPrefs.getString("theme_accent", "cyan") ?: "cyan"))))
             }
@@ -657,6 +657,7 @@ class MainActivity : Activity() {
             "studio" -> "Local Studio"
             "el_rachel" -> "Rachel"
             "el_adam" -> "Adam"
+            "heavy" -> "Heavy (deep)"
             else -> "Vyom Auto"
         }
         val voicePresetButton = Button(this).apply {
@@ -668,9 +669,10 @@ class MainActivity : Activity() {
                     "Hindi Offline — Sherpa, works without net",
                     "Local Studio — VoiceStudio on this phone",
                     "Rachel — ElevenLabs",
-                    "Adam — ElevenLabs"
+                    "Adam — ElevenLabs",
+                    "Heavy — gehri bhari awaz (Android TTS)"
                 )
-                val keys = arrayOf("auto", "sherpa", "studio", "el_rachel", "el_adam")
+                val keys = arrayOf("auto", "sherpa", "studio", "el_rachel", "el_adam", "heavy")
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("Choose voice")
                     .setItems(labels) { _, which ->
@@ -1780,7 +1782,7 @@ class MainActivity : Activity() {
                 setPadding(dp(9), dp(8), dp(9), dp(8))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    setColor(0xB80C0F24.toInt())
+                    setColor(0xB8111114.toInt())
                     cornerRadius = dp(999).toFloat()
                     setStroke(dp(1), Color.argb(65, VyomTheme.ACCENT_CYAN shr 16 and 0xFF, VyomTheme.ACCENT_CYAN shr 8 and 0xFF, VyomTheme.ACCENT_CYAN and 0xFF))
                 }
@@ -4104,13 +4106,24 @@ class MainActivity : Activity() {
             try {
                 when (op) {
                     TelecomSafetyPolicy.Op.CALL -> {
-                        val telecom = getSystemService(android.telecom.TelecomManager::class.java)
-                            ?: return@withTelecomPermissions result("Telecom unavailable on this device.")
-                        telecom.placeCall(android.net.Uri.fromParts("tel", number, null), android.os.Bundle())
-                        telecomQuota.record(op, canonical)
-                        traceSend(traceId, "telecom:call:placed")
-                        logControlAction("Telecom CALL $number", "placed", "chat")
-                        result("Call placed to $number through the system dialer. You control the call.")
+                        val vyomOn = settingsPrefs.getBoolean("vyom_calling", false)
+                        if (vyomOn && VyomCalling.isRegistered(this) && VyomCalling.placeCall(this, number)) {
+                            telecomQuota.record(op, canonical)
+                            traceSend(traceId, "telecom:call:vyom-placed")
+                            logControlAction("Telecom CALL $number", "vyom-placed", "chat")
+                            result("Call Vyom Calling se laga diya $number ko. Tum control karo.")
+                        } else {
+                            val telecom = getSystemService(android.telecom.TelecomManager::class.java)
+                                ?: return@withTelecomPermissions result("Telecom unavailable on this device.")
+                            telecom.placeCall(android.net.Uri.fromParts("tel", number, null), android.os.Bundle())
+                            telecomQuota.record(op, canonical)
+                            traceSend(traceId, "telecom:call:placed")
+                            logControlAction("Telecom CALL $number", "placed", "chat")
+                            result(
+                                if (vyomOn) "Call system dialer se laga diya $number ko (Vyom Calling ready nahi hai - Connections me toggle ON karo). You control the call."
+                                else "Call placed to $number through the system dialer. You control the call."
+                            )
+                        }
                     }
                     TelecomSafetyPolicy.Op.SMS -> {
                         val sms = getSystemService(android.telephony.SmsManager::class.java)
@@ -4191,6 +4204,12 @@ class MainActivity : Activity() {
         }
         if (request.tool == BrainPolicy.Tool.SCREEN) {
             return executeShowScreen(item, request, generation, ::result)
+        }
+        if (request.tool == BrainPolicy.Tool.LEARN) {
+            return executeLearn(item, request, generation, ::result)
+        }
+        if (request.tool == BrainPolicy.Tool.SKILL) {
+            return executeSkill(item, request, generation, brain, ::result)
         }
         if (request.tool == BrainPolicy.Tool.OUTREACH) {
             return executeOutreach(item, request, generation, ::result)
@@ -5125,6 +5144,128 @@ class MainActivity : Activity() {
                             result("Dealer reply: \"$dealerSnippet\"\n${verdict.reason}\nBina tumhari confirmation ke main kuch nahi bhejunga. Agar theek hai to bolo: 'confirm karke aage badhao'.")
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // R: deliberate learning - study a topic on the web, distill facts
+    // + one human-behavior note, save into long-term memory.
+    private fun executeLearn(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
+        if (stopped || generation != uiAgentGeneration) {
+            return result("STOP CONTROL on hai - seekhna band hai.")
+        }
+        val topic = request.target.trim()
+        item.state = "running"
+        persistChatMessages()
+        renderChatMessages()
+        io.execute {
+            val notes = runCatching { DeepResearcher.run(topic) }.getOrDefault("(research fail)")
+            refreshBrainEndpoint()
+            val key = secureVoicePrefs().getString("nvidia_api_key", "").orEmpty()
+            val local = LocalEndpoint.resolve(settingsPrefs.getString("local_llm_endpoint", ""))
+            val brain = if (key.isNotBlank() || local != null) NvidiaBrain(key, nvidiaConfig) else null
+            val facts = LearnEngine.distill(topic, notes, brain)
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (stopped || generation != uiAgentGeneration) {
+                    result("Seekhna beech me ruk gaya (STOP/control badla) - kuch save nahi hua.")
+                    return@runOnUiThread
+                }
+                if (facts.isNotEmpty()) {
+                    try { memoryStore.addFacts(facts) } catch (_: Exception) { }
+                }
+                traceSend(item.id, "learn:${facts.size}")
+                logControlAction("Learn $topic", if (facts.isEmpty()) "no-facts" else "learned", "chat")
+                result(
+                    if (facts.isEmpty()) {
+                        "Topic padha ($topic) lekin koi saaf fact nahi mila - kuch save nahi hua.\n\nResearch notes:\n${notes.take(900)}"
+                    } else {
+                        "Seekh liya: $topic\n\n" + facts.joinToString("\n") +
+                            "\n\nYe meri long-term memory me save ho gaya - main aage isse use karunga."
+                    }
+                )
+            }
+        }
+    }
+
+    // R: skill playbooks - save researches the goal into steps; run
+    // hands the playbook to the brain, which executes it with tools
+    // (each step still passes its own safety gates in dispatch).
+    private fun executeSkill(item: ChatMessage, request: BrainPolicy.Request, generation: Int, brain: NvidiaBrain, result: (String) -> Unit) {
+        if (stopped || generation != uiAgentGeneration) {
+            return result("STOP CONTROL on hai - skill nahi banegi/chalegi.")
+        }
+        val isSave = request.target.startsWith("save:")
+        val name = request.target.substringAfter(':').trim()
+        if (isSave) {
+            val goal = request.body.trim()
+            if (name.isBlank() || goal.isBlank()) return result("Skill ke liye naam aur goal dono chahiye.")
+            item.state = "running"
+            persistChatMessages()
+            renderChatMessages()
+            io.execute {
+                val notes = runCatching { DeepResearcher.run(goal) }.getOrDefault("(research fail)")
+                val steps = try {
+                    refreshBrainEndpoint()
+                    brain.answer(
+                        "skill banao",
+                        "Goal: $goal\n\nResearch notes:\n${notes.take(6000)}\n\nGoal achieve karne ke liye numbered steps banao jo Vyom apne tools (device, call, sms, web, browser, image, screen, outreach, learn) se execute kar sake. Har step ek line, 'STEP n: ...' format. Sirf steps do.",
+                        allowTools = false
+                    ).text.trim()
+                } catch (_: Exception) {
+                    notes.take(2500)
+                }
+                val saved = SkillStore.save(this, SkillPlaybook(name, goal, steps, System.currentTimeMillis()))
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    traceSend(item.id, "skill:saved")
+                    logControlAction("Save skill $name", "saved", "chat")
+                    result("Skill '$name' ban gayi aur save ho gayi. Meri skills ab: ${saved.joinToString(", ") { it.name }}\n\nSteps:\n${steps.take(1200)}")
+                }
+            }
+            return
+        }
+        val playbook = SkillStore.find(this, name)
+        if (playbook == null) {
+            val names = SkillStore.load(this).map { it.name }
+            return result("Skill '$name' nahi mili. Meri saved skills: ${names.joinToString(", ").ifBlank { "koi nahi - pehle skill save karo" }}")
+        }
+        item.state = "running"
+        persistChatMessages()
+        renderChatMessages()
+        io.execute {
+            val reply = try {
+                refreshBrainEndpoint()
+                brain.answer(
+                    "skill chalao: ${playbook.name}",
+                    "Tumhe ye saved skill playbook execute karni hai apne tools se, step by step.\nSkill: ${playbook.name}\nGoal: ${playbook.goal}\nSteps:\n${playbook.steps.take(6000)}\n\nAb pehla zaroori tool call karo; agar steps me sirf jawab dena hai to final jawab do.",
+                    allowTools = true
+                )
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (!isDestroyed) result("Skill '${playbook.name}' chalane me fail: ${e.message ?: e.javaClass.simpleName}")
+                }
+                return@execute
+            }
+            val next = reply.request
+            if (next != null && next.tool != BrainPolicy.Tool.SKILL && next.tool != BrainPolicy.Tool.LEARN &&
+                !stopped && generation == uiAgentGeneration) {
+                traceSend(item.id, "skill:run:${next.tool.name.lowercase()}")
+                logControlAction("Run skill ${playbook.name}", "step", "chat")
+                runOnUiThread {
+                    if (!isDestroyed) executeBrainTool(item, next, generation, brain)
+                }
+            } else {
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    traceSend(item.id, "skill:run:plan")
+                    logControlAction("Run skill ${playbook.name}", "plan", "chat")
+                    result(
+                        "Skill '${playbook.name}' ka plan:\n${playbook.steps.take(1500)}" +
+                            if (reply.text.isNotBlank()) "\n\nJawab: ${reply.text.take(600)}"
+                            else "\n\nPehla step tool se execute nahi hua - 'aage badhao' bolo to main agla step uthaunga."
+                    )
                 }
             }
         }
@@ -6152,7 +6293,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(14))
             background = GradientDrawable().apply {
-                setColor(0xFF0C0F24.toInt())
+                setColor(0xFF111114.toInt())
                 cornerRadius = dp(24).toFloat()
                 setStroke(dp(1), Color.argb(150, Color.red(accent), Color.green(accent), Color.blue(accent)))
             }
@@ -6650,8 +6791,8 @@ class MainActivity : Activity() {
 
     private fun voiceProvider(): TtsProvider {
         val prefs = secureVoicePrefs()
-        val androidFallback = AndroidTtsProvider(textToSpeech)
         val preset = prefs.getString("tts_voice_preset", "auto") ?: "auto"
+        val androidFallback = AndroidTtsProvider(textToSpeech, if (preset == "heavy") 0.72f else 1.0f)
         val elevenLabsId = when (preset) {
             "el_rachel" -> "21m00Tcm4TlvDq8ikWAM"
             "el_adam" -> "pNInz6obpgDQGcFmaJgB"
@@ -6672,6 +6813,7 @@ class MainActivity : Activity() {
             "sherpa" -> SherpaTtsProvider(this, androidFallback)
             "studio" -> voiceStudio
             "el_rachel", "el_adam" -> elevenLabs
+            "heavy" -> androidFallback
             // V2: Sherpa first — it self-routes Devanagari text and passes everything else down.
             else -> SherpaTtsProvider(this, voiceStudio)
         }

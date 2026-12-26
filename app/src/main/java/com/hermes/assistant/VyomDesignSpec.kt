@@ -10,8 +10,8 @@ internal object VyomDesignSpec {
     // ink, aurora teal for listening/primary, nebula violet for idle/thinking,
     // solar amber for speaking/confirmation, magenta flare for running tasks.
     // CYAN/VIOLET/AMBER names stay as the semantic slots; values are replaced.
-    const val BACKGROUND = 0xFF05060F.toInt()
-    const val GLASS = 0xFF0C0F24.toInt()
+    const val BACKGROUND = 0xFF070708.toInt()
+    const val GLASS = 0xFF111114.toInt()
     const val CYAN = 0xFF2DD4BF.toInt()       // aurora teal - listening / primary
     const val VIOLET = 0xFF7C5CFF.toInt()     // nebula violet - idle / thinking
     const val AMBER = 0xFFF59E0B.toInt()      // solar amber - speaking / confirm

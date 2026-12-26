@@ -69,6 +69,8 @@ internal object BrainTools {
             BrainPolicy.Tool.OUTREACH -> error("Use the outreach executor")
             BrainPolicy.Tool.BROWSER -> error("Use the browser executor")
             BrainPolicy.Tool.SCREEN -> error("Use the screen capture executor")
+            BrainPolicy.Tool.LEARN -> error("Use the learning executor")
+            BrainPolicy.Tool.SKILL -> error("Use the skill executor")
         }
     }
 }

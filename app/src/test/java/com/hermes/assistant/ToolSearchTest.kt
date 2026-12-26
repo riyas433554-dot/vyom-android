@@ -11,10 +11,10 @@ import org.junit.Test
 class ToolSearchTest {
     @Test fun fullToolListIsOfferedEveryTurn() {
         val schemas = ToolSearch.allSchemas()
-        assertEquals(22, schemas.length())
+        assertEquals(25, schemas.length())
         val names = (0 until schemas.length())
             .map { schemas.getJSONObject(it).getJSONObject("function").getString("name") }.toSet()
-        assertEquals(setOf("device", "native", "web", "github", "read", "write", "termux", "call", "sms", "config", "whatsapp_message", "telegram_message", "instagram_message", "deep_research", "autopolis_status", "show_artifact", "home_assistant", "generate_image", "open_website", "show_screen", "start_outreach", "outreach_step"), names)
+        assertEquals(setOf("device", "native", "web", "github", "read", "write", "termux", "call", "sms", "config", "whatsapp_message", "telegram_message", "instagram_message", "deep_research", "autopolis_status", "show_artifact", "home_assistant", "generate_image", "open_website", "show_screen", "start_outreach", "outreach_step", "learn_topic", "save_skill", "run_skill"), names)
         assertFalse(names.contains("search_tools"))
         (0 until schemas.length()).forEach {
             val params = schemas.getJSONObject(it).getJSONObject("function").getJSONObject("parameters")

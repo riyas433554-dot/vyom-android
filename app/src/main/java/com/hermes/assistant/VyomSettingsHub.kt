@@ -23,6 +23,27 @@ internal class VyomSettingsHub(
             activity, "SETTINGS", "GROUPED BY FUNCTION — NOT ONE LONG SCREEN",
             VyomDesignSpec.CYAN
         )
+        // R: prominent CONNECTORS card - every channel one tap away.
+        val connCard = frame.card()
+        connCard.addView(frame.sectionLabel("CONNECTORS"))
+        connCard.addView(TextView(activity).apply {
+            text = "WhatsApp · Telegram · Instagram · X · LinkedIn · Facebook · Home Assistant — sab ek jagah"
+            textSize = 12f
+            setTextColor(VyomDesignSpec.TEXT_SECONDARY)
+            setPadding(0, dp(2), 0, dp(6))
+        })
+        connCard.addView(TextView(activity).apply {
+            text = "Connectors kholo  ›"
+            textSize = 15f
+            setTextColor(VyomDesignSpec.TEXT_PRIMARY)
+            setPadding(0, dp(12), 0, dp(12))
+            setOnClickListener {
+                frame.dialog.dismiss()
+                onNavigate("connections")
+            }
+        })
+        frame.body.addView(connCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+
         VyomDesignSpec.settingsHubGroups.forEach { group ->
             val card = frame.card()
             card.addView(frame.sectionLabel(group.title))
@@ -38,7 +59,7 @@ internal class VyomSettingsHub(
                     text = "$label  ›"
                     textSize = 15f
                     setTextColor(VyomDesignSpec.TEXT_PRIMARY)
-                    setPadding(0, dp(8), 0, dp(8))
+                    setPadding(0, dp(12), 0, dp(12))
                     setOnClickListener {
                         frame.dialog.dismiss()
                         onNavigate(id)
@@ -58,7 +79,7 @@ internal class VyomSettingsHub(
                 text = label
                 textSize = 15f
                 setTextColor(VyomDesignSpec.TEXT_PRIMARY)
-                setPadding(0, dp(8), 0, dp(8))
+                setPadding(0, dp(12), 0, dp(12))
                 setOnClickListener { onClick() }
             })
         }
