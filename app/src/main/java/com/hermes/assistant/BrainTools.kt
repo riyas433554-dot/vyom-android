@@ -71,6 +71,7 @@ internal object BrainTools {
             BrainPolicy.Tool.SCREEN -> error("Use the screen capture executor")
             BrainPolicy.Tool.LEARN -> error("Use the learning executor")
             BrainPolicy.Tool.SKILL -> error("Use the skill executor")
+            BrainPolicy.Tool.PANEL -> error("Use the panel executor")
         }
     }
 }
