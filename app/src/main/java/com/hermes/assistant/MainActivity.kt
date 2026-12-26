@@ -2750,7 +2750,7 @@ class MainActivity : Activity() {
                         val signature = when (preparedAction.kind) {
                             UiAgentPolicy.Kind.TAP_TEXT, UiAgentPolicy.Kind.TAP_OCR, UiAgentPolicy.Kind.TAP_NODE -> {
                                 val label = if (preparedAction.kind == UiAgentPolicy.Kind.TAP_NODE)
-                                    visibleNodes.firstOrNull { it.index == action.nodeIndex }?.label.orEmpty() else action.target
+                                    visibleNodes.firstOrNull { it.index == act.nodeIndex }?.label.orEmpty() else act.target
                                 "tap:$observedPackage:${label.trim().lowercase().ifBlank { preparedAction.nodeFingerprint }}"
                             }
                             UiAgentPolicy.Kind.WAIT -> "wait:$observedPackage"
@@ -2758,13 +2758,13 @@ class MainActivity : Activity() {
                         }
                         if (verdict != UiAgentPolicy.Verdict.REJECT) {
                             val keys = linkedSetOf(when {
-                                action.x1 >= 0 -> "${action.kind}:visual #${completedSteps + 1}"
-                                action.nodeIndex >= 0 -> "${action.kind} [${action.nodeIndex}] ${action.direction}"
-                                action.ocrIndex >= 0 -> "${action.kind} OCR [${action.ocrIndex}] ${action.direction}"
-                                else -> "${action.kind} ${action.direction} ${action.target.take(50)}"
+                                act.x1 >= 0 -> "${act.kind}:visual #${completedSteps + 1}"
+                                act.nodeIndex >= 0 -> "${act.kind} [${act.nodeIndex}] ${act.direction}"
+                                act.ocrIndex >= 0 -> "${act.kind} OCR [${act.ocrIndex}] ${act.direction}"
+                                else -> "${act.kind} ${act.direction} ${act.target.take(50)}"
                             })
                             if (signature.startsWith("tap:")) keys.add("local:$signature")
-                            if (action.x1 >= 0) keys.add("point:${action.x1}:${action.y1}")
+                            if (act.x1 >= 0) keys.add("point:${act.x1}:${act.y1}")
                             if (!planner.begin(keys)) {
                                 if (planner.canReplan()) mainHandler.post { nextStep() }
                                 else finish("Unverified: no alternative after unchanged screen.")
@@ -2782,17 +2782,17 @@ class MainActivity : Activity() {
                             }
                             UiAgentPolicy.Verdict.CONFIRM -> {
                                 logControlAction(UiAgentPolicy.auditLabel(preparedAction), "awaiting-confirmation", "ui-agent")
-                                val message = when (action.kind) {
+                                val message = when (act.kind) {
                                     UiAgentPolicy.Kind.TAP_NODE, UiAgentPolicy.Kind.LONG_PRESS_NODE, UiAgentPolicy.Kind.SWIPE_NODE, UiAgentPolicy.Kind.DRAG_NODE -> {
-                                        val targetLabel = visibleNodes.firstOrNull { it.index == action.nodeIndex }?.label
-                                            ?.takeIf { it.isNotBlank() } ?: "screen control #" + action.nodeIndex
+                                        val targetLabel = visibleNodes.firstOrNull { it.index == act.nodeIndex }?.label
+                                            ?.takeIf { it.isNotBlank() } ?: "screen control #" + act.nodeIndex
                                         "Vyom wants to interact with '" + targetLabel + "'. Confirm only if this exact visible control is intended."
                                     }
                                     UiAgentPolicy.Kind.TAP_OCR, UiAgentPolicy.Kind.LONG_PRESS_OCR, UiAgentPolicy.Kind.SWIPE_OCR, UiAgentPolicy.Kind.DRAG_OCR ->
-                                        "Vyom wants to gesture on OCR-detected screen target: " + action.target + ". Confirm only if this exact visible target is intended."
+                                        "Vyom wants to gesture on OCR-detected screen target: " + act.target + ". Confirm only if this exact visible target is intended."
                                     UiAgentPolicy.Kind.VISION_TAP, UiAgentPolicy.Kind.VISION_LONG_PRESS, UiAgentPolicy.Kind.VISION_SWIPE, UiAgentPolicy.Kind.VISION_DRAG ->
                                         "Visual AI selected a screenshot coordinate for a control not exposed clearly by Android. Check the screen behind this prompt. This point action always requires confirmation."
-                                    else -> "${action.kind}: ${action.target.ifBlank { action.text.ifBlank { action.direction } }}"
+                                    else -> "${act.kind}: ${act.target.ifBlank { act.text.ifBlank { act.direction } }}"
                                 }
                                 val confirmAction = {
                                     if (planner.denied || generation != uiAgentGeneration || controlPrefs.getBoolean("kill_switch", false)) {
