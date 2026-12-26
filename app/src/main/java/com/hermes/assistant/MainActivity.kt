@@ -4135,6 +4135,8 @@ class MainActivity : Activity() {
         })
     }
 
+    @Volatile private var sightRunning = false
+
     // O: local/OpenAI-compatible endpoint override (Ollama/LM Studio etc.).
     // Empty pref = NVIDIA cloud. Refreshed on every chat tool call.
     private fun refreshBrainEndpoint() {
@@ -4680,10 +4682,27 @@ class MainActivity : Activity() {
     }
 
     // O: one-shot local screen capture into chat (never uploaded).
+    // P: screen sight - "now" describes one frame with vision; "live"
+    // streams ~3 frames/sec and sends vision updates on change; "stop"
+    // halts the loop. Vision restriction removed: frames ride the VL
+    // model chain (BrainPolicy.VISION_MODELS) or the local endpoint.
     private fun executeShowScreen(item: ChatMessage, request: BrainPolicy.Request, generation: Int, result: (String) -> Unit) {
         if (stopped || generation != uiAgentGeneration) {
-            return result("STOP CONTROL on hai - screen capture nahi hua.")
+            return result("STOP CONTROL on hai - screen nahi dekha gaya.")
         }
+        when (request.target) {
+            "stop" -> {
+                if (!sightRunning) return result("Live screen pehle se band hai.")
+                sightRunning = false
+                traceSend(item.id, "screen:stop")
+                result("Live screen band kar diya - loop ruk raha hai.")
+            }
+            "live" -> startScreenSight(item, generation, result)
+            else -> captureAndDescribeOnce(item, generation, result)
+        }
+    }
+
+    private fun captureAndDescribeOnce(item: ChatMessage, generation: Int, result: (String) -> Unit) {
         val service = VyomAccessibilityService.current()
         if (service == null) {
             return result("Accessibility service on nahi hai - Setup permissions se on karo. Screen capture nahi ho paya.")
@@ -4691,20 +4710,171 @@ class MainActivity : Activity() {
         item.state = "running"
         persistChatMessages()
         renderChatMessages()
-        service.captureLocalScreenshot { file, _, error ->
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                if (file != null) {
-                    item.attachment = file.name
-                    item.attachmentPath = file.absolutePath
-                    traceSend(item.id, "screen:captured")
-                    logControlAction("Show screen", "captured", "chat")
-                    result("Screen capture ready hai - upar dekho. (Local capture hai, upload nahi hua.)")
-                } else {
-                    traceSend(item.id, "screen:failed")
-                    result("Screen capture fail: ${error ?: "unknown error"}")
+        service.captureFrameJpeg(ScreenSight.FRAME_MAX_DIM, ScreenSight.FRAME_QUALITY) { bytes, error ->
+            if (bytes == null) {
+                runOnUiThread {
+                    if (!isDestroyed) result("Screen capture fail: ${error ?: "unknown error"}")
+                }
+                return@captureFrameJpeg
+            }
+            io.execute {
+                val file = saveSightFrame(bytes)
+                val description = visionDescribe(bytes, ScreenSight.FIRST_INSTRUCTION)
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    if (file != null) {
+                        item.attachment = file.name
+                        item.attachmentPath = file.absolutePath
+                    }
+                    traceSend(item.id, "screen:described")
+                    logControlAction("Show screen", "described", "chat")
+                    if (stopped || generation != uiAgentGeneration) {
+                        result("Screen frame save ho gaya, lekin STOP CONTROL ke kaaran vision update nahi dikhaya.")
+                    } else {
+                        result(description)
+                    }
                 }
             }
+        }
+    }
+
+    private fun startScreenSight(item: ChatMessage, generation: Int, result: (String) -> Unit) {
+        if (sightRunning) {
+            return result("Live screen pehle se chal raha hai. Band karne ke liye 'screen band karo' bolo, ya STOP CONTROL dabao.")
+        }
+        val service = VyomAccessibilityService.current()
+            ?: return result("Accessibility service on nahi hai - Setup permissions se on karo. Live screen nahi chalega.")
+        sightRunning = true
+        item.state = "running"
+        persistChatMessages()
+        renderChatMessages()
+        traceSend(item.id, "screen:live-start")
+        logControlAction("Screen sight live", "started", "chat")
+        result("Live screen shuru - main ~3 frame/sec dekh raha hoon; screen badlegi to vision update dunga. Band: 'screen band karo' ya STOP CONTROL.")
+        io.execute {
+            val startedAt = System.currentTimeMillis()
+            var lastThumb: IntArray? = null
+            var lastSendAt = 0L
+            var sent = 0
+            val log = StringBuilder()
+            while (sightRunning && !stopped && generation == uiAgentGeneration &&
+                System.currentTimeMillis() - startedAt < ScreenSight.MAX_RUN_MS) {
+                val loopStart = System.currentTimeMillis()
+                val jpeg = captureJpegBlocking(service)
+                if (jpeg != null) {
+                    val thumb = luminanceThumb(jpeg)
+                    if (thumb != null) {
+                        val diff = if (lastThumb == null) Double.MAX_VALUE
+                            else ScreenSight.meanAbsDiff(thumb, lastThumb)
+                        val now = System.currentTimeMillis()
+                        if (ScreenSight.shouldSendVision(diff, now - lastSendAt, sent == 0)) {
+                            lastThumb = thumb
+                            lastSendAt = now
+                            sent++
+                            val file = saveSightFrame(jpeg)
+                            val instruction = if (sent == 1) ScreenSight.FIRST_INSTRUCTION else ScreenSight.NEXT_INSTRUCTION
+                            val reply = visionDescribe(jpeg, instruction)
+                            val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+                                .format(java.util.Date(now))
+                            log.insert(0, "[$stamp] $reply\n\n")
+                            if (log.length > 5000) log.setLength(5000)
+                            runOnUiThread {
+                                if (isDestroyed) return@runOnUiThread
+                                if (file != null) {
+                                    item.attachment = file.name
+                                    item.attachmentPath = file.absolutePath
+                                }
+                                item.state = "running"
+                                item.reply = log.toString().trim()
+                                persistChatMessages()
+                                renderChatMessages()
+                            }
+                        }
+                    }
+                }
+                val elapsed = System.currentTimeMillis() - loopStart
+                val wait = ScreenSight.CAPTURE_INTERVAL_MS - elapsed
+                if (wait > 0) {
+                    try { Thread.sleep(wait) } catch (_: InterruptedException) { break }
+                }
+            }
+            val wasRunning = sightRunning
+            sightRunning = false
+            val reason = when {
+                !wasRunning -> "tumne band kar diya"
+                stopped -> "STOP CONTROL on ho gaya"
+                generation != uiAgentGeneration -> "naya control session aa gaya"
+                else -> "10 minute ki safety limit poori ho gayi"
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                traceSend(item.id, "screen:live-stop")
+                logControlAction("Screen sight live", "stopped", "chat")
+                val finalText = if (sent == 0) {
+                    "Live screen chala lekin ek bhi frame vision ko nahi gaya ($reason)."
+                } else {
+                    "Live screen band ($reason). Kul $sent vision updates bheje. Aakhri updates:\n\n" + log.toString().trim().take(1500)
+                }
+                result(finalText)
+            }
+        }
+    }
+
+    private fun captureJpegBlocking(service: VyomAccessibilityService): ByteArray? {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var bytes: ByteArray? = null
+        service.captureFrameJpeg(ScreenSight.FRAME_MAX_DIM, ScreenSight.FRAME_QUALITY) { frameBytes, _ ->
+            bytes = frameBytes
+            latch.countDown()
+        }
+        latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
+        return bytes
+    }
+
+    private fun luminanceThumb(jpeg: ByteArray): IntArray? {
+        var bmp: android.graphics.Bitmap? = null
+        var small: android.graphics.Bitmap? = null
+        return try {
+            bmp = android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return null
+            small = android.graphics.Bitmap.createScaledBitmap(bmp, 32, 18, true)
+            val pixels = IntArray(32 * 18)
+            small.getPixels(pixels, 0, 32, 0, 0, 32, 18)
+            IntArray(pixels.size) { i ->
+                val p = pixels[i]
+                val r = android.graphics.Color.red(p)
+                val g = android.graphics.Color.green(p)
+                val b = android.graphics.Color.blue(p)
+                (r * 299 + g * 587 + b * 114) / 1000
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            try { small?.recycle() } catch (_: Exception) { }
+            try { bmp?.recycle() } catch (_: Exception) { }
+        }
+    }
+
+    private fun saveSightFrame(jpeg: ByteArray): File? = try {
+        val dir = File(filesDir, "sight").apply { mkdirs() }
+        val file = File(dir, "shot-${System.currentTimeMillis()}.jpg")
+        file.writeBytes(jpeg)
+        file
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun visionDescribe(jpeg: ByteArray, instruction: String): String {
+        refreshBrainEndpoint()
+        val key = secureVoicePrefs().getString("nvidia_api_key", "").orEmpty()
+        val local = LocalEndpoint.resolve(settingsPrefs.getString("local_llm_endpoint", ""))
+        if (key.isBlank() && local == null) {
+            return "Vision nahi chal paya: NVIDIA key save nahi hai aur local endpoint bhi set nahi hai. Frame photo bankar chat me hai, par main use padh nahi paya."
+        }
+        val dataUrl = "data:image/jpeg;base64," + android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)
+        return try {
+            NvidiaBrain(key, nvidiaConfig).answer("screen frame", instruction, allowTools = false, image = dataUrl).text
+        } catch (e: Exception) {
+            "Vision update fail: ${e.message ?: e.javaClass.simpleName} (saare VL models try kiye gaye; key ka vision entitlement ya local endpoint check karo.)"
         }
     }
 

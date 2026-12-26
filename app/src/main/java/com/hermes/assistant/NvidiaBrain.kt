@@ -33,7 +33,7 @@ internal class NvidiaBrain(
         // Super VL (the vision model personal accounts can actually call); text falls
         // through entitled models only. meta/* IDs return 404 "Function not found
         // for account" on free orgs and only burn the retry.
-        val attempts = if (image != null) listOf(model)
+        val attempts = if (image != null) BrainPolicy.VISION_MODELS
         else listOf(model, BrainPolicy.SUPER, "nvidia/nemotron-3.5-lightning-30b-a3b", "qwen/qwen4-35b-a3b").distinct()
         var choice: JSONObject? = null
         var lastError: Exception? = null

@@ -16,6 +16,9 @@ internal enum class Autonomy {
 internal object BrainPolicy {
     const val ULTRA = "nvidia/nemotron-3-ultra-550b-a55b"
     const val SUPER = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    // P: vision fallback chain - if SUPER is not entitled on this account
+    // (HTTP 404), the next VL model is tried instead of failing vision.
+    val VISION_MODELS = listOf(SUPER, "qwen/qwen2.5-vl-32b-instruct", "meta/llama-3.2-11b-vision-instruct")
     private val open = Regex("""(?i)open ([\p{L}\p{N}]+(?: [\p{L}\p{N}]+){0,3})""")
     private val complex = Regex("""(?i)\b(debug|architect|implement|compare|analyze|analyse|design|prove|plan|refactor|reason|code|step by step)\b""")
     fun model(prompt: String) = if (prompt.length > 600 || complex.containsMatchIn(prompt)) ULTRA else SUPER
@@ -86,7 +89,7 @@ internal object BrainPolicy {
     fun request(prompt: String): Request? {
         val verb = prompt.substringBefore(' ').lowercase()
         val target = prompt.substringAfter(' ', "").trim()
-        if (target.isEmpty() && verb != "/autopolis" && verb != "/show") return null
+        if (target.isEmpty() && verb != "/autopolis" && verb != "/show" && verb != "/screen") return null
         return when (verb) {
             "/device" -> Request(Tool.DEVICE, target)
             "/web" -> Request(Tool.WEB, target).takeIf { target.length <= 500 }
@@ -112,6 +115,11 @@ internal object BrainPolicy {
             "/autopolis" -> Request(Tool.AUTOPOLIS, "status")
             "/show" -> Request(Tool.ARTIFACT, "show", target.lowercase().take(40))
             "/image" -> Request(Tool.IMAGE, target).takeIf { target.length in 3..500 }
+            "/screen" -> Request(Tool.SCREEN, when {
+                target.contains("live") -> "live"
+                target.contains("stop") || target.contains("band") -> "stop"
+                else -> "now"
+            })
             else -> when {
                 navigation.matches(prompt) -> Request(Tool.DEVICE, prompt)
                 nativeAction(prompt) != null -> Request(Tool.NATIVE, prompt)
@@ -197,7 +205,14 @@ internal object BrainPolicy {
             }
             "generate_image" -> s("prompt").takeIf { it.length in 3..500 }?.let { Request(Tool.IMAGE, it) }
             "open_website" -> s("query").takeIf { it.length in 1..500 }?.let { Request(Tool.BROWSER, it) }
-            "show_screen" -> Request(Tool.SCREEN, "now")
+            "show_screen" -> {
+                val scope = s("scope").lowercase()
+                Request(Tool.SCREEN, when {
+                    scope.contains("live") || scope.contains("stream") -> "live"
+                    scope.contains("stop") || scope.contains("band") -> "stop"
+                    else -> "now"
+                })
+            }
             "start_outreach" -> {
                 val chat = s("chat")
                 val goal = s("goal")

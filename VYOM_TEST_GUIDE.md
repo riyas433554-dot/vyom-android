@@ -183,3 +183,11 @@ O7 | local LLM: Secrets me local_llm_endpoint + local_llm_model set karke chat k
 O8 | N3-A: Settings hub me koi "in-app calling" option nahi dikhna chahiye | ConnectionService scaffold dormant hai; calls system dialer se hi hote hain (koi fake in-app calling UI nahi).
 O9 | "image banao" bina key | "NVIDIA API key save nahi hai" clear reply, koi crash nahi.
 O10 | STOP CONTROL ON karke image/outreach/browser/screen bolna | har tool "STOP CONTROL on hai" dekar rukta hai.
+
+## Batch P rows (live screen sight)
+P1 | "screen dekho zara" ya model live maange | ek frame capture hota hai, Vyom vision se screen describe karta hai (app/heading/content). Chat me photo + description aata hai.
+P2 | "live screen dekho" / "screen par nazar rakho" | ~3 frame/sec capture chalti hai; screen badalne par vision update aata hai (timestamp ke saath list). Latest frame photo chat me badalta rahega.
+P3 | "screen band karo" | live loop rukta hai, final summary aata hai (kitne updates bheje). STOP CONTROL dabane par bhi turant rukta hai.
+P4 | vision model 404/entitlement fail ho to | Vyom agla VL model try karta hai (SUPER -> qwen-vl -> llama-vision). Sab fail ho to honest error text aata hai, photo phir bhi chat me dikhta hai.
+P5 | Secrets me local_llm_endpoint (vision model wala, jaise llava) set karke live chalao | frames local server ko jate hain, NVIDIA par nahi. Khaali karne par wapas NVIDIA chain.
+P6 | 10 minute live chalao | safety limit par khud band ho jata hai aur summary deta hai. Dobara "live screen" bolne par restart hoga.

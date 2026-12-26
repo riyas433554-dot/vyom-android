@@ -634,6 +634,60 @@ class VyomAccessibilityService : AccessibilityService() {
         return dispatchPath(x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat(), duration)
     }
 
+    /**
+     * P: fast single-frame JPEG capture for the live ScreenSight loop.
+     * Same app/STOP gates as captureLocalScreenshot, but returns scaled
+     * JPEG bytes directly (no PNG file IO) so ~3 fps is sustainable.
+     */
+    fun captureFrameJpeg(maxDim: Int, quality: Int, onResult: (ByteArray?, String?) -> Unit) {
+        if (!isCurrentAppAllowed()) { onResult(null, "App access is OFF or STOP CONTROL is ON."); return }
+        if (Build.VERSION.SDK_INT < 30) { onResult(null, "Screenshot requires Android 11 or newer."); return }
+        val rootAtCapture = rootInActiveWindow
+        if (!isCurrentAppAllowed(rootAtCapture)) { onResult(null, "Current app is not enabled."); return }
+        val windowIdAtCapture = rootAtCapture?.windowId ?: -1
+        val activeWindowBounds = if (Build.VERSION.SDK_INT >= 34 && windowIdAtCapture >= 0) {
+            windows.firstOrNull { it.id == windowIdAtCapture }?.let { window ->
+                android.graphics.Rect().also { window.getBoundsInScreen(it) }.takeIf { !it.isEmpty }
+            }
+        } else null
+        val callback = object : TakeScreenshotCallback {
+            override fun onSuccess(screenshot: ScreenshotResult) {
+                var bitmap: Bitmap? = null
+                var scaled: Bitmap? = null
+                try {
+                    bitmap = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
+                        ?: throw IllegalStateException("Screenshot buffer unavailable")
+                    val src = bitmap!!
+                    val longest = maxOf(src.width, src.height)
+                    val frame = if (longest > maxDim) {
+                        val scale = maxDim.toFloat() / longest.toFloat()
+                        val nw = (src.width * scale).toInt().coerceAtLeast(1)
+                        val nh = (src.height * scale).toInt().coerceAtLeast(1)
+                        Bitmap.createScaledBitmap(src, nw, nh, true).also { scaled = it }
+                    } else src
+                    val out = java.io.ByteArrayOutputStream()
+                    val ok = frame.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(10, 95), out)
+                    if (!ok) throw IllegalStateException("JPEG encode failed")
+                    onResult(out.toByteArray(), null)
+                } catch (e: Exception) {
+                    onResult(null, e.message ?: "Frame capture failed.")
+                } finally {
+                    try { scaled?.recycle() } catch (_: Exception) { }
+                    try { bitmap?.recycle() } catch (_: Exception) { }
+                    try { screenshot.hardwareBuffer.close() } catch (_: Exception) { }
+                }
+            }
+            override fun onFailure(errorCode: Int) {
+                onResult(null, if (errorCode == ERROR_TAKE_SCREENSHOT_SECURE_WINDOW) "Secure window screenshot blocked by Android." else "Frame capture failed (code $errorCode).")
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 34 && windowIdAtCapture >= 0 && activeWindowBounds != null) {
+            takeScreenshotOfWindow(windowIdAtCapture, mainExecutor, callback)
+        } else {
+            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, callback)
+        }
+    }
+
     fun captureLocalScreenshot(onResult: (File?, android.graphics.Rect?, String?) -> Unit) {
         if (!isCurrentAppAllowed()) { onResult(null, null, "App access is OFF or STOP CONTROL is ON."); return }
         if (Build.VERSION.SDK_INT < 30) { onResult(null, null, "Screenshot requires Android 11 or newer."); return }
