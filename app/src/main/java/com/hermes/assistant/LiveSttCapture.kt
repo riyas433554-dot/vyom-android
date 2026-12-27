@@ -35,6 +35,7 @@ internal class LiveSttCapture(
     private var noiseFloorRms = 140.0
     private val preRollFrames = java.util.ArrayDeque<ByteArray>()
     private var calibrationUntilMs = 0L
+    private var calibratedAnnounced = false
     private var lastMeterUpdateMs = 0L
     @Volatile private var running = false
     @Volatile private var socketReady = false
@@ -165,7 +166,7 @@ internal class LiveSttCapture(
         }
         val bufferSize = maxOf(minBuffer, 3200)
         val audio = try {
-            AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, sampleRate,
+            AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, sampleRate,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize)
         } catch (e: Exception) {
             onStatus("MIC INIT FAILED: ${e.message ?: "unavailable"}")
@@ -175,8 +176,9 @@ internal class LiveSttCapture(
         recorder = audio
         try {
             if (AcousticEchoCanceler.isAvailable()) echoCanceler = AcousticEchoCanceler.create(audio.audioSessionId)?.apply { enabled = true }
-            if (NoiseSuppressor.isAvailable()) noiseSuppressor = NoiseSuppressor.create(audio.audioSessionId)?.apply { enabled = true }
-            if (AutomaticGainControl.isAvailable()) automaticGainControl = AutomaticGainControl.create(audio.audioSessionId)?.apply { enabled = true }
+            // X1: VOICE_RECOGNITION disables AGC/NS/AEC processing by platform design.
+            // AGC compresses dynamic range (breaks RMS VAD) and aggressive NS eats the
+            // quiet consonants ASR needs — both hurt recognition accuracy badly.
             audio.startRecording()
             calibrationUntilMs = System.currentTimeMillis() + 600L
             onStatus("MIC CALIBRATING NOISE — KEEP QUIET")
@@ -200,6 +202,10 @@ internal class LiveSttCapture(
                 val calibrating = now < calibrationUntilMs
                 // G4: owner's real voice sat under the old 280 floor — hear quiet speech.
                 val activeThreshold = (noiseFloorRms * 2.1).coerceIn(180.0, 1450.0)
+                if (!calibrating && !calibratedAnnounced) {
+                    calibratedAnnounced = true
+                    onStatus("MIC CALIBRATED · NOISE ${noiseFloorRms.toInt()} THRESHOLD ${activeThreshold.toInt()}")
+                }
                 if (!segmentActive) {
                     preRollFrames.addLast(bytes)
                     while (preRollFrames.size > 3) preRollFrames.removeFirst()

@@ -13,6 +13,8 @@ import java.net.URL
 import java.util.Locale
 import java.util.concurrent.Executors
 import org.json.JSONArray
+import com.github.csukuangfj.piper.phonemize.piperPhonemizeInitialize
+import com.github.csukuangfj.piper.phonemize.piperPhonemizeText
 
 interface TtsProvider {
     fun speak(text: String, onComplete: () -> Unit, onError: (String) -> Unit)
@@ -338,6 +340,8 @@ class SherpaTtsProvider(
     )
     private val engines = mutableMapOf<String, com.k2fsa.sherpa.onnx.OfflineTts>()
     private val silentPacks = mutableSetOf<String>()
+    private val lastSamples = mutableMapOf<String, Int>()
+    @Volatile private var phonemizerReady = false
     private val devanagari = Regex("[\u0900-\u097F]")
     private val bengaliScript = Regex("[\u0980-\u09FF]")
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -355,7 +359,8 @@ class SherpaTtsProvider(
         val parts = packs.values.map { p ->
             when {
                 p.lang in silentPacks -> p.lang.uppercase() + " BROKEN (no audio)"
-                packReady(p) -> p.lang.uppercase() + " ready"
+                packReady(p) -> p.lang.uppercase() + " ready" +
+                    (lastSamples[p.lang]?.let { " ($it samples)" } ?: "")
                 else -> p.lang.uppercase() + " not downloaded"
             }
         }
@@ -396,7 +401,8 @@ class SherpaTtsProvider(
             for (pack in packs.values) {
                 try {
                     ensurePack(pack)
-                    val probe = engineFor(pack).generate(probeText(pack.lang), 0, 1.0f)
+                    val probe = generateSpoken(pack, probeText(pack.lang))
+                    lastSamples[pack.lang] = probe.samples.size
                     if (probe.samples.isEmpty()) {
                         silentPacks += pack.lang
                         msgs += pack.lang.uppercase() + " voice produced no audio (engine incompatible)"
@@ -424,8 +430,8 @@ class SherpaTtsProvider(
         executor.execute {
             try {
                 ensurePack(pack)
-                val local = engineFor(pack)
-                val audio = local.generate(spoken.take(1000), 0, 1.0f)
+                val audio = generateSpoken(pack, spoken.take(1000))
+                lastSamples[lang] = audio.samples.size
                 if (audio.samples.isEmpty()) throw IllegalStateException("Sherpa $lang produced no audio")
                 val wav = File(context.cacheDir, "vyom-sherpa-" + System.nanoTime() + ".wav")
                 if (!audio.save(wav.absolutePath)) throw IllegalStateException("WAV save failed")
@@ -462,18 +468,47 @@ class SherpaTtsProvider(
         require(lines.size >= 2) { "Sherpa model marker incomplete" }
         val onnx = File(dir, lines[0])
         val tokens = File(dir, lines[1])
-        // 1.10.x runtime: VITS piper packs phonemize through the bundled espeak-ng-data.
+        // X1: sherpa-onnx v2.x removed espeak/piper-phonemize from its native code, so
+        // dataDir does nothing there. Text is phonemized by the piper-phonemize AAR
+        // (see generateSpoken) and passed as phonemeCodepoints — the same pattern
+        // sherpa's own SherpaOnnxTtsEngine app uses with v2.0.4.
         val config = com.k2fsa.sherpa.onnx.OfflineTtsConfig(
             model = com.k2fsa.sherpa.onnx.OfflineTtsModelConfig(
                 vits = com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig(
                     model = onnx.absolutePath,
-                    tokens = tokens.absolutePath,
-                    dataDir = File(dir, "espeak-ng-data").absolutePath
+                    tokens = tokens.absolutePath
                 ),
                 numThreads = 2
             )
         )
         return com.k2fsa.sherpa.onnx.OfflineTts(config = config)
+    }
+
+    /** X1: piper-phonemize ships its own espeak-ng data inside the AAR; init once with the app context. */
+    private fun ensurePhonemizer() {
+        if (phonemizerReady) return
+        synchronized(this) {
+            if (!phonemizerReady) {
+                piperPhonemizeInitialize(context)
+                phonemizerReady = true
+            }
+        }
+    }
+
+    /** X1: phonemize outside sherpa-onnx, then generate from phoneme codepoints (the v2.x way). */
+    private fun generateSpoken(pack: Pack, text: String): com.k2fsa.sherpa.onnx.GeneratedAudio {
+        ensurePhonemizer()
+        val voice = if (pack.lang == "hi") "hi" else "en-us"
+        val result = piperPhonemizeText(text, voice)
+            ?: throw IllegalStateException("Phonemize failed for " + pack.lang)
+        val codepoints = try {
+            Array(result.numSentences) { i -> result.getPhonemes(i) }
+        } finally {
+            result.close()
+        }
+        val cfg = com.k2fsa.sherpa.onnx.GenerationConfig(sid = 0, speed = 1.0f)
+        cfg.phonemeCodepoints = codepoints
+        return engineFor(pack).generateWithConfig("", cfg)
     }
 
     /** One-shot fetch of a sherpa-packaged piper voice (HF tree API + resolve URLs, SHA/size gated). */

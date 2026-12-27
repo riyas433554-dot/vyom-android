@@ -90,5 +90,9 @@ dependencies {
     implementation("com.alphacephei:vosk-android:0.3.47")
     // V2 (owner GO): in-app sherpa-onnx runtime for the Hindi TTS provider.
     implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.4")
+    // X1 (voice fix): sherpa-onnx v2.x removed piper-phonemize/espeak from its native code,
+    // so the espeak-ng-data directory inside the model packs is dead weight for the runtime.
+    // This AAR (same publisher as the packs) provides the text frontend instead.
+    implementation("com.github.csukuangfj.piper-phonemize:piper-phonemize:v1.6.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
