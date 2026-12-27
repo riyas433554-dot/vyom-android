@@ -117,7 +117,7 @@ jobs:
         run: |
           set -euo pipefail
           test -s "$ANDROID_KEYSTORE_PATH"
-          gradle testDebugUnitTest assembleRelease --no-daemon
+          gradle testDebugUnitTest assembleRelease --no-daemon --refresh-dependencies
           mkdir -p output
           APK="output/${{ steps.meta.outputs.apk }}"
           cp app/build/outputs/apk/release/app-release.apk "$APK"

@@ -164,7 +164,7 @@ jobs:
           echo "ANDROID_VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
           echo "ANDROID_VERSION_NAME=0.4.1-ci" >> "$GITHUB_ENV"
       - name: Unit tests and debug APK
-        run: gradle testDebugUnitTest assembleDebug --no-daemon
+        run: gradle testDebugUnitTest assembleDebug --no-daemon --refresh-dependencies
       - name: Enforce 80 MB APK size floor
         shell: bash
         run: |
