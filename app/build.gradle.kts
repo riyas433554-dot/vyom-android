@@ -92,7 +92,9 @@ dependencies {
     implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.4")
     // X1 (voice fix): sherpa-onnx v2.x removed piper-phonemize/espeak from its native code,
     // so the espeak-ng-data directory inside the model packs is dead weight for the runtime.
-    // This AAR (same publisher as the packs) provides the text frontend instead.
-    implementation("com.github.csukuangfj.piper-phonemize:piper-phonemize:v1.6.1")
+    // The piper-phonemize AAR provides the text frontend instead. It cannot be resolved from
+    // JitPack (its install-file copy is never served to Gradle), so CI downloads the upstream
+    // release AAR (sha256-verified) into app/libs before building — see the workflows.
+    implementation(files("libs/piper-phonemize-1.6.1.aar"))
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

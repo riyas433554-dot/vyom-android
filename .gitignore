@@ -4,3 +4,6 @@ local.properties
 *.jks
 *.keystore
 .env
+
+# X1: fetched by CI from the upstream piper-phonemize release (see workflows)
+app/libs/piper-phonemize-1.6.1.aar

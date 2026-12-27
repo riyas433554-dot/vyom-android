@@ -110,6 +110,13 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "apk=vyom-$VERSION-${GITHUB_SHA::7}.apk" >> "$GITHUB_OUTPUT"
+      - name: Fetch piper-phonemize AAR (upstream release, checksum-verified)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/libs
+          curl -fsSL --retry 3 -o app/libs/piper-phonemize-1.6.1.aar https://github.com/csukuangfj/piper-phonemize/releases/download/v1.6.1/piper-phonemize-1.6.1.aar
+          echo "e8cf1b31c85a199f3258144bc5c4c23b1ce942c3e5ed7fea7dd0d4227980e285  app/libs/piper-phonemize-1.6.1.aar" | sha256sum -c -
       - name: Build, test and sign release APK
         env:
           ANDROID_VERSION_NAME: ${{ steps.meta.outputs.version }}
