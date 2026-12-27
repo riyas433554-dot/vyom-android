@@ -32,12 +32,22 @@ internal class VoskOfflineStt(private val context: Context, private val lang: St
         "hi" -> "HINDI"; "bn" -> "BENGALI"; else -> "ENGLISH"
     }
 
+    /** W: an `am` folder alone is not a complete model — a killed first download used
+     *  to pass the old check and brick offline STT forever (Model() threw every time).
+     *  A model counts as ready only when the acoustic model, MFCC config and graph exist. */
+    private fun modelComplete(root: File): Boolean =
+        File(root, "am").isDirectory && File(root, "conf/mfcc.conf").isFile && File(root, "graph").isDirectory
+
     fun prepare(onStatus: (String) -> Unit): Boolean {
         return try {
             val root = File(context.filesDir, modelDirName)
-            if (!File(root, "am").exists()) {
+            if (!modelComplete(root)) {
+                if (root.exists()) {
+                    root.deleteRecursively()
+                    onStatus("OFFLINE MODEL ADHURA THA — SAFAYA KARKE DOBARA DOWNLOAD")
+                }
                 onStatus("DOWNLOADING OFFLINE " + langDisplay() + " STT MODEL · 42 MB")
-                val zip = File(context.cacheDir, "vosk-model.zip")
+                val zip = File(context.cacheDir, "vosk-model-" + lang + ".zip")
                 // N: transient network failures were fatal on attempt one (owner's
                 // "install nahi ho rahi"). Retry the whole fetch+extract 3 times
                 // with backoff; HTTP errors now fail fast instead of saving an
@@ -81,6 +91,7 @@ internal class VoskOfflineStt(private val context: Context, private val lang: St
                 }
                 if (!downloaded) throw lastError ?: IllegalStateException("Model download failed")
                 zip.delete()
+                require(modelComplete(root)) { "Model extract adhura raha — dobara try karo" }
             }
             model = Model(root.absolutePath)
             recognizer = Recognizer(model, 16000.0f)

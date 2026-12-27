@@ -485,6 +485,7 @@ class SherpaTtsProvider(
         val baseApi = "https://huggingface.co/api/models/${pack.repo}/tree/main?recursive=1"
         val tree = JSONArray(getUrl(baseApi))
         var onnxRel: String? = null
+        var onnxSize = -1L
         var tokensRel: String? = null
         for (i in 0 until tree.length()) {
             val entry = tree.getJSONObject(i)
@@ -513,7 +514,10 @@ class SherpaTtsProvider(
                 if (dest.exists()) dest.delete()
                 if (!tmp.renameTo(dest)) throw IllegalStateException("Could not move " + rel)
             }
-            if (rel.endsWith(".onnx") && onnxRel == null) onnxRel = rel
+            if (rel.endsWith(".onnx") && expectedSize > onnxSize) {
+                onnxRel = rel
+                onnxSize = expectedSize
+            }
             if (rel.endsWith("tokens.txt") && tokensRel == null) tokensRel = rel
         }
         val onnx = onnxRel ?: throw IllegalStateException("No .onnx in piper tree")

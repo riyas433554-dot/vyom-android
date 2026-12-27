@@ -238,7 +238,11 @@ internal class LiveSttCapture(
                     socket?.send(payload.toString())
                     if (now - lastSpeechAt >= silenceMs) {
                         val durationMs = now - segmentStartedAt
-                        if (durationMs >= 400L && segmentPeakRms >= 900.0) {
+                        // W: the fixed 900 RMS peak gate silently dropped the owner's quiet
+                        // speech on the live path ("kuch bhi bolu, sun nahi raha"). The gate is
+                        // now relative to the calibrated noise floor — same scale as the VAD.
+                        val peakGate = (noiseFloorRms * 2.1).coerceIn(180.0, 1450.0) * 1.1
+                        if (durationMs >= 250L && segmentPeakRms >= peakGate) {
                             socket?.send(JSONObject().put("message_type", "commit").toString())
                         } else {
                             onStatus("SHORT/LOW-LEVEL AUDIO IGNORED")
