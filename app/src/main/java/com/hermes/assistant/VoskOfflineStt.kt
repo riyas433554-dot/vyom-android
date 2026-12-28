@@ -153,6 +153,15 @@ internal class VoskOfflineStt(private val context: Context, private val lang: St
         } catch (_: Exception) { null }
     }
 
+    /** X4: owner ki khamoshi par zabardasti final — chhota model khud endpoint der se pakadta hai,
+     *  isliye aadhe vakya adhoore reh jate the. finalResult() ke baad recognizer khud reset ho jata hai. */
+    @Synchronized fun forceFinal(): String? {
+        val r = recognizer ?: return null
+        return try {
+            JSONObject(r.finalResult).optString("text").trim().takeIf { it.isNotBlank() }
+        } catch (_: Exception) { null }
+    }
+
     @Synchronized override fun close() {
         try { recognizer?.close() } catch (_: Exception) {}
         recognizer = null

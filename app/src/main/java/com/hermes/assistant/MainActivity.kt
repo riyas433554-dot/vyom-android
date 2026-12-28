@@ -349,7 +349,7 @@ class MainActivity : Activity() {
         orbMode = settingsPrefs.getInt("orb_mode", 0).coerceIn(0, 3)
         reduceMotion = settingsPrefs.getBoolean("reduce_motion", false)
         liteMode = settingsPrefs.getBoolean("lite_mode", false)
-        voiceRepliesEnabled = settingsPrefs.getBoolean("voice_replies", false)
+        voiceRepliesEnabled = settingsPrefs.getBoolean("voice_replies", true)
         hinglishPersona = settingsPrefs.getBoolean("hinglish_persona", true)
         window.statusBarColor = VyomTheme.BACKGROUND
         window.navigationBarColor = VyomTheme.BACKGROUND
@@ -7286,7 +7286,7 @@ class MainActivity : Activity() {
 
     private fun showVoiceMode() {
         if (voiceUiSounds == null) voiceUiSounds = VoiceUiSounds(this)
-        liveCaptionsEnabled = settingsPrefs.getBoolean("live_captions", false)
+        liveCaptionsEnabled = settingsPrefs.getBoolean("live_captions", true)
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -7418,6 +7418,9 @@ class MainActivity : Activity() {
 
     private fun startVoiceInput() {
         if (voiceMuted || !voiceLoopEnabled) return
+        // X4: pehle se chal raha capture dobara mat banao — har restart par Vosk model
+        // reload + pehle words gayab hote the (listening flag kabhi true hi nahi hota tha).
+        if (listening && liveSttCapture != null) return
         val holdoff = 300L - (System.currentTimeMillis() - lastTtsFinishedAt)
         if (holdoff > 0L) { mainHandler.postDelayed({ startVoiceInput() }, holdoff); return }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -7535,8 +7538,9 @@ class MainActivity : Activity() {
                         if (::micLevelMeter.isInitialized) micLevelMeter.progress = level.toInt().coerceIn(0, 100)
                     }
                 }
-            }
-        ).also { it.start() }
+            },
+            ttsActive = { VyomWakeGate.ttsPlaying }
+        ).also { it.start(); listening = true }
     }
 
     private fun loadNvidiaModels() {

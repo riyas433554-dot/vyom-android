@@ -28,7 +28,11 @@ internal class LiveSttCapture(
     private val languageCode: String = "",
     private val onPartial: (String) -> Unit,
     private val onCommitted: (String) -> Unit,
-    private val onStatus: (String) -> Unit
+    private val onStatus: (String) -> Unit,
+    // X4: jab Vyom khud bol raha ho (TTS), mic frames recognizer ko mat bhejo —
+    // VOICE_RECOGNITION source par AEC ki guarantee nahi hoti, Vyom apni awaaz
+    // sunke apne jawab ko beech me rok deta tha (owner: "voice me jawab nahi aya").
+    private val ttsActive: () -> Boolean = { false }
 ) {
     private val sampleRate = 16_000
     private val silenceMs = 1300L // V: longer endpoint so Hindi phrases are not cut mid-sentence
@@ -37,6 +41,8 @@ internal class LiveSttCapture(
     private var calibrationUntilMs = 0L
     private var calibratedAnnounced = false
     private var lastMeterUpdateMs = 0L
+    private var lastFinalText = ""
+    private var lastFinalAt = 0L
     @Volatile private var running = false
     @Volatile private var socketReady = false
     @Volatile private var offlineReady = false
@@ -256,8 +262,30 @@ internal class LiveSttCapture(
                     onStatus("MIC LEVEL ${(rms / 2400.0 * 100.0).toInt().coerceIn(0, 100)}%")
                 }
                 if (offlineReady) {
-                    offlineStt?.accept(buffer, count)?.let { result ->
-                        if (result.startsWith("~")) onPartial(result.removePrefix("~")) else onCommitted(result)
+                    if (ttsActive()) {
+                        // X4: Vyom bol raha hai — echo frames recognizer me nahi jaenge,
+                        // aur purana adhoora segment yahin band (forceFinal baad me purani
+                        // awaaz commit na kare).
+                        segmentActive = false
+                    } else {
+                        // X4: gain boost — chhoti mic level par Vosk ko kamzor signal milta tha.
+                        // Frame ka peak 12000 tak uthao (max x6), clipping se bacho.
+                        var peak = 0
+                        for (i in 0 until count) { val a = kotlin.math.abs(buffer[i].toInt()); if (a > peak) peak = a }
+                        val feedBuf: ShortArray = if (peak in 1 until 12000) {
+                            val g = (12000f / peak).coerceAtMost(6f)
+                            ShortArray(count) { (buffer[it] * g).toInt().coerceIn(-32768, 32767).toShort() }
+                        } else buffer
+                        offlineStt?.accept(feedBuf, count)?.let { result ->
+                            if (result.startsWith("~")) onPartial(result.removePrefix("~")) else emitFinal(result)
+                        }
+                        // X4: endpoint — 1.8s khamoshi ke baad jo bola woh final pakka karo,
+                        // warna chhota model aadha vakya andar hi rakhta hai aur agla vakya
+                        // usme chipak jata hai ("10 me se 2 word" wala feel yahin se aata tha).
+                        if (segmentActive && lastSpeechAt > 0 && now - lastSpeechAt >= 1800L) {
+                            segmentActive = false
+                            offlineStt?.forceFinal()?.let { emitFinal(it) }
+                        }
                     }
                 } else if (socketReady && segmentActive && !segmentStartedThisFrame) {
                     val payload = JSONObject().put("message_type", "input_audio_chunk")
@@ -294,6 +322,17 @@ internal class LiveSttCapture(
     }
 
     private fun cleanTranscript(raw: String): String = SttTranscriptCleaner.clean(raw)
+
+    /** X4: ek hi vakya do baar commit na ho (Vosk final + forceFinal takra sakte hain). */
+    private fun emitFinal(text: String) {
+        val t = text.trim()
+        if (t.isBlank()) return
+        val now = System.currentTimeMillis()
+        if (t == lastFinalText && now - lastFinalAt < 3000L) return
+        lastFinalText = t
+        lastFinalAt = now
+        onCommitted(t)
+    }
 
     fun stop() {
         running = false
