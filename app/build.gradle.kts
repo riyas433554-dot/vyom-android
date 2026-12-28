@@ -17,7 +17,7 @@ android {
 
     defaultConfig {
         applicationId = "com.vyom.assistant"
-        minSdk = 30
+        minSdk = 26 // X2-fix: 30 se wapas 26 — screenshot wale API 30+ calls pehle se guarded hain (SDK_INT<30 par tree-only mode); purane Android par bhi install hoga
         targetSdk = 35
 
         // X2: arm64-only — sherpa/vosk/piper native libs per-ABI hote hain; owner device arm64 hai.
