@@ -25,6 +25,7 @@ import android.content.pm.PackageManager
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import android.graphics.Color
 import android.graphics.Bitmap
@@ -156,6 +157,14 @@ class MainActivity : Activity() {
     private var voiceRepliesEnabled = false
     private var hinglishPersona = true
     private var listening = false
+    // X5: Google STT (online Hinglish) + echo-safe barge-in state
+    @Volatile private var googleSttActive = false
+    @Volatile private var googleSttBanned = false
+    @Volatile private var liveTtsText = ""
+    @Volatile private var ttsStartedAtMs = 0L
+    private var bargeLastPartial = ""
+    private var bargeStableCount = 0
+    private var cachedSherpaTts: SherpaTtsProvider? = null
     private var voiceLoopEnabled = false
     // H1: orb overlay auto-started with the voice session (Gemini-style bubble)
     private var orbAttachedToVoice = false
@@ -7198,12 +7207,12 @@ class MainActivity : Activity() {
             elevenLabs
         )
         return when (preset) {
-            "sherpa" -> SherpaTtsProvider(this, androidFallback)
+            "sherpa" -> cachedSherpaTts ?: SherpaTtsProvider(this, androidFallback).also { cachedSherpaTts = it }
             "studio" -> voiceStudio
             "el_rachel", "el_adam" -> elevenLabs
             "heavy" -> androidFallback
             // V2: Sherpa first — it self-routes Devanagari text and passes everything else down.
-            else -> SherpaTtsProvider(this, voiceStudio)
+            else -> cachedSherpaTts ?: SherpaTtsProvider(this, voiceStudio).also { cachedSherpaTts = it }
         }
     }
 
@@ -7213,8 +7222,16 @@ class MainActivity : Activity() {
         voiceTtsProvider = voiceProvider()
         if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = voiceTtsProvider?.status()
         VyomWakeGate.ttsPlaying = voiceTtsProvider != null
-        voiceTtsProvider?.speak(TtsTextSanitizer.clean(reply), { runOnUiThread { VyomWakeGate.ttsPlaying = false; lastTtsFinishedAt = System.currentTimeMillis(); onComplete?.invoke() } }, { error ->
-            runOnUiThread { VyomWakeGate.ttsPlaying = false; if (::micIndicator.isInitialized) micIndicator.text = "VOICE ERROR"; onComplete?.invoke() }
+        liveTtsText = reply
+        ttsStartedAtMs = System.currentTimeMillis()
+        voiceTtsProvider?.speak(TtsTextSanitizer.clean(reply), { runOnUiThread { VyomWakeGate.ttsPlaying = false; liveTtsText = ""; lastTtsFinishedAt = System.currentTimeMillis(); onComplete?.invoke() } }, { error ->
+            // X5: TTS fail ab chhupta nahi — screen par dikhega (GPT spec §10E)
+            runOnUiThread {
+                VyomWakeGate.ttsPlaying = false; liveTtsText = ""
+                if (::micIndicator.isInitialized) micIndicator.text = "VOICE ERROR: " + error.take(70)
+                if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = "Voice error: " + error.take(120)
+                onComplete?.invoke()
+            }
         })
     }
     private fun toggleVoiceInput() {
@@ -7250,6 +7267,7 @@ class MainActivity : Activity() {
         showVoiceMode()
         voiceLoopEnabled = true
         liveLaneEnabled = true
+        googleSttBanned = false
         voiceStateMachine.start()
         startVoiceForegroundService()
         // H1: attach the floating orb so the owner keeps commanding Vyom over other apps.
@@ -7416,30 +7434,19 @@ class MainActivity : Activity() {
         setLiveStatus("idle")
     }
 
-    private fun startVoiceInput() {
-        if (voiceMuted || !voiceLoopEnabled) return
-        // X4: pehle se chal raha capture dobara mat banao — har restart par Vosk model
-        // reload + pehle words gayab hote the (listening flag kabhi true hi nahi hota tha).
-        if (listening && liveSttCapture != null) return
-        val holdoff = 300L - (System.currentTimeMillis() - lastTtsFinishedAt)
-        if (holdoff > 0L) { mainHandler.postDelayed({ startVoiceInput() }, holdoff); return }
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_RECORD_AUDIO)
-            return
-        }
-        stopVoiceInput(cancel = true, updateStatus = false)
-        val apiKey = secureVoicePrefs().getString("elevenlabs_api_key", "").orEmpty()
-        voiceButton.text = "STOP LISTENING"
-        micIndicator.text = "MIC STARTING — LIVE STT"
-        liveSttCapture = LiveSttCapture(
-            context = this,
-            apiKey = apiKey,
-            languageCode = secureVoicePrefs().getString("stt_language_code", "").orEmpty(),
-            onPartial = { partial ->
+
+    // X5: LiveSttCapture aur Google STT dono inhi handlers se guzarte hain (ek hi pipeline).
+    private fun handleVoicePartial(partial: String) {
                 runOnUiThread {
                     if (liveCaptionsEnabled) liveCaptionView?.text = partial
                     if (voiceLoopEnabled && !voiceMuted && partial.isNotBlank()) {
-                        if (liveLaneEnabled && (liveGenerationActive || liveReplySpeaking)) {
+                        // X5: bolte time barge-in sirf pakke naye vakya par (echo se khud-cancel band)
+                        val speakingNow = liveReplySpeaking || liveSentenceTtsPlaying
+                        val pWords = partial.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+                        val explicitStop = pWords.any { it.lowercase() in setOf("ruk", "ruko", "band", "bas", "stop", "chup") }
+                        if (partial.trim() == bargeLastPartial) bargeStableCount++ else { bargeLastPartial = partial.trim(); bargeStableCount = 1 }
+                        val bargeOk = !speakingNow || explicitStop || (pWords.size >= 2 && bargeStableCount >= 2 && System.currentTimeMillis() - ttsStartedAtMs >= 250L)
+                        if (liveLaneEnabled && (liveGenerationActive || liveReplySpeaking) && bargeOk) {
                             liveGenerationActive = false
                             liveReplySpeaking = false
                             voiceTtsProvider?.stop()
@@ -7449,7 +7456,7 @@ class MainActivity : Activity() {
                             liveStreamFinished = false
                             if (::micIndicator.isInitialized) micIndicator.text = "LIVE • INTERRUPTED — LISTENING"
                         }
-                        if (liveGenerationActive || liveReplySpeaking || liveSentenceTtsPlaying) {
+                        if ((liveGenerationActive || liveReplySpeaking || liveSentenceTtsPlaying) && bargeOk) {
                             // F1 barge-in for brain-streamed replies (double-clear on live lane is harmless)
                             voiceReplyInterrupted = true
                             liveGenerationActive = false
@@ -7461,8 +7468,9 @@ class MainActivity : Activity() {
                         }
                     }
                 }
-            },
-            onCommitted = { rawRecognized ->
+    }
+
+    private fun handleVoiceCommitted(rawRecognized: String) {
                 // H2a: fix STT app-name mishearings ("youbute" -> YouTube) before dispatch.
                 val recognized = VyomCommandFuzz.correct(rawRecognized, packageManager)
                 runOnUiThread {
@@ -7528,7 +7536,142 @@ class MainActivity : Activity() {
                         }
                     }
                 }
-            },
+    }
+
+    /** X5 (GPT spec §6): Google SpeechRecognizer — online Hinglish primary engine.
+     *  Error par ek dafa Vosk offline fallback (googleSttBanned us session ke liye), loop nahi banta. */
+    private fun startGoogleStt() {
+        try {
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+            speechRecognizer = recognizer
+            googleSttActive = true
+            listening = true
+            if (::voiceButton.isInitialized) voiceButton.text = "STOP LISTENING"
+            if (::micIndicator.isInitialized) micIndicator.text = "SUN RAHA HOON — GOOGLE STT"
+            recognizer.setRecognitionListener(object : SpeechRecognizer.RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onBeginningOfSpeech() {
+                    if (::micIndicator.isInitialized) micIndicator.text = "SUN RAHA HOON… BOLO"
+                }
+                override fun onRmsChanged(rmsdB: Float) {
+                    val lvl = ((rmsdB + 2f) / 10f * 100f).toInt().coerceIn(0, 100)
+                    liveVoiceOrb?.setAudioLevel(lvl / 100f)
+                    if (::micLevelMeter.isInitialized) micLevelMeter.progress = lvl
+                }
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onError(error: Int) {
+                    when (error) {
+                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                            // khamoshi par error aam hai — dobara sunna shuru, engine mat badlo
+                            if (voiceLoopEnabled && !voiceMuted) scheduleGoogleRestart()
+                        }
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
+                            mainHandler.postDelayed({
+                                if (voiceLoopEnabled && !voiceMuted && googleSttActive) scheduleGoogleRestart()
+                            }, 600L)
+                        }
+                        else -> {
+                            googleSttBanned = true
+                            googleSttActive = false
+                            try { recognizer.destroy() } catch (_: Exception) {}
+                            if (speechRecognizer === recognizer) speechRecognizer = null
+                            listening = false
+                            if (::micIndicator.isInitialized) micIndicator.text = "GOOGLE STT ERROR $error — OFFLINE SUNNA SHURU"
+                            mainHandler.postDelayed({
+                                if (voiceLoopEnabled && !voiceMuted && liveSttCapture == null) startVoiceInput()
+                            }, 400L)
+                        }
+                    }
+                }
+                override fun onResults(results: Bundle?) {
+                    val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                    if (text.isNotBlank()) handleVoiceCommitted(text)
+                    scheduleGoogleRestart()
+                }
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                    if (text.isNotBlank()) handleVoicePartial(text)
+                }
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+            recognizer.startListening(googleSttIntent())
+        } catch (e: Exception) {
+            googleSttBanned = true
+            googleSttActive = false
+            listening = false
+            if (::micIndicator.isInitialized) micIndicator.text = "GOOGLE STT SHURU NAHI HUA — OFFLINE SUNNA"
+            mainHandler.postDelayed({
+                if (voiceLoopEnabled && !voiceMuted && liveSttCapture == null) startVoiceInput()
+            }, 400L)
+        }
+    }
+
+    private fun googleSttIntent(): Intent {
+        val langBase = secureVoicePrefs().getString("stt_language_code", "").orEmpty().lowercase()
+        val lang = when {
+            langBase.startsWith("bn") -> "bn-IN"
+            langBase.startsWith("en") -> "en-IN"
+            else -> "hi-IN"
+        }
+        return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLE_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        }
+    }
+
+    /** X5: Google recognizer turn-based hai — result ke baad dobara sunna (TTS ke beech bilkul nahi). */
+    private fun scheduleGoogleRestart() {
+        mainHandler.postDelayed({
+            if (!voiceLoopEnabled || voiceMuted || !googleSttActive) return@postDelayed
+            if (VyomWakeGate.ttsPlaying || liveSentenceTtsPlaying || liveReplySpeaking) {
+                scheduleGoogleRestart()
+                return@postDelayed
+            }
+            if (::micIndicator.isInitialized) micIndicator.text = "SUN RAHA HOON… BOLO"
+            try {
+                speechRecognizer?.startListening(googleSttIntent())
+            } catch (_: Exception) {
+                googleSttBanned = true
+                googleSttActive = false
+                listening = false
+                mainHandler.postDelayed({
+                    if (voiceLoopEnabled && !voiceMuted && liveSttCapture == null) startVoiceInput()
+                }, 400L)
+            }
+        }, 350L)
+    }
+
+    private fun startVoiceInput() {
+        if (voiceMuted || !voiceLoopEnabled) return
+        // X4: pehle se chal raha capture dobara mat banao — har restart par Vosk model
+        // reload + pehle words gayab hote the (listening flag kabhi true hi nahi hota tha).
+        if (listening && (liveSttCapture != null || googleSttActive)) return
+        val holdoff = 300L - (System.currentTimeMillis() - lastTtsFinishedAt)
+        if (holdoff > 0L) { mainHandler.postDelayed({ startVoiceInput() }, holdoff); return }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_RECORD_AUDIO)
+            return
+        }
+        stopVoiceInput(cancel = true, updateStatus = false)
+        val apiKey = secureVoicePrefs().getString("elevenlabs_api_key", "").orEmpty()
+        // X5 (GPT spec §6): online Hinglish best = Google STT primary; ElevenLabs key ho to wahi socket path.
+        if (apiKey.isBlank() && !googleSttBanned && SpeechRecognizer.isRecognitionAvailable(this)) {
+            startGoogleStt()
+            return
+        }
+        voiceButton.text = "STOP LISTENING"
+        micIndicator.text = "MIC STARTING — LIVE STT"
+        liveSttCapture = LiveSttCapture(
+            context = this,
+            apiKey = apiKey,
+            languageCode = secureVoicePrefs().getString("stt_language_code", "").orEmpty(),
+            onPartial = { partial -> handleVoicePartial(partial) },
+            onCommitted = { raw -> handleVoiceCommitted(raw) },
             onStatus = { message ->
                 runOnUiThread {
                     if (::micIndicator.isInitialized && voiceLoopEnabled && !voiceMuted) micIndicator.text = message
@@ -7539,7 +7682,9 @@ class MainActivity : Activity() {
                     }
                 }
             },
-            ttsActive = { VyomWakeGate.ttsPlaying }
+            ttsActive = { VyomWakeGate.ttsPlaying },
+            ttsTextProvider = { liveTtsText },
+            ttsStartedAtProvider = { ttsStartedAtMs }
         ).also { it.start(); listening = true }
     }
 
@@ -7675,11 +7820,14 @@ class MainActivity : Activity() {
         if (voiceTtsProvider == null) voiceTtsProvider = voiceProvider()
         liveSentenceTtsPlaying = true
         liveReplySpeaking = true
+        liveTtsText = sentence
+        ttsStartedAtMs = System.currentTimeMillis()
         setLiveStatus("speaking")
         VyomWakeGate.ttsPlaying = voiceTtsProvider != null
         voiceTtsProvider?.speak(TtsTextSanitizer.clean(sentence), {
             runOnUiThread {
                 VyomWakeGate.ttsPlaying = false
+                liveTtsText = ""
                 lastTtsFinishedAt = System.currentTimeMillis()
                 liveSentenceTtsPlaying = false
                 liveReplySpeaking = false
@@ -7688,8 +7836,10 @@ class MainActivity : Activity() {
         }, {
             runOnUiThread {
                 VyomWakeGate.ttsPlaying = false
+                liveTtsText = ""
                 liveSentenceTtsPlaying = false
                 liveReplySpeaking = false
+                if (::micIndicator.isInitialized) micIndicator.text = "VOICE ERROR — jawab bola nahi gaya, Chat me dekho"
                 pumpLiveSentenceTts()
             }
         })
@@ -7769,6 +7919,8 @@ class MainActivity : Activity() {
             if (cancel) speechRecognizer?.cancel() else speechRecognizer?.stopListening()
             speechRecognizer?.destroy()
         } catch (_: Exception) { }
+        googleSttActive = false
+        liveTtsText = ""
         speechRecognizer = null
         if (::voiceButton.isInitialized) voiceButton.text = "🎙  BOLO — TAP KARKE BOLO"
         if (updateStatus && ::micIndicator.isInitialized) {
@@ -7830,6 +7982,12 @@ class MainActivity : Activity() {
         if (!::readyCard.isInitialized) return
         val voice = runCatching { voiceProvider().status() }.getOrDefault("Voice: pata nahi")
         val sttReady = filesDir.listFiles()?.any { it.isDirectory && it.name.startsWith("vosk-model") } == true
+        val sttLine = when {
+            secureVoicePrefs().getString("elevenlabs_api_key", "").orEmpty().isNotBlank() -> "👂 Sunna: ElevenLabs live cloud STT"
+            SpeechRecognizer.isRecognitionAvailable(this) -> "👂 Sunna: Google Hindi STT ready (online) · offline backup taiyaar"
+            sttReady -> "👂 Sunna (STT): Vosk offline ready"
+            else -> "👂 Sunna (STT): pehli baar bolne par download hoga"
+        }
         val vision = when {
             VisionKeys.groq.isNotBlank() -> "👁 Vision: Groq Qwen ready"
             VisionKeys.openrouter.isNotBlank() -> "👁 Vision: OpenRouter ready"
@@ -7837,7 +7995,7 @@ class MainActivity : Activity() {
         }
         val orb = if (VyomOrbService.running) "🫧 Orb: ON — screen par tair raha hai" else "🫧 Orb: OFF (Home > Orb card dabao)"
         readyCard.text = "🎙 " + voice + "\n" +
-            if (sttReady) "👂 Sunna (STT): ready — offline" else "👂 Sunna (STT): pehli baar bolne par download hoga" + "\n" +
+            sttLine + "\n" +
             vision + "\n" + orb
     }
 

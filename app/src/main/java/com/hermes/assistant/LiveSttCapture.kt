@@ -32,7 +32,10 @@ internal class LiveSttCapture(
     // X4: jab Vyom khud bol raha ho (TTS), mic frames recognizer ko mat bhejo —
     // VOICE_RECOGNITION source par AEC ki guarantee nahi hoti, Vyom apni awaaz
     // sunke apne jawab ko beech me rok deta tha (owner: "voice me jawab nahi aya").
-    private val ttsActive: () -> Boolean = { false }
+    private val ttsActive: () -> Boolean = { false },
+    // X5: barge-in classification ke liye — Vyom abhi kya bol raha hai aur kab se
+    private val ttsTextProvider: () -> String = { "" },
+    private val ttsStartedAtProvider: () -> Long = { 0L }
 ) {
     private val sampleRate = 16_000
     private val silenceMs = 1300L // V: longer endpoint so Hindi phrases are not cut mid-sentence
@@ -43,6 +46,14 @@ internal class LiveSttCapture(
     private var lastMeterUpdateMs = 0L
     private var lastFinalText = ""
     private var lastFinalAt = 0L
+    // X5 (GPT spec): do-stage endpointing + smoothed gain + echo-barge tracking
+    private val endpointDetector = EndpointDetector()
+    private var smoothedGain = 1.0f
+    @Volatile private var lastPartialText = ""
+    private var bargeText = ""
+    private var bargeStable = 0
+    private var bargeSince = 0L
+    private val bargeStopWords = setOf("ruk", "ruko", "band", "bas", "stop", "chup")
     @Volatile private var running = false
     @Volatile private var socketReady = false
     @Volatile private var offlineReady = false
@@ -110,7 +121,11 @@ internal class LiveSttCapture(
                     val event = JSONObject(text)
                     when (event.optString("message_type")) {
                         "session_started" -> onStatus("LIVE STT READY — SPEAK NOW")
-                        "partial_transcript" -> onPartial(cleanTranscript(event.optString("text")))
+                        "partial_transcript" -> {
+                            val p = cleanTranscript(event.optString("text"))
+                            lastPartialText = p
+                            onPartial(p)
+                        }
                         "audio_event" -> onStatus("STT AUDIO EVENT IGNORED")
                         "committed_transcript" -> {
                             val finalText = cleanTranscript(event.optString("text"))
@@ -261,28 +276,40 @@ internal class LiveSttCapture(
                     lastMeterUpdateMs = now
                     onStatus("MIC LEVEL ${(rms / 2400.0 * 100.0).toInt().coerceIn(0, 100)}%")
                 }
+                // X5: endpointing har frame — 700ms stable+pura vakya / 1800ms pakka (GPT spec §3)
+                val detectorCommit = endpointDetector.onFrame(now, !calibrating && rms >= activeThreshold, lastPartialText, false)
                 if (offlineReady) {
+                    // X5: smoothed RMS gain — khamoshi par 1.0 (noise mat badhao), boli par target RMS 3000, max x3
+                    val targetGain = if (rms > noiseFloorRms * 1.5 && rms > 0.0) (3000.0 / rms).toFloat().coerceIn(1f, 3f) else 1f
+                    smoothedGain += (targetGain - smoothedGain) * 0.15f
+                    val feedBuf: ShortArray = if (smoothedGain > 1.05f) {
+                        ShortArray(count) { (buffer[it] * smoothedGain).toInt().coerceIn(-32768, 32767).toShort() }
+                    } else buffer
+                    val acceptResult = offlineStt?.accept(feedBuf, count)
                     if (ttsActive()) {
-                        // X4: Vyom bol raha hai — echo frames recognizer me nahi jaenge,
-                        // aur purana adhoora segment yahin band (forceFinal baad me purani
-                        // awaaz commit na kare).
+                        // X5: Vyom bol raha hai — frames recognizer me jaate rahenge taaki user ke
+                        // barge-in shabd buffer me rahein, lekin echo pehchan kar suppress karo:
+                        // partial ka text Vyom ke current vakya se 70%+ match = echo (kuch mat karo).
+                        // Naya stable vakya (>=2 shabd, >=250ms, 2x stable) = asli interruption.
+                        if (acceptResult != null && acceptResult.startsWith("~")) {
+                            val p = acceptResult.removePrefix("~")
+                            lastPartialText = p
+                            if (!isEchoLike(p) && considerBarge(p, now)) onPartial(p)
+                        }
+                        endpointDetector.reset()
                         segmentActive = false
                     } else {
-                        // X4: gain boost — chhoti mic level par Vosk ko kamzor signal milta tha.
-                        // Frame ka peak 12000 tak uthao (max x6), clipping se bacho.
-                        var peak = 0
-                        for (i in 0 until count) { val a = kotlin.math.abs(buffer[i].toInt()); if (a > peak) peak = a }
-                        val feedBuf: ShortArray = if (peak in 1 until 12000) {
-                            val g = (12000f / peak).coerceAtMost(6f)
-                            ShortArray(count) { (buffer[it] * g).toInt().coerceIn(-32768, 32767).toShort() }
-                        } else buffer
-                        offlineStt?.accept(feedBuf, count)?.let { result ->
-                            if (result.startsWith("~")) onPartial(result.removePrefix("~")) else emitFinal(result)
+                        if (acceptResult != null) {
+                            if (acceptResult.startsWith("~")) {
+                                val p = acceptResult.removePrefix("~")
+                                lastPartialText = p
+                                onPartial(p)
+                            } else {
+                                lastPartialText = acceptResult
+                                emitFinal(acceptResult)
+                            }
                         }
-                        // X4: endpoint — 1.8s khamoshi ke baad jo bola woh final pakka karo,
-                        // warna chhota model aadha vakya andar hi rakhta hai aur agla vakya
-                        // usme chipak jata hai ("10 me se 2 word" wala feel yahin se aata tha).
-                        if (segmentActive && lastSpeechAt > 0 && now - lastSpeechAt >= 1800L) {
+                        if (detectorCommit && segmentActive) {
                             segmentActive = false
                             offlineStt?.forceFinal()?.let { emitFinal(it) }
                         }
@@ -292,7 +319,7 @@ internal class LiveSttCapture(
                         .put("audio_base_64", Base64.encodeToString(bytes, Base64.NO_WRAP))
                         .put("sample_rate", sampleRate).put("commit", false)
                     socket?.send(payload.toString())
-                    if (now - lastSpeechAt >= silenceMs) {
+                    if (detectorCommit) {
                         val durationMs = now - segmentStartedAt
                         // W: the fixed 900 RMS peak gate silently dropped the owner's quiet
                         // speech on the live path ("kuch bhi bolu, sun nahi raha"). The gate is
@@ -306,6 +333,7 @@ internal class LiveSttCapture(
                         segmentActive = false
                         segmentStartedAt = 0L
                         segmentPeakRms = 0.0
+                        endpointDetector.reset()
                     }
                 }
             }
@@ -331,7 +359,34 @@ internal class LiveSttCapture(
         if (t == lastFinalText && now - lastFinalAt < 3000L) return
         lastFinalText = t
         lastFinalAt = now
+        endpointDetector.reset()
         onCommitted(t)
+    }
+
+    private fun echoTokens(text: String): Set<String> = EndpointDetector.normalize(text)
+        .split(' ').filter { it.length >= 2 }.toSet()
+
+    /** X5: partial Vyom ke bolte hue vakya ki guanj hai? (70%+ shabd match = echo) */
+    private fun isEchoLike(partial: String): Boolean {
+        val ttsTokens = echoTokens(ttsTextProvider())
+        if (ttsTokens.isEmpty()) return false
+        val pTokens = echoTokens(partial)
+        if (pTokens.isEmpty()) return true
+        val matched = pTokens.count { it in ttsTokens }
+        return matched * 100 >= pTokens.size * 70
+    }
+
+    /** X5: asli barge-in? Pakka naya vakya (stable>=2, >=2 shabd, >=250ms sustean) ya stop-shabd. */
+    private fun considerBarge(partial: String, now: Long): Boolean {
+        val words = EndpointDetector.normalize(partial).split(' ').filter { it.isNotBlank() }
+        if (words.isEmpty()) { bargeText = ""; bargeStable = 0; return false }
+        if (words.any { it in bargeStopWords }) return true
+        val trimmed = partial.trim()
+        if (trimmed == bargeText) bargeStable++ else { bargeText = trimmed; bargeStable = 1; bargeSince = now }
+        if (words.size < 2) return false
+        if (now - ttsStartedAtProvider() < 250L) return false
+        if (now - bargeSince < 250L) return false
+        return bargeStable >= 2
     }
 
     fun stop() {
