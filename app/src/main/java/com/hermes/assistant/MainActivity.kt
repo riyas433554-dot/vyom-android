@@ -1739,7 +1739,7 @@ class MainActivity : Activity() {
         io.execute {
             runCatching {
                 val provider = voiceProvider()
-                if (provider is SherpaTtsProvider) provider.prefetch { }
+                if (provider is SherpaTtsProvider) provider.prefetch({ })
             }
         }
         // V: pre-download the offline STT model at first run. It used to download only
