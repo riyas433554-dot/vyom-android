@@ -1,36 +1,37 @@
 package com.hermes.assistant
 
 /**
- * X5 (GPT spec §3): do-stage turn endpointing.
+ * X6 v2 (Claude plan §2, GPT spec §3): tail-aware do-stage endpointing.
  *
- * VAD sirf batata hai "awaaz hai ya nahi" — "vakya khatm hua ya nahi" isse alag sawal hai.
- * Isiliye commit teen signals se hota hai:
- *  1. recognizer ka final aa gaya + thodi khamoshi (250ms) -> turant commit
- *  2. 700ms khamoshi + partial 2 baar stable + vakya semantically pura -> commit
- *  3. 1800ms khamoshi (incomplete ending ho ya na ho) -> pakka commit
- * "aur/lekin/toh/and/but" par vakya adhoora mana jata hai — user aksar beech me
- * ruk ke sochta hai ("YouTube kholo... aur trending videos dikhao"), pehle pause par
- * commit karne se aadha vakya jaata tha.
+ * Sirf silence timer kaafi nahi — vakya ka aakhri shabd batata hai user ruk gaya
+ * ya soch raha hai:
+ *  - COMPLETE_TAIL verb (kholo/dikhao/karo/hai...) -> 550ms khamoshi par commit (instant feel)
+ *  - INCOMPLETE_TAIL (aur/lekin/ki/ka/ke/ko/se/mein/par...) -> 2000ms tak wait (beech wala pause)
+ *  - baaki -> 900ms default
+ * Saath me partial 250ms se sthir ho (textStable) tabhi commit — badalte hue partial par nahi.
+ * Min boli 250ms (khans/click drop), max utterance 15s (stuck mic se bachav).
+ * isFinal (recognizer ne khud final diya) ho to 250ms khamoshi par turant commit.
  *
  * Dhyaan: state thread-safe nahi hai — capture loop ek hi thread se khilata hai.
  */
 internal class EndpointDetector(
-    private val silenceCommitMs: Long = 700L,
-    private val incompleteWaitMs: Long = 1800L,
-    private val minUtteranceMs: Long = 300L,
-    private val maxUtteranceMs: Long = 15_000L,
-    private val stablePartialCount: Int = 2
+    private val minSpeechMs: Long = 250L,
+    private val defaultSilenceMs: Long = 900L,
+    private val completeSilenceMs: Long = 550L,
+    private val incompleteSilenceMs: Long = 2000L,
+    private val stableMs: Long = 250L,
+    private val maxUtteranceMs: Long = 15_000L
 ) {
     private var speechStartedAt = 0L
     private var lastSpeechAt = 0L
     private var currentText = ""
-    private var stableCount = 0
+    private var lastPartialChangeAt = 0L
 
     fun reset() {
         speechStartedAt = 0L
         lastSpeechAt = 0L
         currentText = ""
-        stableCount = 0
+        lastPartialChangeAt = 0L
     }
 
     /** Har frame par bulayo. true = ab commit kar do (caller final le/force kare). */
@@ -40,37 +41,56 @@ internal class EndpointDetector(
             lastSpeechAt = nowMs
         }
         val p = partial.trim()
-        if (p.isNotBlank()) {
-            if (p == currentText) stableCount++ else { currentText = p; stableCount = 1 }
+        if (p.isNotBlank() && p != currentText) {
+            currentText = p
+            lastPartialChangeAt = nowMs
         }
         if (speechStartedAt == 0L) return false
         // Asli boli hui lambai (khamoshi mila kar nahi) — chhoti khans/bleb commit na ho.
         val speechSpan = lastSpeechAt - speechStartedAt
-        if (speechSpan < minUtteranceMs) return false
-        val duration = nowMs - speechStartedAt
+        if (speechSpan < minSpeechMs) return false
         val silence = nowMs - lastSpeechAt
-        if (duration >= maxUtteranceMs) return true
+        if (nowMs - speechStartedAt >= maxUtteranceMs) return true
         if (isFinal && silence >= 250L) return true
-        if (silence >= incompleteWaitMs) return true
-        if (silence >= silenceCommitMs && stableCount >= stablePartialCount && isSemanticallyComplete(currentText)) return true
-        return false
+        val need = silenceNeedFor(currentText)
+        val textStable = currentText.isBlank() || lastPartialChangeAt == 0L ||
+            nowMs - lastPartialChangeAt >= stableMs
+        return silence >= need && textStable
+    }
+
+    private fun silenceNeedFor(text: String): Long {
+        val tail = normalize(text).substringAfterLast(' ')
+        return when (tail) {
+            in INCOMPLETE_TAIL -> incompleteSilenceMs
+            in COMPLETE_TAIL -> completeSilenceMs
+            else -> defaultSilenceMs
+        }
     }
 
     companion object {
-        private val incompleteEndings = listOf(
-            "aur", "lekin", "kyunki", "toh", "isliye", "phir", "because", "and", "but", "or"
+        // Claude §2: ye shabd aakhir me hon to vakya adhoora samjho (Roman + Devanagari dono)
+        private val INCOMPLETE_TAIL = setOf(
+            "aur", "lekin", "kyunki", "toh", "ki", "ka", "ke", "ko", "se", "mein", "par",
+            "matlab", "wo", "and", "but", "the", "to", "um", "because", "or",
+            "और", "लेकिन", "क्योंकि", "तो", "कि", "का", "के", "को", "से", "में", "पर", "मतलब", "वो"
+        )
+        // Aakhir me ye verb ho to command pura hai — jaldi commit (instant feel)
+        private val COMPLETE_TAIL = setOf(
+            "kholo", "dikhao", "karo", "batao", "chalao", "bhejo", "bajao", "hai", "hain",
+            "band", "do", "stop", "please",
+            "खोलो", "दिखाओ", "करो", "बताओ", "चलाओ", "भेजो", "बजाओ", "है", "हैं", "बंद", "रोको", "दो"
         )
 
-        /** Normalized text ka aakhri shabd conjunction ho to vakya adhoora hai. */
         fun isSemanticallyComplete(text: String): Boolean {
             val normalized = normalize(text)
             if (normalized.isBlank()) return false
             val lastWord = normalized.substringAfterLast(' ')
-            return lastWord !in incompleteEndings
+            return lastWord !in INCOMPLETE_TAIL
         }
 
         fun normalize(text: String): String = text.lowercase()
-            .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+            // \p{M} zaroori hai: Devanagari ke matra-chinh (े ा ु) combining marks hain, \p{L} me nahi aate
+            .replace(Regex("[^\\p{L}\\p{M}\\p{N}\\s]"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
     }

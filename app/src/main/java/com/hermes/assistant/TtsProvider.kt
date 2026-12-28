@@ -20,6 +20,8 @@ interface TtsProvider {
     fun speak(text: String, onComplete: () -> Unit, onError: (String) -> Unit)
     fun stop()
     fun status(): String
+    /** X6 (Claude §5): agla vakya playback ke dauran pehle se bana lo taaki vakyon me gap na aaye. Default: kuch nahi. */
+    fun prepareAhead(text: String) {}
 }
 
 /**
@@ -342,6 +344,9 @@ class SherpaTtsProvider(
     private val silentPacks = mutableSetOf<String>()
     private val lastSamples = mutableMapOf<String, Int>()
     @Volatile private var phonemizerReady = false
+    // X6 (Claude §5): playback ke peeche agla vakya synthesize — beech ka gap (150-500ms) band
+    private val pregenLock = Any()
+    private val pregenWavs = java.util.ArrayDeque<Pair<String, File>>()
     private val devanagari = Regex("[\u0900-\u097F]")
     private val bengaliScript = Regex("[\u0980-\u09FF]")
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -425,6 +430,28 @@ class SherpaTtsProvider(
 
     private fun probeText(lang: String): String = if (lang == "hi") "\u0928\u092e\u0938\u094d\u0924\u0947" else "Hello"
 
+    /** X6: agla vakya pehle se bana kar cache me rakho. Fail ho to chup — speak() khud banayega. */
+    override fun prepareAhead(text: String) {
+        val routed = route(text) ?: return
+        synchronized(pregenLock) { if (pregenWavs.any { it.first == text }) return }
+        executor.execute {
+            try {
+                if (stopped) return@execute
+                val pack = packs.getValue(routed.first)
+                ensurePack(pack)
+                val audio = generateSpoken(pack, routed.second.take(1000))
+                if (audio.samples.isEmpty()) return@execute
+                val wav = File(context.cacheDir, "vyom-sherpa-pre-" + System.nanoTime() + ".wav")
+                if (!audio.save(wav.absolutePath)) return@execute
+                synchronized(pregenLock) {
+                    if (stopped) { wav.delete(); return@execute }
+                    pregenWavs.addLast(text to wav)
+                    while (pregenWavs.size > 2) pregenWavs.removeFirst().second.delete()
+                }
+            } catch (_: Exception) { }
+        }
+    }
+
     override fun speak(text: String, onComplete: () -> Unit, onError: (String) -> Unit) {
         val routed = route(text)
         if (routed == null) { fallback.speak(text, onComplete, onError); return }
@@ -434,6 +461,20 @@ class SherpaTtsProvider(
         stopped = false
         executor.execute {
             try {
+                // X6: pehle se banaya wav mile to turant bajao (generation gap khatm)
+                val readyWav = synchronized(pregenLock) {
+                    val hit = pregenWavs.firstOrNull { it.first == text }
+                    if (hit != null) pregenWavs.remove(hit)
+                    hit?.second
+                }
+                if (readyWav != null) {
+                    if (stopped) { readyWav.delete(); return@execute }
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        if (stopped) { readyWav.delete(); return@post }
+                        playWav(readyWav, text, onComplete, onError)
+                    }
+                    return@execute
+                }
                 ensurePack(pack)
                 val audio = generateSpoken(pack, spoken.take(1000))
                 lastSamples[lang] = audio.samples.size
@@ -691,6 +732,7 @@ class SherpaTtsProvider(
 
     override fun stop() {
         stopped = true
+        synchronized(pregenLock) { while (pregenWavs.isNotEmpty()) pregenWavs.removeFirst().second.delete() }
         executor.execute {
             try { player?.release() } catch (_: Exception) {}
             player = null

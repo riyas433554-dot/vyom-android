@@ -7841,6 +7841,8 @@ class MainActivity : Activity() {
                 pumpLiveSentenceTts()
             }
         })
+        // X6 (Claude §5): agla vakya abhi se bana lo — ye wala bajte rahega, beech me gap nahi aayega
+        liveSentenceQueue.peekFirst()?.let { next -> voiceTtsProvider?.prepareAhead(next) }
     }
 
     private fun setLiveStatus(state: String) {

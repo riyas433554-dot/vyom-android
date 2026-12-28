@@ -17,34 +17,49 @@ class EndpointDetectorTest {
         return commit
     }
 
-    @Test fun completeSentenceCommitsAfter700msSilenceWhenStable() {
+    @Test fun completeVerbCommitsAfter550msSilence() {
         val d = EndpointDetector()
         feed(d, 0, 900, true, "YouTube kholo aur trending videos dikhao")
-        // 700ms khamoshi tak wait — stable partial par 700ms par commit
-        assertFalse(feed(d, 1000, 1500, false, "YouTube kholo aur trending videos dikhao"))
-        assertTrue(feed(d, 1600, 1800, false, "YouTube kholo aur trending videos dikhao"))
+        // tail = "dikhao" (complete verb) -> 550ms khamoshi par commit (aakhri speech frame 900)
+        assertFalse(feed(d, 1000, 1400, false, "YouTube kholo aur trending videos dikhao"))
+        assertTrue(feed(d, 1500, 1600, false, "YouTube kholo aur trending videos dikhao"))
     }
 
-    @Test fun incompleteEndingWaitsFull1800ms() {
+    @Test fun incompleteEndingWaitsFull2000ms() {
         val d = EndpointDetector()
         feed(d, 0, 900, true, "YouTube kholo aur")
-        assertFalse("adhoora vakya 700ms pause par commit nahi hona chahiye", feed(d, 1000, 2600, false, "YouTube kholo aur"))
-        assertTrue("1800ms khamoshi par pakka commit", feed(d, 2700, 2800, false, "YouTube kholo aur"))
+        assertFalse("adhoora vakya 550ms/900ms pause par commit nahi hona chahiye", feed(d, 1000, 2800, false, "YouTube kholo aur"))
+        assertTrue("2000ms khamoshi par pakka commit", feed(d, 2900, 3000, false, "YouTube kholo aur"))
+    }
+
+    @Test fun defaultTailWaits900ms() {
+        val d = EndpointDetector()
+        feed(d, 0, 900, true, "volume kam karo abhi")
+        assertFalse(feed(d, 1000, 1700, false, "volume kam karo abhi"))
+        assertTrue(feed(d, 1800, 1900, false, "volume kam karo abhi"))
+    }
+
+    @Test fun incompletePostpositionWaits() {
+        val d = EndpointDetector()
+        // "par" incomplete tail hai — user aksar yahan rukta hai ("WhatsApp par... Rahul ko bhejo")
+        feed(d, 0, 900, true, "WhatsApp par")
+        assertFalse(feed(d, 1000, 2400, false, "WhatsApp par"))
+        assertTrue(feed(d, 2900, 3000, false, "WhatsApp par"))
     }
 
     @Test fun shortNoiseNeverCommits() {
         val d = EndpointDetector()
         feed(d, 0, 100, true, "hmm")
-        assertFalse(feed(d, 200, 2000, false, "hmm"))
+        assertFalse(feed(d, 200, 3000, false, "hmm"))
     }
 
-    @Test fun unstablePartialDoesNotCommitEarly() {
+    @Test fun unstablePartialDoesNotCommit() {
         val d = EndpointDetector()
         feed(d, 0, 900, true, "volume kam karo")
-        // partial badalta rahe -> stable count 1 hi rahega, 700ms par commit nahi
+        // partial har frame badalta rahe -> textStable kabhi nahi, 900ms default par bhi commit nahi
         var commit = false
         var t = 1000L
-        while (t <= 1600) {
+        while (t <= 2400) {
             if (d.onFrame(t, false, "volume kam karo $t", false)) commit = true
             t += 100
         }
@@ -60,10 +75,20 @@ class EndpointDetectorTest {
     @Test fun semanticCompletenessBasics() {
         assertTrue(EndpointDetector.isSemanticallyComplete("Bluetooth off kar do"))
         assertTrue(EndpointDetector.isSemanticallyComplete("YouTube kholo."))
+        assertTrue(EndpointDetector.isSemanticallyComplete("message bhejna hai"))
         assertFalse(EndpointDetector.isSemanticallyComplete("YouTube kholo aur"))
         assertFalse(EndpointDetector.isSemanticallyComplete("message bhejna hai lekin"))
+        assertFalse(EndpointDetector.isSemanticallyComplete("WhatsApp par"))
         assertFalse(EndpointDetector.isSemanticallyComplete(""))
         assertFalse(EndpointDetector.isSemanticallyComplete("   "))
+    }
+
+    @Test fun devanagariTails() {
+        val d = EndpointDetector()
+        // Devanagari incomplete tail "और" -> 2000ms wait
+        feed(d, 0, 900, true, "YouTube खोलो और")
+        assertFalse(feed(d, 1000, 2400, false, "YouTube खोलो और"))
+        assertTrue(feed(d, 2900, 3000, false, "YouTube खोलो और"))
     }
 
     @Test fun resetClearsState() {

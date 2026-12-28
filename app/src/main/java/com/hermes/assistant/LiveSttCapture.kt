@@ -107,7 +107,8 @@ internal class LiveSttCapture(
             return
         }
         val request = Request.Builder()
-            .url("wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=scribe_v2_realtime&audio_format=pcm_16000&commit_strategy=manual&keepalive_interval_ms=1000" +
+            // X6 (Claude §3): Scribe v3 Live — server turn prediction, manual commit nahi bhejna.
+            .url("wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=scribe_v3_live&audio_format=pcm_16000&commit_strategy=turn_prediction&end_of_turn_threshold=0.85&eager_end_of_turn_threshold=0.6&end_of_turn_silence_ms=500&vad_silence_threshold_secs=2.0&keepalive_interval_ms=1000" +
                 if (languageCode.isBlank()) "" else "&language_code=" + java.net.URLEncoder.encode(languageCode, "UTF-8"))
             .header("xi-api-key", apiKey)
             .build()
@@ -127,6 +128,8 @@ internal class LiveSttCapture(
                             onPartial(p)
                         }
                         "audio_event" -> onStatus("STT AUDIO EVENT IGNORED")
+                        "eager_end_of_turn" -> onStatus("STT: server ko turn khatm lag raha hai…"),
+                        "turn_resumed" -> onStatus("STT: user phir bola — draft band"),
                         "committed_transcript" -> {
                             val finalText = cleanTranscript(event.optString("text"))
                             // E5: ignore noise fragments — commits need at least two letters.
@@ -190,9 +193,12 @@ internal class LiveSttCapture(
         // aur bina fallback ke voice detection poori band ho jaati thi (owner report).
         var audio: AudioRecord? = null
         var micSourceUsed = ""
+        // X6 (Claude §2): VOICE_COMMUNICATION pehle — is source par platform AEC/NS/AGC asal me
+        // lagta hai (VOICE_RECOGNITION par AEC band rehta hai, isliye echo recognizer me jaata tha).
+        // MODE_IN_COMMUNICATION jaanboojh kar nahi lagaya (output routing earpiece par khisak sakti hai).
         for (source in intArrayOf(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
             MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
             MediaRecorder.AudioSource.MIC
         )) {
             try {
@@ -280,10 +286,14 @@ internal class LiveSttCapture(
                 val detectorCommit = endpointDetector.onFrame(now, !calibrating && rms >= activeThreshold, lastPartialText, false)
                 if (offlineReady) {
                     // X5: smoothed RMS gain — khamoshi par 1.0 (noise mat badhao), boli par target RMS 3000, max x3
-                    val targetGain = if (rms > noiseFloorRms * 1.5 && rms > 0.0) (3000.0 / rms).toFloat().coerceIn(1f, 3f) else 1f
-                    smoothedGain += (targetGain - smoothedGain) * 0.15f
-                    val feedBuf: ShortArray = if (smoothedGain > 1.05f) {
-                        ShortArray(count) { (buffer[it] * smoothedGain).toInt().coerceIn(-32768, 32767).toShort() }
+                    // X6 (Claude §4): jaldi ghatao (0.5), dheere badhao (0.05); peak -3dBFS se upar clip nahi
+                    val targetGain = if (rms > noiseFloorRms * 1.5 && rms > 0.0) (3277.0 / rms).toFloat().coerceIn(1f, 3f) else 1f
+                    smoothedGain += (targetGain - smoothedGain) * if (targetGain < smoothedGain) 0.5f else 0.05f
+                    var framePeak = 0
+                    for (i in 0 until count) { val a = kotlin.math.abs(buffer[i].toInt()); if (a > framePeak) framePeak = a }
+                    val safeGain = if (framePeak > 0) minOf(smoothedGain, 23170f / framePeak) else smoothedGain
+                    val feedBuf: ShortArray = if (safeGain > 1.05f) {
+                        ShortArray(count) { (buffer[it] * safeGain).toInt().coerceIn(-32768, 32767).toShort() }
                     } else buffer
                     val acceptResult = offlineStt?.accept(feedBuf, count)
                     if (ttsActive()) {
@@ -326,7 +336,7 @@ internal class LiveSttCapture(
                         // now relative to the calibrated noise floor — same scale as the VAD.
                         val peakGate = (noiseFloorRms * 2.1).coerceIn(180.0, 1450.0) * 1.1
                         if (durationMs >= 250L && segmentPeakRms >= peakGate) {
-                            socket?.send(JSONObject().put("message_type", "commit").toString())
+                            // X6: v3 turn_prediction — server khud committed_transcript bhejega, manual commit nahi
                         } else {
                             onStatus("SHORT/LOW-LEVEL AUDIO IGNORED")
                         }

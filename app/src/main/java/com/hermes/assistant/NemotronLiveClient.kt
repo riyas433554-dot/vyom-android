@@ -87,11 +87,20 @@ internal class NemotronLiveClient(private val apiKey: String, private val modelI
                         full.append(delta)
                         pendingSentence.append(delta)
                         onDelta(delta)
-                        val ready = Regex("(?<=[.!?。！？])\\s+").find(pendingSentence.toString())
-                        if (ready != null) {
-                            val sentence = pendingSentence.substring(0, ready.range.first).trim()
-                            if (sentence.isNotBlank()) onSentence(sentence)
-                            pendingSentence = StringBuilder(pendingSentence.substring(ready.range.last + 1))
+                        while (true) {
+                            val textNow = pendingSentence.toString()
+                            val ready = Regex("(?<=[.!?。！？])\\s+").find(textNow) ?: break
+                            val candidate = textNow.substring(0, ready.range.first).trim()
+                            // X6 (Claude §5): chhote vakye jodo — "Haan." akela TTS chunk na bane (kam se kam 3 shabd)
+                            if (candidate.split(Regex("\\s+")).filter { it.isNotBlank() }.size < 3) break
+                            if (candidate.isNotBlank()) onSentence(candidate)
+                            pendingSentence = StringBuilder(textNow.substring(ready.range.last + 1))
+                        }
+                        // X6: bina punctuation ke lamba text 30 shabdon par kaato (TTS chunk had)
+                        val pendingWords = pendingSentence.toString().trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+                        if (pendingWords.size >= 30) {
+                            onSentence(pendingWords.take(30).joinToString(" "))
+                            pendingSentence = StringBuilder(pendingWords.drop(30).joinToString(" "))
                         }
                     }
                 }
