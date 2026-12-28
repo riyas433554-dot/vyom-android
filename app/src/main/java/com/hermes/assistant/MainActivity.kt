@@ -196,6 +196,8 @@ class MainActivity : Activity() {
     private var voiceReplyInterrupted = false
     private lateinit var elevenLabsKeyInput: EditText
     private lateinit var nvidiaApiKeyInput: EditText
+    private lateinit var groqApiKeyInput: EditText
+    private lateinit var openrouterApiKeyInput: EditText
     private lateinit var liveModelInput: EditText
     private lateinit var liveModelNotice: TextView
     private lateinit var sttLanguageInput: EditText
@@ -253,6 +255,10 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         liveInstance = this
+        runCatching {
+            VisionKeys.groq = secureVoicePrefs().getString("groq_api_key", "").orEmpty()
+            VisionKeys.openrouter = secureVoicePrefs().getString("openrouter_api_key", "").orEmpty()
+        }
         try {
             VyomFactoryQueueRefreshScheduler.ensureScheduled(applicationContext)
             // The direct Vyom GitHub-MCP coding agent replaces the legacy Factory worker dispatcher.
@@ -801,6 +807,20 @@ class MainActivity : Activity() {
             setText(secureVoicePrefs().getString("nvidia_api_key", "") ?: "")
         }
         settingsContent.addView(nvidiaApiKeyInput, LinearLayout.LayoutParams(-1, dp(44)))
+        groqApiKeyInput = EditText(this).apply {
+            hint = "Groq API key (vision Qwen ke liye; khaali = NVIDIA vision fallback)"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true); setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); textSize = 13f
+            setText(secureVoicePrefs().getString("groq_api_key", "") ?: "")
+        }
+        settingsContent.addView(groqApiKeyInput, LinearLayout.LayoutParams(-1, dp(44)))
+        openrouterApiKeyInput = EditText(this).apply {
+            hint = "OpenRouter API key (vision fallback; optional)"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true); setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); textSize = 13f
+            setText(secureVoicePrefs().getString("openrouter_api_key", "") ?: "")
+        }
+        settingsContent.addView(openrouterApiKeyInput, LinearLayout.LayoutParams(-1, dp(44)))
         addBrainSettings()
         liveModelInput = EditText(this).apply {
             hint = "LIVE model ID (load and choose below)"
@@ -1021,6 +1041,11 @@ class MainActivity : Activity() {
                 secureVoicePrefs().edit().putString("elevenlabs_api_key", elevenLabsKeyInput.text.toString().trim()).apply()
                 secureVoicePrefs().edit().putString("nvidia_api_key", nvidiaApiKeyInput.text.toString().trim())
                     .putString("nvidia_live_model_id", liveModelInput.text.toString().trim()).apply()
+                secureVoicePrefs().edit()
+                    .putString("groq_api_key", groqApiKeyInput.text.toString().trim())
+                    .putString("openrouter_api_key", openrouterApiKeyInput.text.toString().trim()).apply()
+                VisionKeys.groq = groqApiKeyInput.text.toString().trim()
+                VisionKeys.openrouter = openrouterApiKeyInput.text.toString().trim()
                 secureVoicePrefs().edit().putString("stt_language_code", sttLanguageInput.text.toString().trim()).apply()
                 liveModelNotice.text = if (liveModelInput.text.toString().trim().isBlank()) "Choose a LIVE model before enabling LIVE lane." else "Selected LIVE model: " + liveModelInput.text.toString().trim()
                 ttsConfigStatus.text = voiceProvider().status()
@@ -2475,8 +2500,11 @@ class MainActivity : Activity() {
     private fun startUiAgentTask(goal: String, confirmationMode: UiAgentPolicy.ConfirmationMode, visionEnabled: Boolean = false, onOutcome: (String) -> Unit = {}, taskBrain: NvidiaBrain? = null) {
         val generation = ++uiAgentGeneration
         val sessionGrantExpiresAt: Long? = System.currentTimeMillis() + 5 * 60 * 1000L
+        val taskDeadlineMs = System.currentTimeMillis() + 3 * 60 * 1000L // X3: 3-minute hard cap
+        var lastScreenSig: String? = null // X3: no-change streak — 3 steps screen na badle to ruk jao
+        var unchangedStreak = 0
         logControlAction("UI Agent task", "started; mode=${confirmationMode.name}", "ui-agent")
-        if (sessionGrantExpiresAt != null) logControlAction("UI Agent session grant", "granted for up to 5 minutes / 40 actions", "ui-agent")
+        if (sessionGrantExpiresAt != null) logControlAction("UI Agent session grant", "granted for up to 5 minutes / 20 steps", "ui-agent")
         val capabilitySnapshot = currentControlCapabilitySnapshot()
         if (ControlCapabilityManifest.selectAdapter(capabilitySnapshot) == ControlCapabilityManifest.Adapter.UNAVAILABLE) {
             val guidance = ControlCapabilityManifest.missingGuidance(capabilitySnapshot).firstOrNull()
@@ -2563,7 +2591,11 @@ class MainActivity : Activity() {
                 return
             }
             if (!UiAgentPolicy.mayContinue(completedSteps)) {
-                finish("40-step safety limit reached. Review the current app state.")
+                finish("20-step safety limit reached. Review the current app state.")
+                return
+            }
+            if (System.currentTimeMillis() > taskDeadlineMs) {
+                finish("3-minute limit reached. Goal adhura reh gaya — dobara bhejo, Vyom wahi se aage badhega.")
                 return
             }
             val service = VyomAccessibilityService.current()
@@ -2605,8 +2637,19 @@ class MainActivity : Activity() {
                 finish("Screen changed while Vyom was reading the accessibility tree. Stale observation discarded; no action taken.")
                 return
             }
-            updateProgress("Observing screen • step " + (completedSteps + 1) + "/40")
+            updateProgress("Observing screen • step " + (completedSteps + 1) + "/20")
             val screen = AgentScreen.prune("${planningObservation.foregroundPackage}:${planningObservation.foregroundEpoch}", tree)
+            val screenSig = planningObservation.foregroundPackage + "|" + screen.nodes.values.hashCode()
+            if (screenSig == lastScreenSig) {
+                unchangedStreak++
+                if (unchangedStreak >= 3) {
+                    finish("Screen 3 steps se bilkul nahi badli — loop tod diya. Goal thoda saaf likh kar dobara try karo.")
+                    return
+                }
+            } else {
+                unchangedStreak = 0
+                lastScreenSig = screenSig
+            }
             val state = planner.observe(screen)
             val exception = Perception.needsVision(screen, planner.unchanged) && !ownScreen && !isSystemUi &&
                 (0 until tree.length()).none { tree.getJSONObject(it).let { n -> n.optBoolean("password") || n.optBoolean("editable") } }
@@ -5715,12 +5758,8 @@ class MainActivity : Activity() {
                 status.text = if (chatMessages.any { it.state == "queued" || it.state == "running" }) "VYOM  •  THINKING" else "VYOM  •  READY"
                 if (voiceRepliesEnabled && !voiceLoopEnabled) speakReply(reply)
             }) return
-        if (consumed == null && dispatchNativeFastPath(message, "chat") { reply ->
-                item.state = "done"; item.reply = reply
-                persistChatMessages(); renderChatMessages()
-                status.text = if (chatMessages.any { it.state == "queued" || it.state == "running" }) "VYOM  •  THINKING" else "VYOM  •  READY"
-                if (voiceRepliesEnabled && !voiceLoopEnabled) speakReply(reply)
-            }) return
+        // X3: fixed native fast-path hata diya — saare device kaam ab brain tools
+        // (DEVICE agent loop / NATIVE) se hote hain. Native functions tools me zinda hain.
         status.text = "VYOM  •  QUEUED"
         traceSend(requestId, "BRAIN")
         if (consumed == null) {
@@ -7416,16 +7455,7 @@ class MainActivity : Activity() {
                                         }
                                     }
                                 }) return@runOnUiThread
-                            if (dispatchNativeFastPath(recognized, "voice") { reply ->
-                                    item.state = "done"; item.reply = reply
-                                    persistChatMessages(); renderChatMessages()
-                                    if (voiceLoopEnabled && !voiceMuted && !voiceActionAckInFlight) speakReply(reply) {
-                                        if (voiceLoopEnabled && !voiceMuted) {
-                                            if (voiceStateMachine.state == VoiceState.SPEAKING) voiceStateMachine.speechFinished()
-                                            startVoiceInput()
-                                        }
-                                    }
-                                }) return@runOnUiThread
+                            // X3: voice fast-path bhi hata diya — brain hi decide karega.
                             val normalized = recognized.trim().lowercase().replace(Regex("[.!?]+$"), "").trim()
                             val instantReply = when (normalized) {
                                 "hi", "hello", "hey vyom", "hi vyom", "hello vyom", "hey" -> "Haan, bolo. Main sun raha hoon."

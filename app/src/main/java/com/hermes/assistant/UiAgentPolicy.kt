@@ -541,10 +541,10 @@ internal object UiAgentPolicy {
 
     fun actionAccepted(actionSucceeded: Boolean): Boolean = actionSucceeded
 
-    fun mayContinue(completedSteps: Int, maxSteps: Int = 40): Boolean =
+    fun mayContinue(completedSteps: Int, maxSteps: Int = 20): Boolean =
         completedSteps >= 0 && completedSteps < maxSteps
     fun progressMessage(completedSteps: Int): String =
-        "Action accepted • rechecking screen • step " + completedSteps.coerceIn(0, 40) + "/40"
+        "Action accepted • rechecking screen • step " + completedSteps.coerceIn(0, 20) + "/20"
 
     /** Audit descriptions intentionally omit user-entered text and visible labels. */
     fun auditLabel(action: Action): String {

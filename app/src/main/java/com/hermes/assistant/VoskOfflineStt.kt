@@ -166,9 +166,9 @@ internal class VoskOfflineStt(private val context: Context, private val lang: St
         // X2: pinned SHA-256 of the versioned alphacephei zips (CI probe se bhara jayega);
         // khaali = sirf log/checksum-print, fail nahi. Keys lang codes hain.
         private val PINNED_SHA256 = mapOf(
-            "hi" to "",
-            "en" to "",
-            "bn" to ""
+            "hi" to "7c50a10866889f0ac21d912c20537a055a597ed09fc1d3e5bcd798f9f0017e48",
+            "en" to "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498",
+            "bn" to "" // alphacephei par bn small model hai hi nahi — bn offline unavailable, online STT fallback
         )
 
         private fun sha256Hex(file: File): String {

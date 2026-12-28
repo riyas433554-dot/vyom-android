@@ -7,7 +7,7 @@ import org.json.JSONObject
  *  path - natural language routes through the model with the full tool list. */
 internal object ToolSearch {
     private val descriptions = mapOf(
-        BrainPolicy.Tool.DEVICE to "Navigate phone UI, tap, scroll or search an app",
+        BrainPolicy.Tool.DEVICE to "Full phone control: open apps and navigate any app UI — tap, scroll, type, search. Use this for every phone task (YouTube kholo, brightness, volume, settings) instead of plain text answers",
         BrainPolicy.Tool.NATIVE to "Control volume, settings, torch, timer or alarm",
         BrainPolicy.Tool.WEB to "Search the web and read result pages",
         BrainPolicy.Tool.GITHUB to "Look up a public GitHub repository owner/repo",

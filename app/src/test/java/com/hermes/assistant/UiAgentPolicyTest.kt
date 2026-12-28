@@ -182,13 +182,13 @@ class UiAgentPolicyTest {
 
     @Test fun boundsAgentRunToFortyActions() {
         assertTrue(UiAgentPolicy.mayContinue(0))
-        assertTrue(UiAgentPolicy.mayContinue(39))
-        assertFalse(UiAgentPolicy.mayContinue(40))
+        assertTrue(UiAgentPolicy.mayContinue(19))
+        assertFalse(UiAgentPolicy.mayContinue(20))
     }
 
     @Test fun progressCounterUsesTheFortyStepTaskBudget() {
-        assertEquals("Action accepted • rechecking screen • step 1/40", UiAgentPolicy.progressMessage(1))
-        assertEquals("Action accepted • rechecking screen • step 40/40", UiAgentPolicy.progressMessage(40))
+        assertEquals("Action accepted • rechecking screen • step 1/20", UiAgentPolicy.progressMessage(1))
+        assertEquals("Action accepted • rechecking screen • step 20/20", UiAgentPolicy.progressMessage(20))
     }
 
     @Test fun auditLabelNeverStoresTypedMessageContents() {

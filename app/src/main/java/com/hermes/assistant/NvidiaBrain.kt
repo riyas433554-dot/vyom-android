@@ -38,7 +38,19 @@ internal class NvidiaBrain(
         var choice: JSONObject? = null
         var lastError: Exception? = null
         var usedModel = model
+        // X3: vision pehle Qwen3.8-27B (Groq/OpenRouter) — NVIDIA Super VL screenshots
+        // upstream content-safety se reject karta hai. Keys/fail ho to NVIDIA path.
+        if (image != null && VisionBrain.hasKeys()) {
+            try {
+                choice = VisionBrain.complete(messages, tools, false)
+                    .getJSONArray("choices").getJSONObject(0)
+                usedModel = "qwen3.8-27b"
+            } catch (error: Exception) {
+                lastError = error
+            }
+        }
         for (attemptModel in attempts) {
+            if (choice != null) break
             try {
                 val body = payload(attemptModel, messages, tools, vision = image != null, stream = config.streamEnabled)
                 choice = post(body, onDelta = onDelta).getJSONArray("choices").getJSONObject(0)
@@ -120,8 +132,14 @@ internal class NvidiaBrain(
         val content: Any = if (image == null) context.toString() else JSONArray()
             .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", image)))
             .put(JSONObject().put("type", "text").put("text", context.toString()))
-        val body = payload(model, JSONArray().put(message("system", AgentDecider.PREFIX)).put(message("user", content)),
-            AgentDecider.tools(), image != null, deep, true)
+        val msgs = JSONArray().put(message("system", AgentDecider.PREFIX)).put(message("user", content))
+        // X3: screenshot step par vision Qwen se; keys na hon ya fail ho to NVIDIA path.
+        if (image != null && VisionBrain.hasKeys()) {
+            try {
+                return AgentDecider.parse(VisionBrain.complete(msgs, AgentDecider.tools(), true))
+            } catch (_: Exception) { }
+        }
+        val body = payload(model, msgs, AgentDecider.tools(), image != null, deep, true)
         return AgentDecider.parse(post(body))
     }
 
