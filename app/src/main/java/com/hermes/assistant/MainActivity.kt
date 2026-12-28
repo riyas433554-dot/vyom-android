@@ -25,7 +25,6 @@ import android.content.pm.PackageManager
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import android.graphics.Color
 import android.graphics.Bitmap
@@ -7548,7 +7547,7 @@ class MainActivity : Activity() {
             listening = true
             if (::voiceButton.isInitialized) voiceButton.text = "STOP LISTENING"
             if (::micIndicator.isInitialized) micIndicator.text = "SUN RAHA HOON — GOOGLE STT"
-            recognizer.setRecognitionListener(object : SpeechRecognizer.RecognitionListener {
+            recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {}
                 override fun onBeginningOfSpeech() {
                     if (::micIndicator.isInitialized) micIndicator.text = "SUN RAHA HOON… BOLO"
@@ -7619,7 +7618,6 @@ class MainActivity : Activity() {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLE_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
     }
