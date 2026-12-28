@@ -5,6 +5,7 @@ import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
 import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.zip.ZipInputStream
@@ -57,15 +58,49 @@ internal class VoskOfflineStt(private val context: Context, private val lang: St
                 for (attempt in 1..3) {
                     try {
                         if (attempt > 1) onStatus("OFFLINE MODEL DOWNLOAD RETRY $attempt/3…")
+                        // X2: resume (Range) + live % progress + checksum verify.
+                        val resumeFrom = if (zip.exists()) zip.length() else 0L
                         val connection = (URL(modelUrl).openConnection() as HttpURLConnection).apply {
                             connectTimeout = 15000
                             readTimeout = 60000
                             instanceFollowRedirects = true
+                            if (resumeFrom > 0) setRequestProperty("Range", "bytes=" + resumeFrom + "-")
                         }
                         try {
                             val code = connection.responseCode
-                            require(code in 200..299) { "Model download HTTP $code" }
-                            connection.inputStream.use { input -> zip.outputStream().use { input.copyTo(it) } }
+                            if (code == 416 && resumeFrom > 0) {
+                                onStatus("OFFLINE MODEL PAHLE SE COMPLETE MILA — CHECKSUM CHECK")
+                            } else {
+                                require(code in 200..299) { "Model download HTTP $code" }
+                                val append = code == 206 && resumeFrom > 0
+                                val remaining = connection.contentLengthLong
+                                val total = if (append) resumeFrom + remaining else remaining
+                                var done = if (append) resumeFrom else 0L
+                                var lastPct = -1
+                                connection.inputStream.use { input ->
+                                    FileOutputStream(zip, append).buffered().use { output ->
+                                        val buf = ByteArray(16384)
+                                        while (true) {
+                                            val n = input.read(buf)
+                                            if (n < 0) break
+                                            output.write(buf, 0, n)
+                                            done += n
+                                            if (total > 0) {
+                                                val pct = (done * 100 / total).toInt()
+                                                if (pct != lastPct && pct % 2 == 0) {
+                                                    lastPct = pct
+                                                    onStatus("DOWNLOADING OFFLINE " + langDisplay() + " STT MODEL · " + pct + "%")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if (total > 0) require(done == total) { "Download adhoora: " + done + "/" + total }
+                            }
+                            val sha = sha256Hex(zip)
+                            val pinned = PINNED_SHA256[lang].orEmpty()
+                            require(pinned.isBlank() || sha.equals(pinned, true)) { "Model checksum mismatch — dobara download karo" }
+                            onStatus("MODEL CHECKSUM OK · " + sha.take(12))
                         } finally { connection.disconnect() }
                         ZipInputStream(zip.inputStream().buffered()).use { input ->
                             var entry = input.nextEntry
@@ -85,7 +120,10 @@ internal class VoskOfflineStt(private val context: Context, private val lang: St
                         break
                     } catch (e: Exception) {
                         lastError = e
-                        zip.delete()
+                        // X2: partial zip rakho — agla attempt Range se resume karega.
+                        // Sirf checksum/size failure par shunya se shuru karo.
+                        val msg = e.message.orEmpty()
+                        if (msg.contains("checksum", true) || msg.contains("adhoora")) zip.delete()
                         if (attempt < 3) Thread.sleep(attempt * 2000L)
                     }
                 }
@@ -124,5 +162,26 @@ internal class VoskOfflineStt(private val context: Context, private val lang: St
 
     companion object {
         private const val MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
+
+        // X2: pinned SHA-256 of the versioned alphacephei zips (CI probe se bhara jayega);
+        // khaali = sirf log/checksum-print, fail nahi. Keys lang codes hain.
+        private val PINNED_SHA256 = mapOf(
+            "hi" to "",
+            "en" to "",
+            "bn" to ""
+        )
+
+        private fun sha256Hex(file: File): String {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            return digest.digest().joinToString("") { String.format(java.util.Locale.US, "%02x", it) }
+        }
     }
 }

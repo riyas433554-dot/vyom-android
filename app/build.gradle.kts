@@ -17,8 +17,13 @@ android {
 
     defaultConfig {
         applicationId = "com.vyom.assistant"
-        minSdk = 26
+        minSdk = 30
         targetSdk = 35
+
+        // X2: arm64-only — sherpa/vosk/piper native libs per-ABI hote hain; owner device arm64 hai.
+        ndk {
+            abiFilters.add("arm64-v8a")
+        }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = androidVersionCode
         versionName = androidVersionName

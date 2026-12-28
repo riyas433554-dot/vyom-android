@@ -165,15 +165,37 @@ internal class LiveSttCapture(
             return
         }
         val bufferSize = maxOf(minBuffer, 3200)
-        val audio = try {
-            AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, sampleRate,
-                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize)
-        } catch (e: Exception) {
-            onStatus("MIC INIT FAILED: ${e.message ?: "unavailable"}")
+        // X2: source fallback chain — kuch phones VOICE_RECOGNITION reject karte hain,
+        // aur bina fallback ke voice detection poori band ho jaati thi (owner report).
+        var audio: AudioRecord? = null
+        var micSourceUsed = ""
+        for (source in intArrayOf(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+            MediaRecorder.AudioSource.MIC
+        )) {
+            try {
+                val candidate = AudioRecord(source, sampleRate,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize)
+                if (candidate.state == AudioRecord.STATE_INITIALIZED) {
+                    audio = candidate
+                    micSourceUsed = when (source) {
+                        MediaRecorder.AudioSource.VOICE_RECOGNITION -> "VOICE_RECOGNITION"
+                        MediaRecorder.AudioSource.VOICE_COMMUNICATION -> "VOICE_COMMUNICATION"
+                        else -> "MIC"
+                    }
+                    break
+                }
+                try { candidate.release() } catch (_: Exception) { }
+            } catch (_: Exception) { }
+        }
+        if (audio == null) {
+            onStatus("MIC INIT FAILED: koi mic source nahi chala")
             stop()
             return
         }
         recorder = audio
+        onStatus("MIC SOURCE: " + micSourceUsed)
         try {
             if (AcousticEchoCanceler.isAvailable()) echoCanceler = AcousticEchoCanceler.create(audio.audioSessionId)?.apply { enabled = true }
             // X1: VOICE_RECOGNITION disables AGC/NS/AEC processing by platform design.

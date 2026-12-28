@@ -395,12 +395,17 @@ class SherpaTtsProvider(
     }
 
     /** Download both packs on demand (settings button) and probe-speak to verify real audio. */
-    fun prefetch(onDone: (String) -> Unit) {
+    fun prefetch(onDone: (String) -> Unit, onProgress: ((Int) -> Unit)? = null) {
         executor.execute {
             val msgs = mutableListOf<String>()
+            var lastPct = -1
             for (pack in packs.values) {
                 try {
-                    ensurePack(pack)
+                    // X2: overall % — Hindi pehla aadha, English dusra aadha.
+                    ensurePack(pack) { pct ->
+                        val overall = if (pack.lang == "hi") pct / 2 else 50 + pct / 2
+                        if (overall != lastPct) { lastPct = overall; onProgress?.invoke(overall) }
+                    }
                     val probe = generateSpoken(pack, probeText(pack.lang))
                     lastSamples[pack.lang] = probe.samples.size
                     if (probe.samples.isEmpty()) {
@@ -512,46 +517,67 @@ class SherpaTtsProvider(
     }
 
     /** One-shot fetch of a sherpa-packaged piper voice (HF tree API + resolve URLs, SHA/size gated). */
-    private fun ensurePack(pack: Pack) {
+    private fun ensurePack(pack: Pack, onProgress: ((Int) -> Unit)? = null) {
         val dir = packDir(pack)
         dir.mkdirs()
         val marker = File(dir, ".complete")
         if (marker.exists()) return
         val baseApi = "https://huggingface.co/api/models/${pack.repo}/tree/main?recursive=1"
         val tree = JSONArray(getUrl(baseApi))
-        var onnxRel: String? = null
-        var onnxSize = -1L
-        var tokensRel: String? = null
+        data class Ent(val rel: String, val size: Long, val oid: String)
+        val entries = mutableListOf<Ent>()
         for (i in 0 until tree.length()) {
             val entry = tree.getJSONObject(i)
             if (entry.optString("type") != "file") continue
             val rel = entry.optString("path")
             if (rel.isBlank() || rel.contains("..")) continue
+            // X2: espeak-ng-data skip — runtime use nahi karta (piper-phonemize AAR andar hai).
+            if (rel.startsWith("espeak-ng-data/")) continue
             if (rel.startsWith(".git") || rel == "MODEL_CARD" || rel.endsWith(".md") || rel.endsWith(".py") || rel.endsWith(".sh") || rel.endsWith(".onnx.json")) continue
+            entries.add(Ent(rel, entry.optLong("size", -1L), entry.optJSONObject("lfs")?.optString("oid").orEmpty()))
+        }
+        var packTotal = 0L
+        for (e in entries) {
+            if (e.size <= 0) continue
+            val dest = File(dir, e.rel)
+            if (!dest.exists() || dest.length() != e.size) packTotal += e.size
+        }
+        var packDone = 0L
+        var onnxRel: String? = null
+        var onnxSize = -1L
+        var tokensRel: String? = null
+        for (e in entries) {
+            val rel = e.rel
             val dest = File(dir, rel)
             dest.parentFile?.mkdirs()
-            val lfsOid = entry.optJSONObject("lfs")?.optString("oid").orEmpty()
-            val expectedSize = entry.optLong("size", -1L)
-            if (!dest.exists() || (expectedSize > 0 && dest.length() != expectedSize)) {
+            if (!dest.exists() || (e.size > 0 && dest.length() != e.size)) {
                 val tmp = File(dest.parentFile, dest.name + ".part")
-                download("https://huggingface.co/" + pack.repo + "/resolve/main/" + rel, tmp)
-                if (expectedSize > 0 && tmp.length() != expectedSize) {
+                download("https://huggingface.co/" + pack.repo + "/resolve/main/" + rel, tmp) { fileDone, _ ->
+                    if (onProgress != null && packTotal > 0) {
+                        onProgress(((packDone + fileDone) * 100 / packTotal).toInt().coerceIn(0, 100))
+                    }
+                }
+                if (e.size > 0 && tmp.length() != e.size) {
                     tmp.delete()
                     throw IllegalStateException("Size mismatch for " + rel)
                 }
-                if (lfsOid.isNotBlank() && lfsOid.length == 64) {
+                if (e.oid.isNotBlank() && e.oid.length == 64) {
                     val actual = sha256Hex(tmp)
-                    if (!actual.equals(lfsOid, ignoreCase = true)) {
+                    if (!actual.equals(e.oid, ignoreCase = true)) {
                         tmp.delete()
                         throw IllegalStateException("SHA-256 mismatch for " + rel)
                     }
                 }
                 if (dest.exists()) dest.delete()
                 if (!tmp.renameTo(dest)) throw IllegalStateException("Could not move " + rel)
+                packDone += e.size.coerceAtLeast(0)
+                if (onProgress != null && packTotal > 0) {
+                    onProgress(((packDone * 100) / packTotal).toInt().coerceIn(0, 100))
+                }
             }
-            if (rel.endsWith(".onnx") && expectedSize > onnxSize) {
+            if (rel.endsWith(".onnx") && e.size > onnxSize) {
                 onnxRel = rel
-                onnxSize = expectedSize
+                onnxSize = e.size
             }
             if (rel.endsWith("tokens.txt") && tokensRel == null) tokensRel = rel
         }
@@ -608,18 +634,35 @@ class SherpaTtsProvider(
         throw lastError ?: IllegalStateException("HF request failed")
     }
 
-    private fun download(url: String, dest: File) {
+    private fun download(url: String, dest: File, onProgress: ((Long, Long) -> Unit)? = null) {
         var lastError: Exception? = null
         for (attempt in 1..3) {
             try {
+                // X2: .part resume (Range) + byte progress. Fail par .part rakha rehta hai.
+                val resumeFrom = if (dest.exists()) dest.length() else 0L
                 val connection = URL(url).openConnection() as HttpURLConnection
                 connection.connectTimeout = 15000
                 connection.readTimeout = 120000
+                if (resumeFrom > 0) connection.setRequestProperty("Range", "bytes=" + resumeFrom + "-")
                 try {
                     val code = connection.responseCode
+                    if (code == 416 && resumeFrom > 0) return
                     if (code !in 200..299) throw IllegalStateException("HF download HTTP " + code)
+                    val append = code == 206 && resumeFrom > 0
+                    val remaining = connection.contentLengthLong
+                    val total = if (append) resumeFrom + remaining else remaining
+                    var done = if (append) resumeFrom else 0L
                     connection.inputStream.use { input ->
-                        dest.outputStream().use { output -> input.copyTo(output) }
+                        java.io.FileOutputStream(dest, append).buffered().use { output ->
+                            val buf = ByteArray(16384)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                output.write(buf, 0, n)
+                                done += n
+                                onProgress?.invoke(done, total)
+                            }
+                        }
                     }
                 } finally {
                     connection.disconnect()
@@ -627,7 +670,6 @@ class SherpaTtsProvider(
                 return
             } catch (e: Exception) {
                 lastError = e
-                try { dest.delete() } catch (_: Exception) {}
                 if (attempt < 3) Thread.sleep(attempt * 1500L)
             }
         }

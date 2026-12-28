@@ -252,6 +252,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        liveInstance = this
         try {
             VyomFactoryQueueRefreshScheduler.ensureScheduled(applicationContext)
             // The direct Vyom GitHub-MCP coding agent replaces the legacy Factory worker dispatcher.
@@ -722,12 +723,16 @@ class MainActivity : Activity() {
                 val provider = voiceProvider()
                 if (provider is SherpaTtsProvider) {
                     val button = this
-                    button.text = "DOWNLOADING HINDI VOICE…"
-                    provider.prefetch { message ->
+                    button.text = "DOWNLOADING VOICE… 0%"
+                    provider.prefetch({ message ->
                         button.text = "DOWNLOAD HINDI+ENGLISH VOICE · 130 MB"
                         status.text = message
                         if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = voiceProvider().status()
-                    }
+                    }, { pct ->
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            button.text = "DOWNLOADING VOICE… " + pct + "%"
+                        }
+                    })
                 } else {
                     status.text = "Set VOICE to Vyom Auto or Hindi Offline first."
                 }
@@ -7708,23 +7713,41 @@ class MainActivity : Activity() {
         if (intent == null) return
         val stop = intent.getBooleanExtra("vyom_stop", false)
         val voice = intent.getBooleanExtra("vyom_voice", false)
-        if (!stop && !voice) return
+        val chatText = intent.getStringExtra("vyom_chat_text").orEmpty()
+        if (!stop && !voice && chatText.isBlank()) return
         intent.removeExtra("vyom_stop")
         intent.removeExtra("vyom_voice")
+        intent.removeExtra("vyom_chat_text")
         mainHandler.postDelayed({
             if (isDestroyed) return@postDelayed
             if (stop) {
                 activateControlKillSwitch()
                 updateHomeOrbState()
             }
-            if (voice) {
-                if (!voiceLoopEnabled) {
-                    voiceLoopEnabled = true
-                    runCatching { voiceButton.text = "STOP LISTENING" }
-                }
-                startVoiceInput()
+            if (voice) orbStartVoiceDirect()
+            if (chatText.isNotBlank()) {
+                chatInput.setText(chatText)
+                sendMessage()
             }
         }, 500L)
+    }
+
+    /** X2: orb STOP — direct, bina dialog/activity ke: kill-switch + voice/TTS band. Hamesha local. */
+    private fun orbStopDirect() {
+        engageControlKillSwitch("orb")
+        stopVoiceInput(true, false)
+        try { voiceTtsProvider?.stop() } catch (_: Exception) { }
+        updateHomeOrbState()
+        if (::controlNotice.isInitialized) controlNotice.text = "STOP CONTROL ON (orb). Device actions band hain — Resume Vyom app se karo."
+    }
+
+    /** X2: orb Bolo — jahan ho wahi se sunna shuru (instance zinda ho to app foreground nahi aata). */
+    private fun orbStartVoiceDirect() {
+        if (!voiceLoopEnabled) {
+            voiceLoopEnabled = true
+            runCatching { voiceButton.text = "STOP LISTENING" }
+        }
+        startVoiceInput()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -9312,6 +9335,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (liveInstance === this) liveInstance = null
         selfModificationApprovalGate.clear()
         if (voiceStopReceiverRegistered) {
             try { unregisterReceiver(voiceStopReceiver) } catch (_: Exception) {}
@@ -9338,6 +9362,33 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        // X2: orb service (same process) direct calls — activity khole bina.
+        @Volatile var liveInstance: MainActivity? = null
+
+        fun orbStopAll(): Boolean {
+            val act = liveInstance ?: return false
+            act.runOnUiThread { if (!act.isDestroyed) act.orbStopDirect() }
+            return true
+        }
+
+        fun orbStartVoice(): Boolean {
+            val act = liveInstance ?: return false
+            act.runOnUiThread { if (!act.isDestroyed) act.orbStartVoiceDirect() }
+            return true
+        }
+
+        fun orbSendChat(text: String): Boolean {
+            val act = liveInstance ?: return false
+            if (text.isBlank()) return false
+            act.runOnUiThread {
+                if (!act.isDestroyed) {
+                    act.chatInput.setText(text)
+                    act.sendMessage()
+                }
+            }
+            return true
+        }
+
         private const val REQUEST_RECORD_AUDIO = 701
         private const val REQUEST_CONTROL_MICROPHONE = 711
         private const val REQUEST_CONTROL_CAMERA = 712

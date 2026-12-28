@@ -88,6 +88,7 @@
         <service android:name=".VyomProjectionService" android:exported="false" android:foregroundServiceType="mediaProjection" />
 
         <activity android:name=".ProjectionConsentActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity android:name=".VoiceBridgeActivity" android:exported="false" android:excludeFromRecents="true" android:noHistory="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <service android:name=".VoiceForegroundService" android:exported="false" android:foregroundServiceType="microphone" />
         <service android:name=".VyomWakeService" android:exported="false" android:foregroundServiceType="microphone" />

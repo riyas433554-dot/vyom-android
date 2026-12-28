@@ -24,7 +24,9 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
 import kotlin.math.cos
@@ -51,6 +53,8 @@ internal class VyomOrbService : Service() {
     private var root: LinearLayout? = null
     private var orbView: OrbView? = null
     private var quickPanel: LinearLayout? = null
+    private var chatRow: LinearLayout? = null
+    private var chatInputOrb: EditText? = null
     private var expanded = false
     private var density = 1f
     private lateinit var orbParams: WindowManager.LayoutParams
@@ -103,13 +107,50 @@ internal class VyomOrbService : Service() {
             setPadding(dp(12), dp(9), dp(12), dp(9))
             setOnClickListener { action() }
         }
-        panel.addView(quickButton("\uD83C\uDFA4 Bolo") { launchMain("vyom_voice"); setExpanded(false) },
-            LinearLayout.LayoutParams(-2, -2))
-        panel.addView(quickButton("\uD83D\uDCAC Chat") { launchMain(null); setExpanded(false) },
+        panel.addView(quickButton("\uD83C\uDFA4 Bolo") {
+            if (!MainActivity.orbStartVoice()) launchBridge("voice", "")
+            setExpanded(false)
+        }, LinearLayout.LayoutParams(-2, -2))
+        panel.addView(quickButton("\uD83D\uDCAC Chat") { showChatRow() },
             LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
-        panel.addView(quickButton("\u23F9 STOP") { launchMain("vyom_stop"); setExpanded(false) },
+        panel.addView(quickButton("\u23F9 STOP") { orbStopEverything() },
             LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
         container.addView(panel, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
+
+        // X2: in-place chat row — jahan ho wahi se likho, Vyom app nahi khulega.
+        val chat = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(30).toFloat()
+                setColor(0xE61B1030.toInt())
+                setStroke(dp(1), 0xFF38BDF8.toInt())
+            }
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+        }
+        val chatEdit = EditText(this).apply {
+            hint = "Vyom ko likho…"
+            setHintTextColor(Color.parseColor("#9A8FB5"))
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            isSingleLine = true
+            background = null
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+        }
+        chatInputOrb = chatEdit
+        chat.addView(chatEdit, LinearLayout.LayoutParams(0, -2, 1f))
+        chat.addView(quickButton("BHEJ") {
+            val text = chatEdit.text.toString().trim()
+            if (text.isNotBlank()) {
+                chatEdit.setText("")
+                hideChatRow()
+                if (!MainActivity.orbSendChat(text)) launchBridge("chat", text)
+            }
+        }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
+        chatRow = chat
+        container.addView(chat, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
 
         orbParams = WindowManager.LayoutParams(
             dp(64), dp(64),
@@ -167,8 +208,66 @@ internal class VyomOrbService : Service() {
         running = true
     }
 
+    /** X2: STOP = turant band — kill-switch/voice/TTS (activity se) + orb gayab. Hamesha local. */
+    private fun orbStopEverything() {
+        if (!MainActivity.orbStopAll()) {
+            try {
+                getSharedPreferences("vyom_control_audit", MODE_PRIVATE).edit().putBoolean("kill_switch", true).apply()
+            } catch (_: Exception) { }
+        }
+        setExpanded(false)
+        root?.let { r -> try { windowManager?.removeView(r) } catch (_: Exception) { } }
+        root = null
+        stopSelf()
+    }
+
+    /** X2: app instance mar gaya ho to transparent bridge se MainActivity jagao (ek baar). */
+    private fun launchBridge(mode: String, text: String) {
+        try {
+            val intent = Intent(this, VoiceBridgeActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                putExtra("vyom_bridge_mode", mode)
+                if (text.isNotBlank()) putExtra("vyom_bridge_text", text)
+            }
+            startActivity(intent)
+        } catch (_: Exception) { }
+    }
+
+    /** X2: chat row kholo — keyboard ke liye window focusable karo. */
+    private fun showChatRow() {
+        val row = chatRow ?: return
+        quickPanel?.visibility = View.GONE
+        row.visibility = View.VISIBLE
+        val wm = windowManager ?: return
+        orbParams.flags = orbParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        orbParams.width = dp(330)
+        orbParams.height = WindowManager.LayoutParams.WRAP_CONTENT
+        root?.let { runCatching { wm.updateViewLayout(it, orbParams) } }
+        chatInputOrb?.requestFocus()
+        try {
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+            chatInputOrb?.let { imm.showSoftInput(it, InputMethodManager.SHOW_IMPLICIT) }
+        } catch (_: Exception) { }
+    }
+
+    private fun hideChatRow() {
+        val row = chatRow ?: return
+        if (row.visibility == View.GONE) return
+        row.visibility = View.GONE
+        orbParams.flags = orbParams.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        try {
+            (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)
+                ?.hideSoftInputFromWindow(chatInputOrb?.windowToken, 0)
+        } catch (_: Exception) { }
+        setExpanded(false)
+    }
+
     private fun setExpanded(exp: Boolean) {
         expanded = exp
+        if (!exp) {
+            chatRow?.visibility = View.GONE
+            orbParams.flags = orbParams.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
         quickPanel?.visibility = if (exp) View.VISIBLE else View.GONE
         val wm = windowManager ?: return
         if (exp) {
