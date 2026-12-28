@@ -242,6 +242,7 @@ class MainActivity : Activity() {
     private val chatSessions = mutableListOf<ChatSession>()
     private var activeSessionId: String = ""
     private lateinit var chatHeaderTitle: TextView
+    private lateinit var readyCard: TextView
     private val chatPrefs by lazy { getSharedPreferences("vyom_chat_history", MODE_PRIVATE) }
     private var chatReady = false
     private val refreshTasksRunnable = object : Runnable {
@@ -525,7 +526,7 @@ class MainActivity : Activity() {
         }
         chatHeaderTitle = TextView(this).apply {
             text = "New chat"
-            textSize = 12f
+            textSize = 14f
             setTextColor(VyomDesignSpec.TEXT_SECONDARY)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -546,6 +547,21 @@ class MainActivity : Activity() {
             setOnClickListener { newChatSession() }
         })
         chatPanel.addView(chatHeaderRow, LinearLayout.LayoutParams(-1, -2))
+        // X4: ready-card — voice/STT/vision/orb ki haalat ek nazar me, hamesha dikhegi.
+        readyCard = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.rgb(220, 215, 240))
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(16).toFloat()
+                setColor(0xCC171126.toInt())
+                setStroke(dp(1), Color.argb(120, 139, 92, 246))
+            }
+        }
+        chatPanel.addView(readyCard, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(4); bottomMargin = dp(4)
+        })
         chatPanel.addView(loadOlderMessagesButton, LinearLayout.LayoutParams(-1, dp(38)))
         chatPanel.addView(jumpToLatestButton, LinearLayout.LayoutParams(-2, dp(42)).apply {
             gravity = Gravity.END
@@ -581,17 +597,19 @@ class MainActivity : Activity() {
         }
         micIndicator = TextView(this).apply {
             text = "MIC OFF"
-            textSize = 10f
+            textSize = 12f
             setTextColor(Color.LTGRAY)
             contentDescription = "Microphone status: off"
         }
         voiceButton = Button(this).apply {
-            text = "TALK"
-            contentDescription = "Start foreground voice input"
+            text = "🎙  BOLO — TAP KARKE BOLO"
+            textSize = 16f
+            contentDescription = "Bolo: tap karke Vyom se bolo"
             setOnClickListener { toggleVoiceInput() }
         }
-        chatPanel.addView(micIndicator, LinearLayout.LayoutParams(-1, dp(18)))
-        chatPanel.addView(voiceButton, LinearLayout.LayoutParams(-1, dp(40)))
+        chatPanel.addView(micIndicator, LinearLayout.LayoutParams(-1, dp(22)))
+        chatPanel.addView(voiceButton, LinearLayout.LayoutParams(-1, dp(64)))
+        refreshReadyCard()
 
         tasksPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; clipChildren = false; clipToPadding = false }
         taskNotice = TextView(this).apply {
@@ -724,6 +742,7 @@ class MainActivity : Activity() {
         settingsContent.addView(voicePresetButton, LinearLayout.LayoutParams(-1, dp(44)))
         settingsContent.addView(Button(this).apply {
             text = "DOWNLOAD HINDI+ENGLISH VOICE · 130 MB"
+            textSize = 14f
             contentDescription = "Pre-download the offline Hindi and English voice models"
             setOnClickListener {
                 val provider = voiceProvider()
@@ -734,6 +753,7 @@ class MainActivity : Activity() {
                         button.text = "DOWNLOAD HINDI+ENGLISH VOICE · 130 MB"
                         status.text = message
                         if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = voiceProvider().status()
+                        refreshReadyCard()
                     }, { pct ->
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
                             button.text = "DOWNLOADING VOICE… " + pct + "%"
@@ -743,7 +763,7 @@ class MainActivity : Activity() {
                     status.text = "Set VOICE to Vyom Auto or Hindi Offline first."
                 }
             }
-        }, LinearLayout.LayoutParams(-1, dp(44)))
+        }, LinearLayout.LayoutParams(-1, dp(58)))
         settingsContent.addView(Button(this).apply {
             fun sttLabel(): String = when (secureVoicePrefs().getString("stt_language_code", "").orEmpty().lowercase().take(2)) {
                 "hi" -> "STT LANGUAGE: HINDI"; "en" -> "STT LANGUAGE: ENGLISH"; "bn" -> "STT LANGUAGE: BENGALI"; else -> "STT LANGUAGE: AUTO (HINDI)"
@@ -1050,7 +1070,7 @@ class MainActivity : Activity() {
                 liveModelNotice.text = if (liveModelInput.text.toString().trim().isBlank()) "Choose a LIVE model before enabling LIVE lane." else "Selected LIVE model: " + liveModelInput.text.toString().trim()
                 ttsConfigStatus.text = voiceProvider().status()
             }
-        }, LinearLayout.LayoutParams(-1, dp(44)))
+        }, LinearLayout.LayoutParams(-1, dp(52)))
         ttsConfigStatus = TextView(this).apply {
             text = voiceProvider().status()
             textSize = 11f; setTextColor(Color.LTGRAY)
@@ -1827,7 +1847,7 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(-1, -2))
         content.addView(TextView(this).apply {
             text = "What should we work on?"
-            textSize = 12f
+            textSize = 14f
             setTextColor(Color.rgb(156, 156, 173))
             setPadding(0, dp(2), 0, dp(8))
         }, LinearLayout.LayoutParams(-1, -2))
@@ -1929,7 +1949,7 @@ class MainActivity : Activity() {
         fun quickCard(title: String, subtitle: String, action: () -> Unit): TextView =
             TextView(this).apply {
                 text = "$title\n$subtitle"
-                textSize = 11f
+                textSize = 12f
                 gravity = Gravity.CENTER_VERTICAL
                 setTextColor(Color.WHITE)
                 setPadding(dp(10), dp(8), dp(8), dp(8))
@@ -1950,12 +1970,33 @@ class MainActivity : Activity() {
         quickRow.addView(quickCard("Skills", "Device capabilities") { showSkillsRegistry() },
             LinearLayout.LayoutParams(0, dp(54), 1f))
         content.addView(quickRow, LinearLayout.LayoutParams(-1, -2))
+        // X4: dusri quick row — roz ke kaam ek tap par (Bolo, voice download, orb).
+        val quickRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        quickRow2.addView(quickCard("🎙 Bolo", "Tap karke bolo") { showTab(false); toggleVoiceInput() },
+            LinearLayout.LayoutParams(0, dp(64), 1f).apply { marginEnd = dp(5) })
+        quickRow2.addView(quickCard("Awaaz download", "Hindi+English voice") {
+            val provider = voiceProvider()
+            if (provider is SherpaTtsProvider) {
+                Toast.makeText(this@MainActivity, "Voice download shuru — Settings me % dikhega", Toast.LENGTH_LONG).show()
+                provider.prefetch({ message ->
+                    refreshReadyCard()
+                    Toast.makeText(this@MainActivity, "Voice check: " + message, Toast.LENGTH_LONG).show()
+                })
+            } else {
+                Toast.makeText(this@MainActivity, "Pehle Settings me VOICE ko Vyom Auto/Hindi Offline set karo", Toast.LENGTH_LONG).show()
+            }
+        }, LinearLayout.LayoutParams(0, dp(64), 1f).apply { marginEnd = dp(5) })
+        quickRow2.addView(quickCard("Orb ON/OFF", if (VyomOrbService.running) "Abhi ON hai" else "Abhi OFF hai") {
+            toggleOrbOverlay()
+            refreshReadyCard()
+        }, LinearLayout.LayoutParams(0, dp(64), 1f))
+        content.addView(quickRow2, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         val stopControl = Button(this).apply {
             text = if (controlKillSwitch) "CONTROL STOPPED" else "STOP CONTROL"
             VyomTheme.stylePill(this, this@MainActivity, "cyan", "danger")
             setOnClickListener { activateControlKillSwitch() }
         }
-        content.addView(stopControl, LinearLayout.LayoutParams(-1, dp(46)))
+        content.addView(stopControl, LinearLayout.LayoutParams(-1, dp(56)))
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
@@ -7725,7 +7766,7 @@ class MainActivity : Activity() {
             speechRecognizer?.destroy()
         } catch (_: Exception) { }
         speechRecognizer = null
-        if (::voiceButton.isInitialized) voiceButton.text = "TALK"
+        if (::voiceButton.isInitialized) voiceButton.text = "🎙  BOLO — TAP KARKE BOLO"
         if (updateStatus && ::micIndicator.isInitialized) {
             micIndicator.text = if (voiceMuted) "MIC MUTED" else "MIC OFF"
             micIndicator.contentDescription = if (voiceMuted) "Microphone status: muted" else "Microphone status: off"
@@ -7778,6 +7819,22 @@ class MainActivity : Activity() {
             runCatching { voiceButton.text = "STOP LISTENING" }
         }
         startVoiceInput()
+    }
+
+    /** X4: ready-card refresh — voice/STT/vision/orb ek saath, seedhi bhasha me. */
+    private fun refreshReadyCard() {
+        if (!::readyCard.isInitialized) return
+        val voice = runCatching { voiceProvider().status() }.getOrDefault("Voice: pata nahi")
+        val sttReady = filesDir.listFiles()?.any { it.isDirectory && it.name.startsWith("vosk-model") } == true
+        val vision = when {
+            VisionKeys.groq.isNotBlank() -> "👁 Vision: Groq Qwen ready"
+            VisionKeys.openrouter.isNotBlank() -> "👁 Vision: OpenRouter ready"
+            else -> "👁 Vision: NVIDIA (Settings me Groq key daalo to tez hoga)"
+        }
+        val orb = if (VyomOrbService.running) "🫧 Orb: ON — screen par tair raha hai" else "🫧 Orb: OFF (Home > Orb card dabao)"
+        readyCard.text = "🎙 " + voice + "\n" +
+            if (sttReady) "👂 Sunna (STT): ready — offline" else "👂 Sunna (STT): pehli baar bolne par download hoga" + "\n" +
+            vision + "\n" + orb
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -9354,6 +9411,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         factoryForegroundGate.onResumed()
+        refreshReadyCard()
         if (::orb.isInitialized) orb.onResume()
         if (voiceLoopEnabled && voiceDialog?.isShowing != true) showVoiceMode()
         if (tasksTabVisible) {
