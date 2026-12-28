@@ -128,8 +128,8 @@ internal class LiveSttCapture(
                             onPartial(p)
                         }
                         "audio_event" -> onStatus("STT AUDIO EVENT IGNORED")
-                        "eager_end_of_turn" -> onStatus("STT: server ko turn khatm lag raha hai…"),
-                        "turn_resumed" -> onStatus("STT: user phir bola — draft band"),
+                        "eager_end_of_turn" -> onStatus("STT: server ko turn khatm lag raha hai")
+                        "turn_resumed" -> onStatus("STT: user phir bola, draft band")
                         "committed_transcript" -> {
                             val finalText = cleanTranscript(event.optString("text"))
                             // E5: ignore noise fragments — commits need at least two letters.
