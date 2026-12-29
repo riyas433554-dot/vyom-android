@@ -174,6 +174,11 @@ jobs:
         continue-on-error: true
         run: |
           for u in "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.tar.bz2" "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-small.tar.bz2" "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2" "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base-int8.tar.bz2"; do echo "== $u"; curl -sI "$u" | grep -i -E "^HTTP|^content-length|^location" | head -6; done
+          echo "== downloading whisper-base for SHA + contents (X9 pin ke liye)"
+          curl -fsSL --retry 2 -o /tmp/whisper-base.tar.bz2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.tar.bz2"
+          ls -la /tmp/whisper-base.tar.bz2
+          sha256sum /tmp/whisper-base.tar.bz2
+          tar -tjf /tmp/whisper-base.tar.bz2 | head -20
       - name: Unit tests and debug APK
         run: gradle testDebugUnitTest assembleDebug --no-daemon --refresh-dependencies
       - name: Enforce 80 MB APK size floor
