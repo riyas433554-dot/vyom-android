@@ -42,7 +42,7 @@ object TtsTextSanitizer {
     private val timeRe = Regex("\\b(\\d{1,2}):(\\d{2})\\b")
     private val percentRe = Regex("(\\d+)\\s*%")
     private val rupeeRe = Regex("₹\\s*([\\d,]+)")
-    private val intRe = Regex("\\b\\d{1,5}\\b")
+    private val intRe = Regex("\\b(\\d{1,5})\\b")
 
     /** X8 (blueprint §6 #2): Devanagari vakyon me ank, time, percent aur ₹ ke shabd —
      *  "7:30" → "साढ़े सात", "15%" → "पंद्रह प्रतिशत". Latin text jaisa hai waisa rehta hai. */
