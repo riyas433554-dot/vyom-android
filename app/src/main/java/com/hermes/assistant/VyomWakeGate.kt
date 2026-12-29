@@ -12,6 +12,8 @@ object VyomWakeGate {
 
     @Volatile var ttsPlaying: Boolean = false
     @Volatile var listener: (() -> Unit)? = null
+    /** X11: MainActivity zinda hai? (false = wake VoiceBridgeActivity se aayega) */
+    @Volatile var activityAlive: Boolean = false
 
     // MIN/2 so the first attempt at any realistic timestamp clears the cooldown.
     private var lastFiredAtMs: Long = Long.MIN_VALUE / 2

@@ -172,6 +172,7 @@ class MainActivity : Activity() {
     @Volatile private var proactiveSpeakingType: ProactivityPolicy.Type? = null
     private val proactivityStore by lazy { ProactivityStore(applicationContext) }
     private var greetedThisLaunch = false
+    private var skipNextGreeting = false // X11: wake word se aaya session — seedha sunna
     private var voiceLoopEnabled = false
     // H1: orb overlay auto-started with the voice session (Gemini-style bubble)
     private var orbAttachedToVoice = false
@@ -272,6 +273,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         liveInstance = this
+        VyomWakeGate.activityAlive = true
         runCatching {
             VisionKeys.groq = secureVoicePrefs().getString("groq_api_key", "").orEmpty()
             VisionKeys.openrouter = secureVoicePrefs().getString("openrouter_api_key", "").orEmpty()
@@ -337,7 +339,11 @@ class MainActivity : Activity() {
         // N2: always-on wake — the wake service hands off in-process to the voice pipeline.
         VyomWakeGate.listener = {
             runOnUiThread {
-                if (!isDestroyed && !isFinishing && !voiceLoopEnabled) toggleVoiceInput()
+                if (!isDestroyed && !isFinishing && !voiceLoopEnabled) {
+                    // X11: "Hey Vyom" = seedha sunna shuru, greeting ka time waste nahi
+                    skipNextGreeting = true
+                    toggleVoiceInput()
+                }
             }
         }
         if (settingsPrefs.getBoolean("wake_always_on", false) &&
@@ -763,6 +769,12 @@ class MainActivity : Activity() {
                     .setItems(labels) { _, which ->
                         secureVoicePrefs().edit().putString("tts_voice_preset", keys[which]).apply()
                         cachedSherpaTts = null // X10: naye preset ka speed turant lagu ho
+                        if (keys[which].startsWith("el_")) {
+                            ElevenLabsVoices.resolveAsync(this@MainActivity, secureVoicePrefs().getString("elevenlabs_api_key", "").orEmpty(), keys[which])
+                            if (secureVoicePrefs().getString("elevenlabs_api_key", "").isNullOrBlank()) {
+                                Toast.makeText(this@MainActivity, "ElevenLabs key pehle SAVE karo — bina key ye awaz Android robotic par chalegi", Toast.LENGTH_LONG).show()
+                            }
+                        }
                         text = "VOICE: " + presetLabel(keys[which])
                         if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = voiceProvider().status()
                     }
@@ -795,6 +807,21 @@ class MainActivity : Activity() {
                 }
             }
         }, LinearLayout.LayoutParams(-1, dp(58)))
+        settingsContent.addView(Button(this).apply {
+            fun sttEngineLabel(): String = when (secureVoicePrefs().getString("stt_engine", "auto") ?: "auto") {
+                "whisper" -> "SUNNA ENGINE: WHISPER (OFFLINE, BEST HINDI)"
+                "cloud" -> "SUNNA ENGINE: ELEVENLABS CLOUD"
+                else -> "SUNNA ENGINE: AUTO (CLOUD PEHLE)"
+            }
+            text = sttEngineLabel()
+            contentDescription = "Choose speech engine: auto, Whisper offline best Hindi, or ElevenLabs cloud"
+            setOnClickListener {
+                val cur = secureVoicePrefs().getString("stt_engine", "auto") ?: "auto"
+                val next = when (cur) { "auto" -> "whisper"; "whisper" -> "cloud"; else -> "auto" }
+                secureVoicePrefs().edit().putString("stt_engine", next).apply()
+                text = sttEngineLabel()
+            }
+        }, LinearLayout.LayoutParams(-1, dp(44)))
         settingsContent.addView(Button(this).apply {
             fun sttLabel(): String = when (secureVoicePrefs().getString("stt_language_code", "").orEmpty().lowercase().take(2)) {
                 "hi" -> "STT LANGUAGE: HINDI"; "en" -> "STT LANGUAGE: ENGLISH"; "bn" -> "STT LANGUAGE: BENGALI"; else -> "STT LANGUAGE: AUTO (HINDI)"
@@ -7220,13 +7247,11 @@ class MainActivity : Activity() {
             rate = if (preset == "anime") 1.25f else 1.12f,
             forcedLocale = if (preset == "bn") java.util.Locale("bn", "IN") else null)
         val elevenLabsId = when (preset) {
-            "el_rachel" -> "21m00Tcm4TlvDq8ikWAM"
-            "el_adam" -> "pNInz6obpgDQGcFmaJgB"
-            "el_josh" -> "TxGEqn83IcHtq56uJMVL"
-            "el_elli" -> "MF3mGyEYCl7XYWbV9V6O"
-            "el_antoni" -> "ErXwobaYiN019PkySvjV"
+            // X11: account ki asal ID naam-match se (galat guess = robotic fallback tha)
+            "el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni" -> ElevenLabsVoices.cached(this, preset)
             else -> prefs.getString("elevenlabs_voice_id", "").orEmpty()
         }
+        if (preset.startsWith("el_")) ElevenLabsVoices.resolveAsync(this, prefs.getString("elevenlabs_api_key", "").orEmpty(), preset)
         val elevenLabs = ElevenLabsTtsProvider(this, prefs.getString("elevenlabs_api_key", "").orEmpty(),
             elevenLabsId, androidFallback)
         // B4: the local VoiceStudio URL is Vyom's own default — no settings field.
@@ -7483,6 +7508,12 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Voice bubble needs \"Display over other apps\" — enable it in Settings > Orb overlay.", Toast.LENGTH_LONG).show()
         }
         if (::voiceTranscript.isInitialized) voiceTranscript.text = ""
+        if (skipNextGreeting) {
+            skipNextGreeting = false
+            VyomOrbService.pushMood(2, 2000)
+            if (voiceLoopEnabled && !voiceMuted) startVoiceInput()
+            return
+        }
         maybeBuildEveningDiary()
         val nowMs = System.currentTimeMillis()
         val hourNow = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
@@ -7893,7 +7924,7 @@ class MainActivity : Activity() {
         stopVoiceInput(cancel = true, updateStatus = false)
         val apiKey = secureVoicePrefs().getString("elevenlabs_api_key", "").orEmpty()
         // X5 (GPT spec §6): online Hinglish best = Google STT primary; ElevenLabs key ho to wahi socket path.
-        if (apiKey.isBlank() && !googleSttBanned && SpeechRecognizer.isRecognitionAvailable(this)) {
+        if (apiKey.isBlank() && (secureVoicePrefs().getString("stt_engine", "auto") ?: "auto") != "whisper" && !googleSttBanned && SpeechRecognizer.isRecognitionAvailable(this)) {
             startGoogleStt()
             return
         }
@@ -7903,6 +7934,7 @@ class MainActivity : Activity() {
             context = this,
             apiKey = apiKey,
             languageCode = secureVoicePrefs().getString("stt_language_code", "").orEmpty(),
+            sttEngine = secureVoicePrefs().getString("stt_engine", "auto") ?: "auto",
             onPartial = { partial -> handleVoicePartial(partial) },
             onCommitted = { raw -> handleVoiceCommitted(raw) },
             onStatus = { message ->
@@ -8220,6 +8252,7 @@ class MainActivity : Activity() {
         val voice = runCatching { voiceProvider().status() }.getOrDefault("Voice: pata nahi")
         val sttReady = filesDir.listFiles()?.any { it.isDirectory && it.name.startsWith("vosk-model") } == true
         val sttLine = when {
+            (secureVoicePrefs().getString("stt_engine", "auto") ?: "auto") == "whisper" -> "👂 Sunna: Whisper offline STT (HINDI+ENGLISH+BANGLA, bina net)"
             secureVoicePrefs().getString("elevenlabs_api_key", "").orEmpty().isNotBlank() -> "👂 Sunna: ElevenLabs live cloud STT"
             SpeechRecognizer.isRecognitionAvailable(this) -> "👂 Sunna: Google Hindi STT ready (online) · offline backup taiyaar"
             sttReady -> "👂 Sunna (STT): Vosk offline ready"
@@ -9823,6 +9856,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         if (liveInstance === this) liveInstance = null
+        VyomWakeGate.activityAlive = false
         selfModificationApprovalGate.clear()
         if (voiceStopReceiverRegistered) {
             try { unregisterReceiver(voiceStopReceiver) } catch (_: Exception) {}

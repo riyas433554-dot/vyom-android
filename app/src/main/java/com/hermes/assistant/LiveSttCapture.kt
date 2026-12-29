@@ -26,6 +26,7 @@ internal class LiveSttCapture(
     private val context: Context,
     private val apiKey: String,
     private val languageCode: String = "",
+    private val sttEngine: String = "auto",
     private val onPartial: (String) -> Unit,
     private val onCommitted: (String) -> Unit,
     private val onStatus: (String) -> Unit,
@@ -89,8 +90,8 @@ internal class LiveSttCapture(
     fun start() {
         if (running) return
         running = true
-        if (apiKey.isBlank()) {
-            onStatus("NO LIVE STT KEY — PREPARING OFFLINE " + offlineName() + " STT")
+        if (apiKey.isBlank() || sttEngine == "whisper") {
+            onStatus(if (sttEngine == "whisper") "WHISPER OFFLINE STT — TAIYAAR HO RAHA HAI" else "NO LIVE STT KEY — PREPARING OFFLINE " + offlineName() + " STT")
             thread(name = "vyom-offline-prepare") {
                 val engine = prepareBestOffline(onStatus)
                 if (engine != null) {

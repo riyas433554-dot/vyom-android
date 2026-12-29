@@ -114,8 +114,7 @@ class VyomWakeService : Service() {
                 var automaticGainControl: AutomaticGainControl? = null
                 try {
                     if (AcousticEchoCanceler.isAvailable()) echoCanceler = AcousticEchoCanceler.create(audio.audioSessionId)?.apply { enabled = true }
-                    if (NoiseSuppressor.isAvailable()) noiseSuppressor = NoiseSuppressor.create(audio.audioSessionId)?.apply { enabled = true }
-                    if (AutomaticGainControl.isAvailable()) automaticGainControl = AutomaticGainControl.create(audio.audioSessionId)?.apply { enabled = true }
+                    // X11: sirf AEC — AGC/NS wake word ("Vyom") ko kha jate the, miss hota tha
                     audio.startRecording()
                     val buffer = ShortArray(1600) // 100 ms PCM frames
                     val controlPrefs = getSharedPreferences("vyom_control_audit", MODE_PRIVATE)
@@ -132,7 +131,18 @@ class VyomWakeService : Service() {
                         val body = result.removePrefix("~")
                         if (VyomWakeGate.tryFire(body, System.currentTimeMillis(), isPartial)) {
                             Handler(Looper.getMainLooper()).post {
-                                VyomWakeGate.listener?.invoke()
+                                // X11: app band ho to bridge se seedha voice session — app khule bina
+                                if (VyomWakeGate.activityAlive) {
+                                    VyomWakeGate.listener?.invoke()
+                                } else {
+                                    runCatching {
+                                        val bridge = Intent(applicationContext, VoiceBridgeActivity::class.java).apply {
+                                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                            putExtra("vyom_bridge_mode", "voice")
+                                        }
+                                        startActivity(bridge)
+                                    }
+                                }
                             }
                         }
                     }

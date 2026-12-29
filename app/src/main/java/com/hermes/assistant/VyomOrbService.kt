@@ -455,7 +455,7 @@ internal class VyomOrbService : Service() {
             }
             val discR = r * 0.78f
             val bounce = sin(t * if (mood == 6) 6.0f else 2.2f) * (if (mood == 6) r * 0.075f else r * 0.028f)
-            val headR = discR * 0.54f
+            val headR = discR * 0.60f
             val headCx = cx
             val headCy = cy - discR * 0.10f + bounce
             val skin = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFE3C9.toInt() }
@@ -468,6 +468,9 @@ internal class VyomOrbService : Service() {
                 color = 0xFF2B2438.toInt()
             }
             canvas.save()
+            // X11: squash-stretch — uchhal ke saath dabaav aur phailav
+            val squash = 1f + sin(t * (if (mood == 6) 6.0f else 2.2f)) * 0.05f
+            canvas.scale(2f - squash, squash, cx, cy)
             if (mood == 6) {
                 canvas.translate(cx, cy)
                 canvas.rotate(sin(t * 4f) * 6f)
@@ -482,12 +485,22 @@ internal class VyomOrbService : Service() {
             canvas.drawCircle(headCx - headR * 0.98f, headCy + headR * 0.08f, headR * 0.20f, skin)
             canvas.drawCircle(headCx + headR * 0.98f, headCy + headR * 0.08f, headR * 0.20f, skin)
             canvas.drawCircle(headCx, headCy, headR, skin)
+            // X11: cartoon outline — sticker jaisi saaf kinari
+            canvas.drawCircle(headCx, headCy, headR, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = headR * 0.045f; color = 0xFF2B2438.toInt()
+            })
             // hair cap + tuft
             canvas.drawArc(RectF(headCx - headR, headCy - headR, headCx + headR, headCy + headR), 180f, 180f, true, hairPaint)
             val tuft = Path().apply {
-                moveTo(headCx - headR * 0.14f, headCy - headR * 0.90f)
-                quadTo(headCx + headR * 0.04f, headCy - headR * 1.32f, headCx + headR * 0.30f, headCy - headR * 0.94f)
-                quadTo(headCx + headR * 0.08f, headCy - headR * 0.96f, headCx - headR * 0.14f, headCy - headR * 0.90f)
+                // X11: anime spikes — teen nukeele baal
+                moveTo(headCx - headR * 0.55f, headCy - headR * 0.72f)
+                lineTo(headCx - headR * 0.62f, headCy - headR * 1.18f)
+                lineTo(headCx - headR * 0.28f, headCy - headR * 0.95f)
+                lineTo(headCx - headR * 0.10f, headCy - headR * 1.30f)
+                lineTo(headCx + headR * 0.14f, headCy - headR * 0.98f)
+                lineTo(headCx + headR * 0.34f, headCy - headR * 1.22f)
+                lineTo(headCx + headR * 0.52f, headCy - headR * 0.92f)
+                quadTo(headCx, headCy - headR * 0.78f, headCx - headR * 0.55f, headCy - headR * 0.72f)
                 close()
             }
             canvas.drawPath(tuft, hairPaint)
@@ -509,6 +522,7 @@ internal class VyomOrbService : Service() {
                 canvas.drawOval(RectF(ex - ew, eyeY - eh, ex + ew, eyeY + eh), darkPaint)
                 val hi = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
                 canvas.drawCircle(ex + ew * 0.35f, eyeY - eh * 0.4f, ew * 0.38f, hi)
+                canvas.drawCircle(ex - ew * 0.30f, eyeY + eh * 0.45f, ew * 0.20f, hi)
             }
             when (mood) {
                 5, 6 -> { eyeArc(headCx - eyeDx, true); eyeArc(headCx + eyeDx, true) }
@@ -539,6 +553,10 @@ internal class VyomOrbService : Service() {
                     canvas.drawArc(RectF(headCx - headR * 0.20f, mouthY - headR * 0.10f, headCx + headR * 0.20f, mouthY + headR * 0.26f), 0f, 180f, true, mouthPaint)
                     val tongue = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF8FA3.toInt() }
                     canvas.drawOval(RectF(headCx - headR * 0.11f, mouthY + headR * 0.10f, headCx + headR * 0.11f, mouthY + headR * 0.24f), tongue)
+                    // X11: cheer par haath wave karega
+                    val handA = sin(t * 8f) * 0.7f
+                    val handPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFE3C9.toInt() }
+                    canvas.drawCircle(headCx + headR * 1.02f + cos(handA) * headR * 0.10f, headCy + headR * 0.18f - sin(handA) * headR * 0.12f, headR * 0.14f, handPaint)
                 }
                 3 -> {
                     val rect = RectF(headCx - headR * 0.16f, mouthY - headR * 0.16f, headCx + headR * 0.16f, mouthY + headR * 0.05f)
@@ -560,6 +578,32 @@ internal class VyomOrbService : Service() {
                 else -> {
                     val rect = RectF(headCx - headR * 0.18f, mouthY - headR * 0.14f, headCx + headR * 0.18f, mouthY + headR * 0.10f)
                     canvas.drawArc(rect, 25f, 130f, false, strokeDark)
+                }
+            }
+            // X11: cheer par sunehre sparkles, dance par music notes
+            if (mood == 5 || mood == 6) {
+                val sparkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFD93D.toInt() }
+                val sparkles = listOf(0.30f to 0.55f, 2.4f to 0.78f, 4.2f to 0.45f, 5.5f to 0.88f)
+                for ((phase, dist) in sparkles) {
+                    val sx = headCx + cos(t * 2f + phase) * headR * dist * 1.30f
+                    val sy = headCy - headR * 0.60f + sin(t * 2f + phase) * headR * 0.28f
+                    val ss = headR * 0.10f * (0.6f + 0.4f * sin(t * 5f + phase * 2f))
+                    val star = Path().apply {
+                        moveTo(sx, sy - ss); lineTo(sx + ss * 0.28f, sy - ss * 0.28f); lineTo(sx + ss, sy)
+                        lineTo(sx + ss * 0.28f, sy + ss * 0.28f); lineTo(sx, sy + ss); lineTo(sx - ss * 0.28f, sy + ss * 0.28f)
+                        lineTo(sx - ss, sy); lineTo(sx - ss * 0.28f, sy - ss * 0.28f); close()
+                    }
+                    canvas.drawPath(star, sparkPaint)
+                }
+            }
+            if (mood == 6) {
+                val notePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
+                for (i in 0..1) {
+                    val nx = headCx + (if (i == 0) -headR * 1.08f else headR * 0.98f) + sin(t * 3f + i * 2f) * headR * 0.08f
+                    val ny = headCy - headR * 0.78f - i * headR * 0.30f + cos(t * 4f + i) * headR * 0.10f
+                    canvas.drawOval(RectF(nx - headR * 0.11f, ny, nx + headR * 0.11f, ny + headR * 0.09f), notePaint)
+                    canvas.drawRect(RectF(nx + headR * 0.09f, ny - headR * 0.34f, nx + headR * 0.14f, ny + headR * 0.02f), notePaint)
+                    canvas.drawRect(RectF(nx + headR * 0.09f, ny - headR * 0.34f, nx + headR * 0.24f, ny - headR * 0.26f), notePaint)
                 }
             }
             canvas.restore()
