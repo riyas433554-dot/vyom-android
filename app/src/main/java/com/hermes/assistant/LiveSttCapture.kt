@@ -57,7 +57,7 @@ internal class LiveSttCapture(
     @Volatile private var running = false
     @Volatile private var socketReady = false
     @Volatile private var offlineReady = false
-    @Volatile private var offlineStt: VoskOfflineStt? = null
+    @Volatile private var offlineStt: OfflineSttEngine? = null
     @Volatile private var socket: WebSocket? = null
     @Volatile private var recorder: AudioRecord? = null
     private val client = OkHttpClient.Builder()
@@ -91,15 +91,14 @@ internal class LiveSttCapture(
         running = true
         if (apiKey.isBlank()) {
             onStatus("NO LIVE STT KEY — PREPARING OFFLINE " + offlineName() + " STT")
-            thread(name = "vyom-vosk-prepare") {
-                val fallback = VoskOfflineStt(context, offlineLang())
-                if (fallback.prepare(onStatus)) {
+            thread(name = "vyom-offline-prepare") {
+                val engine = prepareBestOffline(onStatus)
+                if (engine != null) {
                     offlineStt?.close()
-                    offlineStt = fallback
+                    offlineStt = engine
                     offlineReady = true
                     onStatus("OFFLINE " + offlineName() + " STT READY — AUDIO STAYS ON DEVICE")
                 } else {
-                    fallback.close()
                     onStatus("OFFLINE STT UNAVAILABLE")
                 }
             }
@@ -142,15 +141,14 @@ internal class LiveSttCapture(
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 socketReady = false
                 onStatus("LIVE STT FAILED — PREPARING OFFLINE " + offlineName() + " STT")
-                thread(name = "vyom-vosk-prepare") {
-                    val fallback = VoskOfflineStt(context, offlineLang())
-                    if (fallback.prepare(onStatus)) {
+                thread(name = "vyom-offline-prepare") {
+                    val engine = prepareBestOffline(onStatus)
+                    if (engine != null) {
                         offlineStt?.close()
-                        offlineStt = fallback
+                        offlineStt = engine
                         offlineReady = true
                         onStatus("OFFLINE " + offlineName() + " STT READY — AUDIO STAYS ON DEVICE")
                     } else {
-                        fallback.close()
                         onStatus("LIVE AND OFFLINE STT UNAVAILABLE")
                     }
                 }
@@ -163,19 +161,29 @@ internal class LiveSttCapture(
         thread(name = "vyom-audio-vad") { captureLoop() }
     }
 
+    /** X9: pehle Whisper (Hinglish/Bangla zyada sahi), fail ho to Vosk streaming fallback. */
+    private fun prepareBestOffline(onStatus: (String) -> Unit): OfflineSttEngine? {
+        val whisper = WhisperOfflineStt(context)
+        whisper.onFinalAsync = { text -> if (running) emitFinal(text) }
+        if (whisper.prepare(onStatus)) return whisper
+        whisper.close()
+        val vosk = VoskOfflineStt(context, offlineLang())
+        return if (vosk.prepare(onStatus)) vosk else { vosk.close(); null }
+    }
+
     private fun prepareOfflineFallback(message: String) {
         if (!running || offlineReady) return
         onStatus("$message — PREPARING OFFLINE " + offlineName() + " STT")
-        thread(name = "vyom-vosk-prepare") {
+        thread(name = "vyom-offline-prepare") {
             if (!running || offlineReady) return@thread
-            val fallback = VoskOfflineStt(context, offlineLang())
-            if (fallback.prepare(onStatus) && running) {
+            val engine = prepareBestOffline(onStatus)
+            if (engine != null && running) {
                 offlineStt?.close()
-                offlineStt = fallback
+                offlineStt = engine
                 offlineReady = true
                 onStatus("OFFLINE " + offlineName() + " STT READY — AUDIO STAYS ON DEVICE")
             } else {
-                fallback.close()
+                engine?.close()
                 if (running) onStatus("LIVE AND OFFLINE STT UNAVAILABLE")
             }
         }
@@ -299,7 +307,11 @@ internal class LiveSttCapture(
                         safeGain > 1.05f -> ShortArray(count) { (buffer[it] * safeGain).toInt().coerceIn(-32768, 32767).toShort() }
                         else -> buffer
                     }
-                    val acceptResult = offlineStt?.accept(feedBuf, count)
+                    val engine = offlineStt
+                    if (engine is WhisperOfflineStt && !ttsActive() && segmentActive && !endpointDetector.eagerCandidate) {
+                        engine.appendSamples(feedBuf, count)
+                    }
+                    val acceptResult = if (engine is WhisperOfflineStt) null else engine?.accept(feedBuf, count)
                     if (ttsActive()) {
                         // X5: Vyom bol raha hai — frames recognizer me jaate rahenge taaki user ke
                         // barge-in shabd buffer me rahein, lekin echo pehchan kar suppress karo:
@@ -310,6 +322,7 @@ internal class LiveSttCapture(
                             lastPartialText = p
                             if (!isEchoLike(p) && considerBarge(p, now)) onPartial(p)
                         }
+                        (offlineStt as? WhisperOfflineStt)?.clearSegment()
                         endpointDetector.reset()
                         segmentActive = false
                     } else {
@@ -325,7 +338,8 @@ internal class LiveSttCapture(
                         }
                         if (detectorCommit && segmentActive) {
                             segmentActive = false
-                            offlineStt?.forceFinal()?.let { emitFinal(it) }
+                            val eng = offlineStt
+                            if (eng is WhisperOfflineStt) eng.finishSegment() else eng?.forceFinal()?.let { emitFinal(it) }
                         }
                     }
                 } else if (socketReady && segmentActive && endpointDetector.eagerCandidate) {

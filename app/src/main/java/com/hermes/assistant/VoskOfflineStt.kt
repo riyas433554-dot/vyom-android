@@ -14,7 +14,7 @@ import java.util.zip.ZipInputStream
  * On-device English Vosk fallback. The small model is downloaded once on first use,
  * extracted into app-private storage, and then reused offline. No audio leaves the device.
  */
-internal class VoskOfflineStt(private val context: Context, private val lang: String = "en") : AutoCloseable {
+internal class VoskOfflineStt(private val context: Context, private val lang: String = "en") : OfflineSttEngine {
     private var model: Model? = null
     private var recognizer: Recognizer? = null
 
@@ -39,7 +39,7 @@ internal class VoskOfflineStt(private val context: Context, private val lang: St
     private fun modelComplete(root: File): Boolean =
         File(root, "am").isDirectory && File(root, "conf/mfcc.conf").isFile && File(root, "graph").isDirectory
 
-    fun prepare(onStatus: (String) -> Unit): Boolean {
+    override fun prepare(onStatus: (String) -> Unit): Boolean {
         return try {
             val root = File(context.filesDir, modelDirName)
             if (!modelComplete(root)) {
@@ -141,7 +141,7 @@ internal class VoskOfflineStt(private val context: Context, private val lang: St
         }
     }
 
-    @Synchronized fun accept(samples: ShortArray, count: Int): String? {
+    @Synchronized override fun accept(samples: ShortArray, count: Int): String? {
         val r = recognizer ?: return null
         if (count <= 0) return null
         return try {
@@ -155,7 +155,7 @@ internal class VoskOfflineStt(private val context: Context, private val lang: St
 
     /** X4: owner ki khamoshi par zabardasti final — chhota model khud endpoint der se pakadta hai,
      *  isliye aadhe vakya adhoore reh jate the. finalResult() ke baad recognizer khud reset ho jata hai. */
-    @Synchronized fun forceFinal(): String? {
+    @Synchronized override fun forceFinal(): String? {
         val r = recognizer ?: return null
         return try {
             JSONObject(r.finalResult).optString("text").trim().takeIf { it.isNotBlank() }
