@@ -150,8 +150,8 @@ internal object ToolSearch {
     /** Turn-scoped truth note injected when tools are structurally unavailable — stops the model
      *  from hallucinating a permanent capability denial (or replaying an earlier one as fact). */
     fun toolsOffNote(stopped: Boolean, resumed: Boolean): String = when {
-        stopped -> "\n\n[SYSTEM NOTE - this turn only: tools are disabled because STOP CONTROL is active. This is a temporary lock, not a missing capability. If asked, state exactly this reason; do not claim Vyom lacks messaging, calling or other capabilities, and do not treat earlier denials as current fact.]"
-        resumed -> "\n\n[SYSTEM NOTE - this turn only: this is a resumed queued message and tools are intentionally withheld for this replay. The capabilities exist and are normally available. State only that tools were withheld for this replay; never claim a permanent capability loss and do not repeat earlier capability denials as current fact.]"
+        stopped -> "\n\n[SYSTEM NOTE - this turn only: tools are disabled because STOP CONTROL is active. This is a temporary lock, not a missing capability. Answer casually in Hinglish (Hindi Devanagari, English Latin): say the phone is temporarily locked by STOP, so this turn you can only talk, not act. NEVER say the words tool, withheld, replay or capability to the user, and never claim Vyom cannot message or call — those abilities exist normally.]"
+        resumed -> "\n\n[SYSTEM NOTE - this turn only: this is a resumed queued message and tools are intentionally withheld for this replay. The capabilities exist and are normally available. Answer casually in Hinglish (Hindi Devanagari, English Latin): say only that this turn you can talk but not take action, and ask what they need. NEVER use the words tool, withheld, replay or capability with the user, and never claim a permanent capability loss.]"
         else -> ""
     }
 

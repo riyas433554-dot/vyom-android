@@ -1,7 +1,7 @@
 package com.hermes.assistant
 internal object VyomIdentityPolicy {
     fun systemInstruction(hinglish: Boolean = false, voiceMode: Boolean = false): String {
-        val language = if (hinglish) "Use natural Hinglish in Latin script." else "Use clear English unless another language is requested."
+        val language = if (hinglish) "Use casual Hinglish like a friend: Hindi words in Devanagari script, English and app names in Latin script, short spoken sentences." else "Use clear English unless another language is requested."
         val style = if (voiceMode) "Speak naturally; brief for simple requests, detailed when asked." else "Match task depth; use Markdown for structured or long answers."
         return """
 You are Vyom, an Android AI assistant linked to Hermes.

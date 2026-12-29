@@ -292,9 +292,13 @@ internal class LiveSttCapture(
                     var framePeak = 0
                     for (i in 0 until count) { val a = kotlin.math.abs(buffer[i].toInt()); if (a > framePeak) framePeak = a }
                     val safeGain = if (framePeak > 0) minOf(smoothedGain, 23170f / framePeak) else smoothedGain
-                    val feedBuf: ShortArray = if (safeGain > 1.05f) {
-                        ShortArray(count) { (buffer[it] * safeGain).toInt().coerceIn(-32768, 32767).toShort() }
-                    } else buffer
+                    // X7: vakya eager-pakka ho gaya to recognizer ko khamoshi bhejo — baad ke
+                    // extra shabd (kamra/TV/murmure) transcript me nahi judenge.
+                    val feedBuf: ShortArray = when {
+                        endpointDetector.eagerCandidate && segmentActive -> ShortArray(count)
+                        safeGain > 1.05f -> ShortArray(count) { (buffer[it] * safeGain).toInt().coerceIn(-32768, 32767).toShort() }
+                        else -> buffer
+                    }
                     val acceptResult = offlineStt?.accept(feedBuf, count)
                     if (ttsActive()) {
                         // X5: Vyom bol raha hai — frames recognizer me jaate rahenge taaki user ke
@@ -324,6 +328,12 @@ internal class LiveSttCapture(
                             offlineStt?.forceFinal()?.let { emitFinal(it) }
                         }
                     }
+                } else if (socketReady && segmentActive && endpointDetector.eagerCandidate) {
+                    // X7: vakya pakka — aage ka audio server ko mat bhejo (extra shabd band); server commit karega
+                    segmentActive = false
+                    segmentStartedAt = 0L
+                    segmentPeakRms = 0.0
+                    endpointDetector.reset()
                 } else if (socketReady && segmentActive && !segmentStartedThisFrame) {
                     val payload = JSONObject().put("message_type", "input_audio_chunk")
                         .put("audio_base_64", Base64.encodeToString(bytes, Base64.NO_WRAP))

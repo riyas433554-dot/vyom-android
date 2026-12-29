@@ -432,17 +432,12 @@ class SherpaTtsProvider(
 
     /** X6: agla vakya pehle se bana kar cache me rakho. Fail ho to chup — speak() khud banayega. */
     override fun prepareAhead(text: String) {
-        val routed = route(text) ?: return
         synchronized(pregenLock) { if (pregenWavs.any { it.first == text }) return }
         executor.execute {
             try {
                 if (stopped) return@execute
-                val pack = packs.getValue(routed.first)
-                ensurePack(pack)
-                val audio = generateSpoken(pack, routed.second.take(1000))
-                if (audio.samples.isEmpty()) return@execute
                 val wav = File(context.cacheDir, "vyom-sherpa-pre-" + System.nanoTime() + ".wav")
-                if (!audio.save(wav.absolutePath)) return@execute
+                renderToWav(text, wav)
                 synchronized(pregenLock) {
                     if (stopped) { wav.delete(); return@execute }
                     pregenWavs.addLast(text to wav)
@@ -476,11 +471,9 @@ class SherpaTtsProvider(
                     return@execute
                 }
                 ensurePack(pack)
-                val audio = generateSpoken(pack, spoken.take(1000))
-                lastSamples[lang] = audio.samples.size
-                if (audio.samples.isEmpty()) throw IllegalStateException("Sherpa $lang produced no audio")
                 val wav = File(context.cacheDir, "vyom-sherpa-" + System.nanoTime() + ".wav")
-                if (!audio.save(wav.absolutePath)) throw IllegalStateException("WAV save failed")
+                // X7: mishrit script (Devanagari + Latin) hisso me bolo — naam saaf uchcharenge
+                renderToWav(text, wav)
                 if (stopped) { wav.delete(); return@execute }
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     if (stopped) { wav.delete(); return@post }
@@ -494,6 +487,88 @@ class SherpaTtsProvider(
                     }
                 }
             }
+        }
+    }
+
+    /** X7: text ko script-runs me toto — Devanagari hissa Hindi awaaz se, Latin hissa English awaaz se.
+     *  Ek hi pack par poora mishrit vakya bolne se English naamo ka uchharan bigadta tha. */
+    private fun scriptRuns(text: String): List<Pair<String, String>> {
+        val runs = mutableListOf<Pair<String, String>>()
+        val cur = StringBuilder()
+        var curLang: String? = null
+        fun flush() {
+            if (cur.isNotBlank()) runs.add((curLang ?: "en") to cur.toString().trim())
+            cur.setLength(0)
+        }
+        for (ch in text) {
+            val lang = when {
+                ch.code in 0x0900..0x097F -> "hi"
+                ch.isLetter() -> "en"
+                else -> curLang
+            }
+            if (curLang != null && lang != null && lang != curLang) flush()
+            if (lang != null) curLang = lang
+            cur.append(ch)
+        }
+        flush()
+        return runs
+    }
+
+    private fun parseWav(bytes: ByteArray): Pair<ByteArray, ByteArray>? {
+        if (bytes.size < 44) return null
+        val dataTag = bytes.copyOfRange(36, 40)
+        if (!dataTag.contentEquals(byteArrayOf(100, 97, 116, 97))) return null // "data"
+        return bytes.copyOfRange(0, 44) to bytes.copyOfRange(44, bytes.size)
+    }
+
+    private fun renderSingle(text: String, out: File): Int {
+        val routed = route(text) ?: throw IllegalStateException("Sherpa: no pack route")
+        val audio = generateSpoken(packs.getValue(routed.first), routed.second.take(1000))
+        if (audio.samples.isEmpty()) throw IllegalStateException("Sherpa " + routed.first + " produced no audio")
+        lastSamples[routed.first] = audio.samples.size
+        if (!audio.save(out.absolutePath)) throw IllegalStateException("WAV save failed")
+        return audio.samples.size
+    }
+
+    /** X7: mishrit text = har hissa apne pack se, WAV jod kar ek file. Fail ho to single-pack rasta. */
+    private fun renderToWav(text: String, out: File): Int {
+        val runs = scriptRuns(text)
+        if (runs.size <= 1) return renderSingle(text, out)
+        try {
+            val pieces = mutableListOf<ByteArray>()
+            var header: ByteArray? = null
+            var total = 0
+            for ((lang, runText) in runs) {
+                val pack = packs.getValue(lang)
+                ensurePack(pack)
+                val audio = generateSpoken(pack, runText.take(1000))
+                if (audio.samples.isEmpty()) throw IllegalStateException("empty run")
+                lastSamples[lang] = audio.samples.size
+                total += audio.samples.size
+                val tmp = File(context.cacheDir, "vyom-sherpa-run-" + System.nanoTime() + ".wav")
+                try {
+                    if (!audio.save(tmp.absolutePath)) throw IllegalStateException("run WAV save failed")
+                    val parsed = parseWav(tmp.readBytes()) ?: throw IllegalStateException("run WAV parse failed")
+                    val h = header
+                    if (h == null) header = parsed.first
+                    else if (!parsed.first.contentEquals(h)) throw IllegalStateException("run WAV format mismatch")
+                    pieces.add(parsed.second)
+                } finally { tmp.delete() }
+            }
+            val data = pieces.fold(ByteArray(0)) { acc, p -> acc + p }
+            val head = header!!.copyOf()
+            fun putLe(off: Int, v: Int) {
+                head[off] = (v and 0xFF).toByte()
+                head[off + 1] = ((v shr 8) and 0xFF).toByte()
+                head[off + 2] = ((v shr 16) and 0xFF).toByte()
+                head[off + 3] = ((v shr 24) and 0xFF).toByte()
+            }
+            putLe(4, 36 + data.size)
+            putLe(40, data.size)
+            out.outputStream().use { it.write(head); it.write(data) }
+            return total
+        } catch (e: Exception) {
+            return renderSingle(text, out)
         }
     }
 

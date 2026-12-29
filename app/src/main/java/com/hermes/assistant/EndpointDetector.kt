@@ -26,12 +26,17 @@ internal class EndpointDetector(
     private var lastSpeechAt = 0L
     private var currentText = ""
     private var lastPartialChangeAt = 0L
+    /** X7: 350ms stable + adhoora tail nahi = vakya pakka. Iske baad recognizer ko
+     *  aage ka audio mat bhejo — warna jawab ke intezaar me extra shabd jud jaate hain. */
+    var eagerCandidate = false
+        private set
 
     fun reset() {
         speechStartedAt = 0L
         lastSpeechAt = 0L
         currentText = ""
         lastPartialChangeAt = 0L
+        eagerCandidate = false
     }
 
     /** Har frame par bulayo. true = ab commit kar do (caller final le/force kare). */
@@ -48,13 +53,15 @@ internal class EndpointDetector(
         if (speechStartedAt == 0L) return false
         // Asli boli hui lambai (khamoshi mila kar nahi) — chhoti khans/bleb commit na ho.
         val speechSpan = lastSpeechAt - speechStartedAt
-        if (speechSpan < minSpeechMs) return false
+        if (speechSpan < minSpeechMs) { eagerCandidate = false; return false }
         val silence = nowMs - lastSpeechAt
         if (nowMs - speechStartedAt >= maxUtteranceMs) return true
         if (isFinal && silence >= 250L) return true
         val need = silenceNeedFor(currentText)
         val textStable = currentText.isBlank() || lastPartialChangeAt == 0L ||
             nowMs - lastPartialChangeAt >= stableMs
+        eagerCandidate = silence >= 350L && textStable &&
+            normalize(currentText).substringAfterLast(' ') !in INCOMPLETE_TAIL
         return silence >= need && textStable
     }
 

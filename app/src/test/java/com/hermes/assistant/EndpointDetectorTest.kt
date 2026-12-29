@@ -98,4 +98,18 @@ class EndpointDetectorTest {
         // reset ke baad bina speech ke koi commit nahi
         assertFalse(feed(d, 1000, 3000, false, "volume kam karo"))
     }
+
+    @Test fun eagerCandidateAt350msForCompleteTailOnly() {
+        val d = EndpointDetector()
+        feed(d, 0, 900, true, "YouTube kholo")
+        d.onFrame(1200, false, "YouTube kholo", false)
+        assertFalse("300ms khamoshi par eager nahi", d.eagerCandidate)
+        d.onFrame(1300, false, "YouTube kholo", false)
+        assertTrue("400ms khamoshi + stable + complete tail par eager pakka", d.eagerCandidate)
+
+        val d2 = EndpointDetector()
+        feed(d2, 0, 900, true, "YouTube kholo aur")
+        d2.onFrame(1400, false, "YouTube kholo aur", false)
+        assertFalse("adhoore tail par eager nahi (user soch raha hai)", d2.eagerCandidate)
+    }
 }

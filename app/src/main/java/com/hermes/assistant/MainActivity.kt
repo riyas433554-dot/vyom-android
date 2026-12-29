@@ -164,6 +164,10 @@ class MainActivity : Activity() {
     private var bargeLastPartial = ""
     private var bargeStableCount = 0
     private var cachedSherpaTts: SherpaTtsProvider? = null
+    // X7: khaali baithne par Vyom khud casual check-in karega (proactive starter, zyada se zyada 2 baar lagatar)
+    private var idleCheckinRunnable: Runnable? = null
+    @Volatile private var idleCheckinSpeaking = false
+    @Volatile private var idleCheckinCount = 0
     private var voiceLoopEnabled = false
     // H1: orb overlay auto-started with the voice session (Gemini-style bubble)
     private var orbAttachedToVoice = false
@@ -4399,7 +4403,7 @@ class MainActivity : Activity() {
             enqueueExchangeLearning(item.text, message)
         }
         if (generation != uiAgentGeneration || stopped || !hasWindowFocus() || chatPanel.visibility != View.VISIBLE)
-            return result("Control state changed. Nothing executed.")
+            return result("Samajh gaya — beech me state badal gaya, isliye kuch execute nahi hua. Ek baar phir batao kya karna hai, main kar dunga.")
         // U: tool-detail-first - full detail (description + schemas) is
         // fetched before anything executes; missing detail = refuse.
         val toolDetail = ToolSearch.detailFor(request.tool)
@@ -7223,7 +7227,7 @@ class MainActivity : Activity() {
         VyomWakeGate.ttsPlaying = voiceTtsProvider != null
         liveTtsText = reply
         ttsStartedAtMs = System.currentTimeMillis()
-        voiceTtsProvider?.speak(TtsTextSanitizer.clean(reply), { runOnUiThread { VyomWakeGate.ttsPlaying = false; liveTtsText = ""; lastTtsFinishedAt = System.currentTimeMillis(); onComplete?.invoke() } }, { error ->
+        voiceTtsProvider?.speak(TtsTextSanitizer.clean(reply), { runOnUiThread { VyomWakeGate.ttsPlaying = false; liveTtsText = ""; lastTtsFinishedAt = System.currentTimeMillis(); onComplete?.invoke(); if (voiceLoopEnabled && !voiceMuted && !idleCheckinSpeaking && idleCheckinCount < 2) scheduleIdleCheckin() } }, { error ->
             // X5: TTS fail ab chhupta nahi — screen par dikhega (GPT spec §10E)
             runOnUiThread {
                 VyomWakeGate.ttsPlaying = false; liveTtsText = ""
@@ -7233,6 +7237,44 @@ class MainActivity : Activity() {
             }
         })
     }
+    /** X7: session shuru hone par casual greeting — samay + pending kaam ki jhalak. */
+    private fun contextualGreeting(): String {
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val timePart = when (hour) {
+            in 5..11 -> "Suprabhat"
+            in 12..16 -> "Namaste"
+            in 17..20 -> "Namaskar"
+            else -> "Namaste"
+        }
+        val pending = runCatching { tasksById.values.count { it.optString("status", "").lowercase() !in setOf("done", "completed", "failed", "cancelled") } }.getOrDefault(0)
+        val taskPart = if (pending > 0) " Tumhare $pending kaam pending hain — chaaho to ek-ek karke nipta dein?" else ""
+        return "$timePart! Main Vyom hoon, sun raha hoon.$taskPart Bolo, kya karna hai?"
+    }
+
+    /** X7: 2 minute khamoshi = Vyom khud casual baat karega. User bole to band (handleVoice* me cancel). */
+    private fun scheduleIdleCheckin() {
+        cancelIdleCheckin()
+        val r = Runnable {
+            idleCheckinRunnable = null
+            if (isDestroyed || isFinishing || !voiceLoopEnabled || voiceMuted || VyomWakeGate.ttsPlaying) return@Runnable
+            val pending = runCatching { tasksById.values.count { it.optString("status", "").lowercase() !in setOf("done", "completed", "failed", "cancelled") } }.getOrDefault(0)
+            val line = when {
+                pending > 0 -> "Waise, tumhare $pending kaam pending pade hain. Ek-ek karke niptaun, ya kuch aur chal raha hai dimaag me?"
+                else -> "Main yahin hoon. Bore ho rahe ho to batao — kuch interesting karte hain, gaana sunau ya koi kaam niptaun?"
+            }
+            idleCheckinCount++
+            idleCheckinSpeaking = true
+            speakReply(line) { idleCheckinSpeaking = false }
+        }
+        idleCheckinRunnable = r
+        mainHandler.postDelayed(r, 120_000L)
+    }
+
+    private fun cancelIdleCheckin() {
+        idleCheckinRunnable?.let { mainHandler.removeCallbacks(it) }
+        idleCheckinRunnable = null
+    }
+
     private fun toggleVoiceInput() {
         if (voiceLoopEnabled) {
             voiceLoopEnabled = false
@@ -7278,7 +7320,7 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Voice bubble needs \"Display over other apps\" — enable it in Settings > Orb overlay.", Toast.LENGTH_LONG).show()
         }
         if (::voiceTranscript.isInitialized) voiceTranscript.text = ""
-        speakReply("Haan, main sun raha hoon. Boliye.") {
+        speakReply(contextualGreeting()) {
             if (voiceLoopEnabled && !voiceMuted) startVoiceInput()
         }
     }
@@ -7436,6 +7478,7 @@ class MainActivity : Activity() {
 
     // X5: LiveSttCapture aur Google STT dono inhi handlers se guzarte hain (ek hi pipeline).
     private fun handleVoicePartial(partial: String) {
+        cancelIdleCheckin()
                 runOnUiThread {
                     if (liveCaptionsEnabled) liveCaptionView?.text = partial
                     if (voiceLoopEnabled && !voiceMuted && partial.isNotBlank()) {
@@ -7471,6 +7514,8 @@ class MainActivity : Activity() {
 
     private fun handleVoiceCommitted(rawRecognized: String) {
                 // H2a: fix STT app-name mishearings ("youbute" -> YouTube) before dispatch.
+                cancelIdleCheckin()
+                idleCheckinCount = 0
                 val recognized = VyomCommandFuzz.correct(rawRecognized, packageManager)
                 runOnUiThread {
                     if (liveCaptionsEnabled) liveCaptionView?.text = recognized
@@ -7811,6 +7856,7 @@ class MainActivity : Activity() {
                 if (voiceLoopEnabled && !voiceMuted) {
                     if (voiceStateMachine.state == VoiceState.SPEAKING) voiceStateMachine.speechFinished()
                     if (!listening) startVoiceInput()
+                    if (idleCheckinCount < 2) scheduleIdleCheckin()
                 }
             }
             return
@@ -7919,6 +7965,7 @@ class MainActivity : Activity() {
             if (cancel) speechRecognizer?.cancel() else speechRecognizer?.stopListening()
             speechRecognizer?.destroy()
         } catch (_: Exception) { }
+        cancelIdleCheckin()
         googleSttActive = false
         liveTtsText = ""
         speechRecognizer = null
