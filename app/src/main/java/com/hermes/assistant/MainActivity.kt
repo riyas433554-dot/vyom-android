@@ -185,7 +185,7 @@ class MainActivity : Activity() {
                 VoiceForegroundService.ACTION_SESSION_STOP -> if (voiceLoopEnabled) toggleVoiceInput()
                 VoiceForegroundService.ACTION_SESSION_MUTE -> if (voiceLoopEnabled) toggleVoiceMuteFromNotification()
                 VoiceForegroundService.ACTION_SESSION_CONTROL_STOP -> {
-                    engageControlKillSwitch("notification", recordAudit = false)
+                    engageControlKillSwitch("notification", recordAudit = false, tempSeconds = 120)
                 }
             }
         }
@@ -623,14 +623,8 @@ class MainActivity : Activity() {
             setTextColor(Color.LTGRAY)
             contentDescription = "Microphone status: off"
         }
-        voiceButton = Button(this).apply {
-            text = "🎙  BOLO — TAP KARKE BOLO"
-            textSize = 16f
-            contentDescription = "Bolo: tap karke Vyom se bolo"
-            setOnClickListener { toggleVoiceInput() }
-        }
+        // X12: bada BOLO button hata diya — neeche wala gol dock orb hi voice toggle hai
         chatPanel.addView(micIndicator, LinearLayout.LayoutParams(-1, dp(22)))
-        chatPanel.addView(voiceButton, LinearLayout.LayoutParams(-1, dp(64)))
         refreshReadyCard()
 
         tasksPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; clipChildren = false; clipToPadding = false }
@@ -730,10 +724,6 @@ class MainActivity : Activity() {
         settingsContent.addView(voiceRepliesButton, LinearLayout.LayoutParams(-1, dp(44)))
         // B4: five Vyom-curated voices — the owner only taps CHANGE.
         fun presetLabel(key: String) = when (key) {
-            "sherpa" -> "Hindi Offline"
-            "sherpa_calm" -> "Calm Hindi"
-            "sherpa_fast" -> "Energetic"
-            "studio" -> "Local Studio"
             "el_rachel" -> "Rachel"
             "el_adam" -> "Adam"
             "el_josh" -> "Josh"
@@ -750,20 +740,16 @@ class MainActivity : Activity() {
             setOnClickListener {
                 val labels = arrayOf(
                     "Vyom Auto — smart, language apne aap",
-                    "Hindi Offline — Sherpa natural",
-                    "Calm Hindi — dheere shaant (Sherpa)",
-                    "Energetic — tez tez (Sherpa)",
-                    "Local Studio — VoiceStudio on this phone",
                     "Rachel — meethi female (ElevenLabs)",
-                    "Adam — gehri male (ElevenLabs)",
-                    "Josh — narrator gehri (ElevenLabs)",
-                    "Elli — young female (ElevenLabs)",
-                    "Antoni — warm male (ElevenLabs)",
+                    "Adam — gehra male (ElevenLabs)",
+                    "Josh — casual male (ElevenLabs)",
+                    "Elli — halki female (ElevenLabs)",
+                    "Antoni — rich male (ElevenLabs)",
                     "Anime Cute — unchi cute (Android)",
                     "Bangla Dost — Bengali awaz (Android)",
-                    "Heavy — gehri bhari awaz (Android TTS)"
+                    "Heavy (deep) — bhari awaz (Android)"
                 )
-                val keys = arrayOf("auto", "sherpa", "sherpa_calm", "sherpa_fast", "studio", "el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni", "anime", "bn", "heavy")
+                val keys = arrayOf("auto", "el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni", "anime", "bn", "heavy")
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("Choose voice")
                     .setItems(labels) { _, which ->
@@ -836,13 +822,29 @@ class MainActivity : Activity() {
             }
         }, LinearLayout.LayoutParams(-1, dp(44)))
         settingsContent.addView(Button(this).apply {
-            text = "DOWNLOAD STT MODEL · 42 MB"
-            contentDescription = "Pre-download the offline speech model for the selected STT language"
+            fun sttModelReady(): Boolean {
+                val lp = secureVoicePrefs().getString("stt_language_code", "").orEmpty().lowercase()
+                val l = when { lp.startsWith("en") -> "en"; lp.startsWith("bn") -> "bn"; else -> "hi" }
+                return runCatching { VoskOfflineStt(this@MainActivity, l).isModelDownloaded() }.getOrDefault(false)
+            }
+            text = if (sttModelReady()) "DELETE STT MODEL · 42 MB" else "DOWNLOAD STT MODEL · 42 MB"
+            contentDescription = "Offline STT model: download if missing, delete if present"
             setOnClickListener {
                 val button = this
                 val langPref = secureVoicePrefs().getString("stt_language_code", "").orEmpty().lowercase()
                 val lang = when { langPref.startsWith("en") -> "en"; langPref.startsWith("bn") -> "bn"; else -> "hi" }
                 val langName = when (lang) { "en" -> "ENGLISH"; "bn" -> "BENGALI"; else -> "HINDI" }
+                if (sttModelReady()) {
+                    button.text = "DELETE HO RAHA HAI…"
+                    io.execute {
+                        runCatching { VoskOfflineStt(this@MainActivity, lang).deleteModel() }
+                        mainHandler.post {
+                            button.text = "DOWNLOAD STT MODEL · 42 MB"
+                            status.text = "Offline STT model delete ho gaya. Zaroorat pade to dobara download karo."
+                        }
+                    }
+                    return@setOnClickListener
+                }
                 button.text = "DOWNLOADING $langName STT…"
                 io.execute {
                     val ok = runCatching {
@@ -850,8 +852,8 @@ class MainActivity : Activity() {
                         try { stt.prepare { } } finally { stt.close() }
                     }.getOrDefault(false)
                     mainHandler.post {
-                        button.text = "DOWNLOAD STT MODEL · 42 MB"
-                        status.text = if (ok) "Offline $langName STT ready — bina net sunega." else "STT model download fail — net check karke dobara dabao."
+                        button.text = if (ok) "DELETE STT MODEL · 42 MB" else "DOWNLOAD STT MODEL · 42 MB"
+                        status.text = if (ok) "Offline $langName STT ready — bina net sunega. Button ab DELETE ban gaya hai." else "STT model download fail — net check karke dobara dabao."
                         if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = voiceProvider().status()
                     }
                 }
@@ -2030,20 +2032,6 @@ class MainActivity : Activity() {
         content.addView(quickRow, LinearLayout.LayoutParams(-1, -2))
         // X4: dusri quick row — roz ke kaam ek tap par (Bolo, voice download, orb).
         val quickRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        quickRow2.addView(quickCard("🎙 Bolo", "Tap karke bolo") { showTab(false); toggleVoiceInput() },
-            LinearLayout.LayoutParams(0, dp(64), 1f).apply { marginEnd = dp(5) })
-        quickRow2.addView(quickCard("Awaaz download", "Hindi+English voice") {
-            val provider = voiceProvider()
-            if (provider is SherpaTtsProvider) {
-                Toast.makeText(this@MainActivity, "Voice download shuru — Settings me % dikhega", Toast.LENGTH_LONG).show()
-                provider.prefetch({ message ->
-                    refreshReadyCard()
-                    Toast.makeText(this@MainActivity, "Voice check: " + message, Toast.LENGTH_LONG).show()
-                })
-            } else {
-                Toast.makeText(this@MainActivity, "Pehle Settings me VOICE ko Vyom Auto/Hindi Offline set karo", Toast.LENGTH_LONG).show()
-            }
-        }, LinearLayout.LayoutParams(0, dp(64), 1f).apply { marginEnd = dp(5) })
         quickRow2.addView(quickCard("Orb ON/OFF", if (VyomOrbService.running) "Abhi ON hai" else "Abhi OFF hai") {
             toggleOrbOverlay()
             refreshReadyCard()
@@ -2386,9 +2374,11 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun engageControlKillSwitch(source: String, recordAudit: Boolean = true) {
+    private fun engageControlKillSwitch(source: String, recordAudit: Boolean = true, tempSeconds: Int = 0) {
         controlKillSwitch = true
-        controlPrefs.edit().putBoolean("kill_switch", true).apply()
+        // X12: orb/notification STOP temporary hai — 2 minute me khud khul jayega, trap khatam
+        controlPrefs.edit().putBoolean("kill_switch", true)
+            .putLong("kill_switch_until", if (tempSeconds > 0) System.currentTimeMillis() + tempSeconds * 1000L else 0L).apply()
         uiAgentGeneration = UiAgentPolicy.invalidateGeneration(uiAgentGeneration)
         shizukuShellClient?.cancelAll()
         VyomAccessibilityService.current()?.hideAgentOverlay()
@@ -2397,16 +2387,21 @@ class MainActivity : Activity() {
         if (::controlNotice.isInitialized) controlNotice.text = "STOP CONTROL is ON. Device actions are disabled until resumed."
     }
 
+    /** X12: STOP lock kholne ka ek hi raasta — panel, user-unlock phrase, sab yahi se. */
+    private fun liftControlStop(reason: String) {
+        controlKillSwitch = false
+        controlPrefs.edit().putBoolean("kill_switch", false).putLong("kill_switch_until", 0L).apply()
+        logControlAction("RESUME CONTROL", "enabled", reason)
+        updateHomeOrbState()
+        if (::controlNotice.isInitialized) controlNotice.text = "Device actions resumed."
+    }
+
     private fun activateControlKillSwitch() {
         engageControlKillSwitch("app")
         AlertDialog.Builder(this).setTitle("Control stopped")
             .setMessage("All device actions are disabled. Resume only when safe.")
             .setPositiveButton("RESUME CONTROL") { _, _ ->
-                controlKillSwitch = false
-                controlPrefs.edit().putBoolean("kill_switch", false).apply()
-                logControlAction("RESUME CONTROL", "enabled", "app")
-                updateHomeOrbState()
-                if (::controlNotice.isInitialized) controlNotice.text = "Device actions resumed."
+                liftControlStop("app")
             }
             .setNegativeButton("Keep stopped", null)
             .show()
@@ -3375,7 +3370,7 @@ class MainActivity : Activity() {
             appAccessMasterEnabled = appAccess.masterEnabled,
             enabledAppCount = uiAgentAllowedApps().size,
             plannerConfigured = secureVoicePrefs().getString("nvidia_api_key", "").orEmpty().isNotBlank(),
-            stopControlEnabled = controlKillSwitch || controlPrefs.getBoolean("kill_switch", false),
+            stopControlEnabled = stopped,
             powerModeLevel2 = powerModeLevel2
         )
     }
@@ -4115,8 +4110,21 @@ class MainActivity : Activity() {
         }
     }
 
+    // X12: STOP lock unlock phrases — "haan karne do / okay / chalao" sunte hi code turant unlock karega
+    private val CONTROL_UNLOCK_PATTERN = Regex("(?:^|\\s)(haan|han|ok|okay|yes|start|chalao|chalu|resume|unlock|allow)(?:\\s|[.,!?]|$)|karne do|kar do|control on|lock kholo|हां|हाँ|चलाओ|चालू|शुरू करो|करने दो|कर दो")
     private val autonomy get() = Autonomy.restore(settingsPrefs.getString("owner_autonomy", null))
-    private val stopped get() = controlKillSwitch || controlPrefs.getBoolean("kill_switch", false)
+    private val stopped: Boolean get() {
+        val flagged = controlKillSwitch || controlPrefs.getBoolean("kill_switch", false)
+        if (!flagged) return false
+        val until = controlPrefs.getLong("kill_switch_until", 0L)
+        if (until > 0L && System.currentTimeMillis() > until) {
+            controlKillSwitch = false
+            controlPrefs.edit().putBoolean("kill_switch", false).putLong("kill_switch_until", 0L).apply()
+            mainHandler.post { updateHomeOrbState() }
+            return false
+        }
+        return true
+    }
     private val sendTrace = ArrayDeque<String>()
     // F2 (owner): SMS/call limits removed — daily quotas unlimited, cooldown off.
     // G4 new-number CONFIRM and STOP remain enforced inside TelecomSafetyPolicy.decide().
@@ -5851,6 +5859,10 @@ class MainActivity : Activity() {
         chatWasAtBottom = true
         persistChatMessages()
         renderChatMessages()
+        // X12: STOP lock me user unlock bole to turant kholo aur usi message ko aage badhao
+        if (stopped && message.length <= 80 && CONTROL_UNLOCK_PATTERN.containsMatchIn(message.lowercase())) {
+            liftControlStop("user-unlock")
+        }
         if (consumed == null && dispatchDeviceAction(message, "chat", requestId) { reply ->
                 item.state = "done"; item.reply = reply
                 persistChatMessages(); renderChatMessages()
@@ -6358,6 +6370,21 @@ class MainActivity : Activity() {
                     active = { !isDestroyed && (!tools || (generation == uiAgentGeneration && !stopped)) },
                     onLimit = { runOnUiThread { status.text = "NVIDIA limit reached • backing off" } })
                 var spokenUpTo = 0
+                if (voiceLoopEnabled && !voiceMuted) {
+                    // X12: pehla vakya 1.5s me na aaye (bada sawal/tool) to chhota filler — live jhalak
+                    val filler = Runnable {
+                        if (!isDestroyed && spokenUpTo == 0 && liveSentenceQueue.isEmpty() && !liveSentenceTtsPlaying && voiceLoopEnabled && !voiceMuted) {
+                            runCatching {
+                                val ttsEngine = textToSpeech ?: return@runCatching
+                                ttsEngine.language = java.util.Locale("hi", "IN")
+                                ttsEngine.setSpeechRate(1.05f)
+                                ttsEngine.setPitch(1.0f)
+                                ttsEngine.speak("Hmm, ek second — soch raha hoon.", TextToSpeech.QUEUE_ADD, null, "vyom-filler-" + System.currentTimeMillis())
+                            }
+                        }
+                    }
+                    mainHandler.postDelayed(filler, 1500)
+                }
                 val response = try {
                     // M3: attached-file turns seed the model pick with the full prompt so
                     // BrainPolicy.model() selects ULTRA (code analysis) deterministically.
@@ -6376,6 +6403,15 @@ class MainActivity : Activity() {
                                         val c = partial[i]
                                         val boundary = c == '.' || c == '!' || c == '?' || c == '\n' || c == '।'
                                         if (boundary && (i + 1 >= partial.length || partial[i + 1].isWhitespace())) { end = i; break }
+                                    }
+                                    if (end < 0 && partial.length - spokenUpTo >= 70) {
+                                        // X12: pehla tukda jaldi bolo — comma/space par flush, poora vakya ka intezaar nahi
+                                        var cut = -1
+                                        for (ci in partial.length - 1 downTo spokenUpTo + 40) {
+                                            val ch = partial[ci]
+                                            if (ch == ',' || ch == ' ' || ch == '।') { cut = ci; break }
+                                        }
+                                        if (cut > spokenUpTo) end = cut
                                     }
                                     if (end >= 0) {
                                         val sentence = partial.substring(spokenUpTo, end + 1).trim()
@@ -7239,9 +7275,9 @@ class MainActivity : Activity() {
 
     private fun voiceProvider(): TtsProvider {
         val prefs = secureVoicePrefs()
-        val preset = prefs.getString("tts_voice_preset", "auto") ?: "auto"
+        val preset = (prefs.getString("tts_voice_preset", "auto") ?: "auto").let { if (it in setOf("sherpa", "sherpa_calm", "sherpa_fast", "studio")) "auto" else it } // X12: purane sherpa presets auto par map
         // X10: 13 voice presets — har preset ka asal base alag (speed/pitch/locale/EL voice)
-        val sherpaSpeed = when (preset) { "sherpa_calm" -> 0.9f; "sherpa_fast" -> 1.18f; else -> 1.0f }
+        // X12: sherpa presets hata diye — robotic local voice khatam
         val androidFallback = AndroidTtsProvider(textToSpeech,
             pitch = when (preset) { "heavy" -> 0.72f; "anime" -> 1.35f; else -> 1.0f },
             rate = if (preset == "anime") 1.25f else 1.12f,
@@ -7254,22 +7290,12 @@ class MainActivity : Activity() {
         if (preset.startsWith("el_")) ElevenLabsVoices.resolveAsync(this, prefs.getString("elevenlabs_api_key", "").orEmpty(), preset)
         val elevenLabs = ElevenLabsTtsProvider(this, prefs.getString("elevenlabs_api_key", "").orEmpty(),
             elevenLabsId, androidFallback)
-        // B4: the local VoiceStudio URL is Vyom's own default — no settings field.
-        val voiceStudioBase = prefs.getString("voicestudio_base_url", "").orEmpty().trim()
-            .ifBlank { "http://127.0.0.1:3900" }
-        val voiceStudio = VoiceStudioTtsProvider(
-            this, voiceStudioBase,
-            prefs.getString("voicestudio_model", "").orEmpty(),
-            prefs.getString("voicestudio_voice", "").orEmpty(),
-            elevenLabs
-        )
+        // X12: VoiceStudio (127.0.0.1:3900 — phone par server hi nahi) hata diya
         return when (preset) {
-            "sherpa", "sherpa_calm", "sherpa_fast" -> cachedSherpaTts ?: SherpaTtsProvider(this, androidFallback, sherpaSpeed).also { cachedSherpaTts = it }
-            "studio" -> voiceStudio
             "el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni" -> elevenLabs
             "anime", "bn", "heavy" -> androidFallback
-            // V2: Sherpa first — it self-routes Devanagari text and passes everything else down.
-            else -> cachedSherpaTts ?: SherpaTtsProvider(this, voiceStudio).also { cachedSherpaTts = it }
+            // X12: auto = ElevenLabs (key + resolved voice) warna Android natural — sherpa chain khatam
+            else -> if (prefs.getString("elevenlabs_api_key", "").orEmpty().isNotBlank() && elevenLabsId.isNotBlank()) elevenLabs else androidFallback
         }
     }
 
@@ -7811,7 +7837,6 @@ class MainActivity : Activity() {
             speechRecognizer = recognizer
             googleSttActive = true
             listening = true
-            if (::voiceButton.isInitialized) voiceButton.text = "STOP LISTENING"
             if (::micIndicator.isInitialized) micIndicator.text = "SUN RAHA HOON — GOOGLE STT"
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {}
@@ -7928,7 +7953,6 @@ class MainActivity : Activity() {
             startGoogleStt()
             return
         }
-        voiceButton.text = "STOP LISTENING"
         micIndicator.text = "MIC STARTING — LIVE STT"
         liveSttCapture = LiveSttCapture(
             context = this,
@@ -8191,7 +8215,6 @@ class MainActivity : Activity() {
         googleSttActive = false
         liveTtsText = ""
         speechRecognizer = null
-        if (::voiceButton.isInitialized) voiceButton.text = "🎙  BOLO — TAP KARKE BOLO"
         if (updateStatus && ::micIndicator.isInitialized) {
             micIndicator.text = if (voiceMuted) "MIC MUTED" else "MIC OFF"
             micIndicator.contentDescription = if (voiceMuted) "Microphone status: muted" else "Microphone status: off"
@@ -8230,18 +8253,17 @@ class MainActivity : Activity() {
 
     /** X2: orb STOP — direct, bina dialog/activity ke: kill-switch + voice/TTS band. Hamesha local. */
     private fun orbStopDirect() {
-        engageControlKillSwitch("orb")
+        engageControlKillSwitch("orb", tempSeconds = 120)
         stopVoiceInput(true, false)
         try { voiceTtsProvider?.stop() } catch (_: Exception) { }
         updateHomeOrbState()
-        if (::controlNotice.isInitialized) controlNotice.text = "STOP CONTROL ON (orb). Device actions band hain — Resume Vyom app se karo."
+        if (::controlNotice.isInitialized) controlNotice.text = "STOP CONTROL ON (orb). 2 minute me khud khulega — ya bolo: haan karne do."
     }
 
     /** X2: orb Bolo — jahan ho wahi se sunna shuru (instance zinda ho to app foreground nahi aata). */
     private fun orbStartVoiceDirect() {
         if (!voiceLoopEnabled) {
             voiceLoopEnabled = true
-            runCatching { voiceButton.text = "STOP LISTENING" }
         }
         startVoiceInput()
     }

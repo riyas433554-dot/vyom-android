@@ -39,6 +39,14 @@ internal class VoskOfflineStt(private val context: Context, private val lang: St
     private fun modelComplete(root: File): Boolean =
         File(root, "am").isDirectory && File(root, "conf/mfcc.conf").isFile && File(root, "graph").isDirectory
 
+    /** X12: Settings download button ke liye — model hai ya nahi, aur saaf delete. */
+    fun isModelDownloaded(): Boolean = modelComplete(File(context.filesDir, modelDirName))
+
+    fun deleteModel() {
+        runCatching { close() }
+        File(context.filesDir, modelDirName).deleteRecursively()
+    }
+
     override fun prepare(onStatus: (String) -> Unit): Boolean {
         return try {
             val root = File(context.filesDir, modelDirName)

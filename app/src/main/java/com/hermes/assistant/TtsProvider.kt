@@ -128,7 +128,7 @@ class AndroidTtsProvider(private val engine: TextToSpeech?, private val pitch: F
         if (tts == null) { onError("Android TTS unavailable"); return }
         val fullText = text.trim()
         if (fullText.isBlank()) { onComplete(); return }
-        val sentenceEnd = Regex("(?<=[.!?。！？])\\s+").find(fullText)
+        val sentenceEnd = Regex("(?<=[.!?।。！？])\\s+").find(fullText)
         val chunk = if (sentenceEnd != null && sentenceEnd.range.first in 1..700) fullText.substring(0, sentenceEnd.range.first).trim() else fullText.take(700)
         val remaining = fullText.removePrefix(chunk).trim()
         // G2: pick the engine voice by script — Devanagari->Hindi, Bengali->Bengali,
@@ -165,6 +165,9 @@ class ElevenLabsTtsProvider(
 ) : TtsProvider {
     private val executor = Executors.newSingleThreadExecutor()
     @Volatile private var player: MediaPlayer? = null
+    private val prefetchLock = Any()
+    private var prefetchedFor: String? = null
+    private var prefetchedFile: File? = null
     @Volatile private var stopped = false
     @Volatile private var activeConnection: HttpURLConnection? = null
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -195,69 +198,116 @@ class ElevenLabsTtsProvider(
             fallback.speak(text, onComplete) { onError("Android TTS failed: $it") }
             return
         }
+        val fullText = text.trim()
+        if (fullText.isEmpty()) { onComplete(); return }
         stopped = false
         executor.execute {
-            var connection: HttpURLConnection? = null
             try {
-                connection = (URL("https://api.elevenlabs.io/v1/text-to-speech/" + java.net.URLEncoder.encode(voiceId, "UTF-8")).openConnection() as HttpURLConnection).apply {
-                    activeConnection = this
-                    requestMethod = "POST"
-                    connectTimeout = 12000
-                    readTimeout = 30000
-                    doOutput = true
-                    setRequestProperty("xi-api-key", apiKey)
-                    setRequestProperty("Content-Type", "application/json")
-                    setRequestProperty("Accept", "audio/mpeg")
-                }
-                // Request and play one sentence at a time. This reduces first-audio latency
-                // and keeps each provider request bounded instead of waiting on a full reply.
-                val fullText = text.trim()
-                val sentenceEnd = Regex("(?<=[.!?。！？])\\s+").find(fullText)
-                val safeText = if (sentenceEnd != null && sentenceEnd.range.first in 1..700) {
-                    fullText.substring(0, sentenceEnd.range.first).trim()
-                } else {
-                    fullText.take(700)
-                }
-                val remainingText = fullText.removePrefix(safeText).trim()
-                val payload = org.json.JSONObject().put("text", safeText).put("model_id", "eleven_multilingual_v2")
-                    .put("voice_settings", org.json.JSONObject().put("stability", 0.5).put("similarity_boost", 0.75))
-                connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                if (connection.responseCode !in 200..299) throw IllegalStateException("ElevenLabs HTTP ${connection.responseCode}")
-                val audioFile = File(context.cacheDir, "vyom-voice-${System.nanoTime()}.mp3")
-                connection.inputStream.use { input -> audioFile.outputStream().use { output -> input.copyTo(output) } }
-                if (stopped) { audioFile.delete(); return@execute }
-                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    if (stopped) { audioFile.delete(); return@post }
-                    try {
-                        if (!requestAudioFocus()) throw IllegalStateException("Audio focus unavailable")
-                        player?.release()
-                        player = MediaPlayer().apply {
-                            setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                            setDataSource(audioFile.absolutePath)
-                            setOnCompletionListener {
-                                release(); player = null; audioFile.delete(); abandonAudioFocus()
-                                if (!stopped && remainingText.isNotBlank()) {
-                                    speak(remainingText, onComplete, onError)
-                                } else onComplete()
-                            }
-                            setOnErrorListener { mp, _, _ -> mp.release(); player = null; audioFile.delete(); abandonAudioFocus(); onError("ElevenLabs playback failed"); true }
-                            prepare()
-                            start()
-                        }
-                    } catch (_: Exception) { audioFile.delete(); fallback.speak(text, onComplete) { onError(it) } }
-                }
+                val segment = firstSegment(fullText)
+                val remaining = fullText.removePrefix(segment).trim()
+                var file = takePrefetch(fullText)
+                if (file == null || !file.exists()) file = generateSegment(segment)
+                if (file == null || !file.exists()) throw IllegalStateException("ElevenLabs generate failed")
+                if (stopped) { file.delete(); return@execute }
+                playSegment(file, remaining, fullText, onComplete, onError)
             } catch (e: Exception) {
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
                     if (!stopped) fallback.speak(text, onComplete) { onError("ElevenLabs failed; Android TTS failed: $it") }
                 }
-            } finally {
-                connection?.disconnect()
-                if (activeConnection === connection) activeConnection = null
             }
         }
     }
+
+    // X12: agla vakya pehle se bana kar rakho — beech me gap nahi aayega, baat live lagegi
+    override fun prepareAhead(text: String) {
+        val t = text.trim()
+        if (t.isEmpty() || apiKey.isBlank() || voiceId.isBlank()) return
+        synchronized(prefetchLock) {
+            if (prefetchedFor == t) return
+            prefetchedFor = t
+            prefetchedFile?.delete()
+            prefetchedFile = null
+        }
+        executor.execute {
+            val file = generateSegment(firstSegment(t)) ?: return@execute
+            synchronized(prefetchLock) {
+                if (prefetchedFor == t && !stopped) { prefetchedFile?.delete(); prefetchedFile = file }
+                else file.delete()
+            }
+        }
+    }
+
+    private fun firstSegment(t: String): String {
+        val end = Regex("(?<=[.!?।。！？])\\s+").find(t)
+        return if (end != null && end.range.first in 1..700) t.substring(0, end.range.first).trim() else t.take(700)
+    }
+
+    private fun takePrefetch(fullText: String): File? = synchronized(prefetchLock) {
+        if (prefetchedFor == fullText.trim()) {
+            val f = prefetchedFile
+            prefetchedFile = null
+            prefetchedFor = null
+            f
+        } else null
+    }
+
+    private fun generateSegment(segment: String): File? {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL("https://api.elevenlabs.io/v1/text-to-speech/" + java.net.URLEncoder.encode(voiceId, "UTF-8")).openConnection() as HttpURLConnection).apply {
+                activeConnection = this
+                requestMethod = "POST"
+                connectTimeout = 12000
+                readTimeout = 30000
+                doOutput = true
+                setRequestProperty("xi-api-key", apiKey)
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Accept", "audio/mpeg")
+            }
+            // X12: stability 0.42 — thoda zyada expression/emotion, flat robotic kam
+            val payload = org.json.JSONObject().put("text", segment).put("model_id", "eleven_multilingual_v2")
+                .put("voice_settings", org.json.JSONObject().put("stability", 0.42).put("similarity_boost", 0.75))
+            connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            if (connection.responseCode !in 200..299) null else {
+                val audioFile = File(context.cacheDir, "vyom-voice-" + System.nanoTime() + ".mp3")
+                connection.inputStream.use { input -> audioFile.outputStream().use { output -> input.copyTo(output) } }
+                audioFile
+            }
+        } catch (_: Exception) { null }
+        finally {
+            connection?.disconnect()
+            if (activeConnection === connection) activeConnection = null
+        }
+    }
+
+    private fun playSegment(file: File, remaining: String, fullText: String, onComplete: () -> Unit, onError: (String) -> Unit) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            if (stopped) { file.delete(); return@post }
+            try {
+                if (!requestAudioFocus()) throw IllegalStateException("Audio focus unavailable")
+                player?.release()
+                player = MediaPlayer().apply {
+                    setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                    setDataSource(file.absolutePath)
+                    setOnCompletionListener {
+                        release(); player = null; file.delete(); abandonAudioFocus()
+                        if (!stopped && remaining.isNotBlank()) speak(remaining, onComplete, onError)
+                        else onComplete()
+                    }
+                    setOnErrorListener { mp, _, _ -> mp.release(); player = null; file.delete(); abandonAudioFocus(); onError("ElevenLabs playback failed"); true }
+                    prepare()
+                    start()
+                }
+            } catch (_: Exception) {
+                file.delete()
+                fallback.speak(fullText, onComplete) { onError(it) }
+            }
+        }
+    }
+
     override fun stop() {
         stopped = true
+        synchronized(prefetchLock) { prefetchedFor = null; prefetchedFile?.delete(); prefetchedFile = null }
         try { activeConnection?.disconnect() } catch (_: Exception) {}
         activeConnection = null
         fallback.stop()
