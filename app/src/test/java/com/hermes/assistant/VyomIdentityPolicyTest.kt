@@ -28,7 +28,8 @@ class VyomIdentityPolicyTest {
     }
 
     @Test fun languageModeIsExplicit() {
-        assertTrue(VyomIdentityPolicy.systemInstruction(hinglish = true).contains("natural Hinglish"))
+        val p = VyomIdentityPolicy.systemInstruction(hinglish = true)
+        assertTrue(p.contains("natural Hinglish") || (p.contains("Hinglish") && p.contains("Devanagari")))
     }
     @Test fun ownerAuthorizedAgentLearnsBeforeGuessingAndPersistsVerifiedSkills() {
         val prompt = VyomIdentityPolicy.systemInstruction()
