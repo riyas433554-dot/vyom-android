@@ -42,4 +42,21 @@ class TtsTextSanitizerTest {
     @Test fun markdownStillStripped() {
         assertEquals("ठीक है YouTube खोल रहा हूँ", TtsTextSanitizer.clean("ठीक है **YouTube** खोल रहा हूँ"))
     }
+
+    @Test fun emojiNeverReadAloud() {
+        val out = TtsTextSanitizer.clean("वाह 😂 क्या बात है 🔥")
+        assertFalse(out, out.contains("😂"))
+        assertTrue(out, out.contains("वाह") && out.contains("क्या बात है"))
+    }
+
+    @Test fun emoticonsStripped() {
+        val out = TtsTextSanitizer.clean("ठीक है :) YouTube खोल रहा हूँ XD")
+        assertFalse(out, out.contains(":)"))
+        assertTrue(out, out.contains("YouTube"))
+    }
+
+    @Test fun stageDirectionsRemovedContentKept() {
+        assertEquals("वह बोला ठीक है", TtsTextSanitizer.clean("वह (हसते हुए) बोला ठीक है"))
+        assertTrue(TtsTextSanitizer.clean("कीमत (500 रुपये) में है").contains("पाँच सौ रुपये"))
+    }
 }

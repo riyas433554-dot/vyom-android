@@ -5,10 +5,11 @@ package com.hermes.assistant
  *
  * Sirf silence timer kaafi nahi — vakya ka aakhri shabd batata hai user ruk gaya
  * ya soch raha hai:
- *  - COMPLETE_TAIL verb (kholo/dikhao/karo/hai...) -> 550ms khamoshi par commit (instant feel)
+ *  - COMPLETE_TAIL verb (kholo/dikhao/karo/hai...) -> 500ms khamoshi par commit (instant feel)
+ *  - vakya bindu/?/! par khatam -> 350ms (sabse tez); trailing comma -> adhoora hi samjho
  *  - INCOMPLETE_TAIL (aur/lekin/ki/ka/ke/ko/se/mein/par...) -> 2000ms tak wait (beech wala pause)
- *  - baaki -> 900ms default
- * Saath me partial 250ms se sthir ho (textStable) tabhi commit — badalte hue partial par nahi.
+ *  - baaki -> 800ms default
+ * Saath me partial 200ms se sthir ho (textStable) tabhi commit — badalte hue partial par nahi.
  * Min boli 250ms (khans/click drop), max utterance 15s (stuck mic se bachav).
  * isFinal (recognizer ne khud final diya) ho to 250ms khamoshi par turant commit.
  *
@@ -16,17 +17,18 @@ package com.hermes.assistant
  */
 internal class EndpointDetector(
     private val minSpeechMs: Long = 250L,
-    private val defaultSilenceMs: Long = 900L,
-    private val completeSilenceMs: Long = 550L,
+    private val defaultSilenceMs: Long = 800L,
+    private val completeSilenceMs: Long = 500L,
     private val incompleteSilenceMs: Long = 2000L,
-    private val stableMs: Long = 250L,
-    private val maxUtteranceMs: Long = 15_000L
+    private val stableMs: Long = 200L,
+    private val maxUtteranceMs: Long = 15_000L,
+    private val sentenceSilenceMs: Long = 350L
 ) {
     private var speechStartedAt = 0L
     private var lastSpeechAt = 0L
     private var currentText = ""
     private var lastPartialChangeAt = 0L
-    /** X7: 350ms stable + adhoora tail nahi = vakya pakka. Iske baad recognizer ko
+    /** X7/X10: 300ms stable + adhoora tail nahi = vakya pakka. Iske baad recognizer ko
      *  aage ka audio mat bhejo — warna jawab ke intezaar me extra shabd jud jaate hain. */
     var eagerCandidate = false
         private set
@@ -60,12 +62,17 @@ internal class EndpointDetector(
         val need = silenceNeedFor(currentText)
         val textStable = currentText.isBlank() || lastPartialChangeAt == 0L ||
             nowMs - lastPartialChangeAt >= stableMs
-        eagerCandidate = silence >= 350L && textStable &&
+        eagerCandidate = silence >= 300L && textStable &&
             normalize(currentText).substringAfterLast(' ') !in INCOMPLETE_TAIL
         return silence >= need && textStable
     }
 
     private fun silenceNeedFor(text: String): Long {
+        // X10 (owner report): bindu/?/! = vakya pura -> turant (350ms, extra shabd nahi);
+        // trailing comma = vakya adhoora -> sochne ka poora time (2000ms)
+        val trimmed = text.trim()
+        if (trimmed.endsWith(',')) return incompleteSilenceMs
+        if (trimmed.isNotEmpty() && trimmed.last() in PUNCT_END) return sentenceSilenceMs
         val tail = normalize(text).substringAfterLast(' ')
         return when (tail) {
             in INCOMPLETE_TAIL -> incompleteSilenceMs
@@ -87,6 +94,8 @@ internal class EndpointDetector(
             "band", "do", "stop", "please",
             "खोलो", "दिखाओ", "करो", "बताओ", "चलाओ", "भेजो", "बजाओ", "है", "हैं", "बंद", "रोको", "दो"
         )
+
+        private val PUNCT_END = setOf('.', '!', '?', '।', '…')
 
         fun isSemanticallyComplete(text: String): Boolean {
             val normalized = normalize(text)

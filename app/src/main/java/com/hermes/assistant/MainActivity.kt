@@ -725,9 +725,16 @@ class MainActivity : Activity() {
         // B4: five Vyom-curated voices — the owner only taps CHANGE.
         fun presetLabel(key: String) = when (key) {
             "sherpa" -> "Hindi Offline"
+            "sherpa_calm" -> "Calm Hindi"
+            "sherpa_fast" -> "Energetic"
             "studio" -> "Local Studio"
             "el_rachel" -> "Rachel"
             "el_adam" -> "Adam"
+            "el_josh" -> "Josh"
+            "el_elli" -> "Elli"
+            "el_antoni" -> "Antoni"
+            "anime" -> "Anime Cute"
+            "bn" -> "Bangla Dost"
             "heavy" -> "Heavy (deep)"
             else -> "Vyom Auto"
         }
@@ -736,18 +743,26 @@ class MainActivity : Activity() {
             contentDescription = "Change Vyom voice preset"
             setOnClickListener {
                 val labels = arrayOf(
-                    "Vyom Auto — full chain, Vyom chooses",
-                    "Hindi Offline — Sherpa, works without net",
+                    "Vyom Auto — smart, language apne aap",
+                    "Hindi Offline — Sherpa natural",
+                    "Calm Hindi — dheere shaant (Sherpa)",
+                    "Energetic — tez tez (Sherpa)",
                     "Local Studio — VoiceStudio on this phone",
-                    "Rachel — ElevenLabs",
-                    "Adam — ElevenLabs",
+                    "Rachel — meethi female (ElevenLabs)",
+                    "Adam — gehri male (ElevenLabs)",
+                    "Josh — narrator gehri (ElevenLabs)",
+                    "Elli — young female (ElevenLabs)",
+                    "Antoni — warm male (ElevenLabs)",
+                    "Anime Cute — unchi cute (Android)",
+                    "Bangla Dost — Bengali awaz (Android)",
                     "Heavy — gehri bhari awaz (Android TTS)"
                 )
-                val keys = arrayOf("auto", "sherpa", "studio", "el_rachel", "el_adam", "heavy")
+                val keys = arrayOf("auto", "sherpa", "sherpa_calm", "sherpa_fast", "studio", "el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni", "anime", "bn", "heavy")
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("Choose voice")
                     .setItems(labels) { _, which ->
                         secureVoicePrefs().edit().putString("tts_voice_preset", keys[which]).apply()
+                        cachedSherpaTts = null // X10: naye preset ka speed turant lagu ho
                         text = "VOICE: " + presetLabel(keys[which])
                         if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = voiceProvider().status()
                     }
@@ -7198,10 +7213,18 @@ class MainActivity : Activity() {
     private fun voiceProvider(): TtsProvider {
         val prefs = secureVoicePrefs()
         val preset = prefs.getString("tts_voice_preset", "auto") ?: "auto"
-        val androidFallback = AndroidTtsProvider(textToSpeech, if (preset == "heavy") 0.72f else 1.0f)
+        // X10: 13 voice presets — har preset ka asal base alag (speed/pitch/locale/EL voice)
+        val sherpaSpeed = when (preset) { "sherpa_calm" -> 0.9f; "sherpa_fast" -> 1.18f; else -> 1.0f }
+        val androidFallback = AndroidTtsProvider(textToSpeech,
+            pitch = when (preset) { "heavy" -> 0.72f; "anime" -> 1.35f; else -> 1.0f },
+            rate = if (preset == "anime") 1.25f else 1.12f,
+            forcedLocale = if (preset == "bn") java.util.Locale("bn", "IN") else null)
         val elevenLabsId = when (preset) {
             "el_rachel" -> "21m00Tcm4TlvDq8ikWAM"
             "el_adam" -> "pNInz6obpgDQGcFmaJgB"
+            "el_josh" -> "TxGEqn83IcHtq56uJMVL"
+            "el_elli" -> "MF3mGyEYCl7XYWbV9V6O"
+            "el_antoni" -> "ErXwobaYiN019PkySvjV"
             else -> prefs.getString("elevenlabs_voice_id", "").orEmpty()
         }
         val elevenLabs = ElevenLabsTtsProvider(this, prefs.getString("elevenlabs_api_key", "").orEmpty(),
@@ -7216,10 +7239,10 @@ class MainActivity : Activity() {
             elevenLabs
         )
         return when (preset) {
-            "sherpa" -> cachedSherpaTts ?: SherpaTtsProvider(this, androidFallback).also { cachedSherpaTts = it }
+            "sherpa", "sherpa_calm", "sherpa_fast" -> cachedSherpaTts ?: SherpaTtsProvider(this, androidFallback, sherpaSpeed).also { cachedSherpaTts = it }
             "studio" -> voiceStudio
-            "el_rachel", "el_adam" -> elevenLabs
-            "heavy" -> androidFallback
+            "el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni" -> elevenLabs
+            "anime", "bn", "heavy" -> androidFallback
             // V2: Sherpa first — it self-routes Devanagari text and passes everything else down.
             else -> cachedSherpaTts ?: SherpaTtsProvider(this, voiceStudio).also { cachedSherpaTts = it }
         }
@@ -7237,6 +7260,7 @@ class MainActivity : Activity() {
             // X5: TTS fail ab chhupta nahi — screen par dikhega (GPT spec §10E)
             runOnUiThread {
                 VyomWakeGate.ttsPlaying = false; liveTtsText = ""
+                VyomOrbService.pushMood(3, 2500)
                 if (::micIndicator.isInitialized) micIndicator.text = "VOICE ERROR: " + error.take(70)
                 if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = "Voice error: " + error.take(120)
                 onComplete?.invoke()
@@ -7288,6 +7312,7 @@ class MainActivity : Activity() {
                     if (candidate.type == ProactivityPolicy.Type.BATTERY) store.markBatteryWarned(now)
                     store.recordSpoken(candidate.type, now)
                     proactiveSpeakingType = candidate.type
+                    VyomOrbService.pushMood(2, 3000)
                     idleCheckinCount++
                     idleCheckinSpeaking = true
                     speakReply(line) {
@@ -7479,6 +7504,7 @@ class MainActivity : Activity() {
             openingLine = if (greetedThisLaunch) "Haan, sun raha hoon. Bolo." else contextualGreeting().also { greetedThisLaunch = true }
         }
         val finalLine = openingLine ?: "Haan, sun raha hoon. Bolo."
+        VyomOrbService.pushMood(2, 2500)
         speakReply(finalLine) {
             proactiveSpeakingType = null
             if (voiceLoopEnabled && !voiceMuted) startVoiceInput()

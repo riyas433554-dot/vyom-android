@@ -17,12 +17,12 @@ class EndpointDetectorTest {
         return commit
     }
 
-    @Test fun completeVerbCommitsAfter550msSilence() {
+    @Test fun completeVerbCommitsAfter500msSilence() {
         val d = EndpointDetector()
         feed(d, 0, 900, true, "YouTube kholo aur trending videos dikhao")
-        // tail = "dikhao" (complete verb) -> 550ms khamoshi par commit (aakhri speech frame 900)
-        assertFalse(feed(d, 1000, 1400, false, "YouTube kholo aur trending videos dikhao"))
-        assertTrue(feed(d, 1500, 1600, false, "YouTube kholo aur trending videos dikhao"))
+        // tail = "dikhao" (complete verb) -> 500ms khamoshi par commit (aakhri speech frame 900)
+        assertFalse(feed(d, 1000, 1300, false, "YouTube kholo aur trending videos dikhao"))
+        assertTrue(feed(d, 1400, 1500, false, "YouTube kholo aur trending videos dikhao"))
     }
 
     @Test fun incompleteEndingWaitsFull2000ms() {
@@ -32,11 +32,11 @@ class EndpointDetectorTest {
         assertTrue("2000ms khamoshi par pakka commit", feed(d, 2900, 3000, false, "YouTube kholo aur"))
     }
 
-    @Test fun defaultTailWaits900ms() {
+    @Test fun defaultTailWaits800ms() {
         val d = EndpointDetector()
         feed(d, 0, 900, true, "volume kam karo abhi")
-        assertFalse(feed(d, 1000, 1700, false, "volume kam karo abhi"))
-        assertTrue(feed(d, 1800, 1900, false, "volume kam karo abhi"))
+        assertFalse(feed(d, 1000, 1600, false, "volume kam karo abhi"))
+        assertTrue(feed(d, 1700, 1800, false, "volume kam karo abhi"))
     }
 
     @Test fun incompletePostpositionWaits() {
@@ -99,17 +99,33 @@ class EndpointDetectorTest {
         assertFalse(feed(d, 1000, 3000, false, "volume kam karo"))
     }
 
-    @Test fun eagerCandidateAt350msForCompleteTailOnly() {
+    @Test fun eagerCandidateAt300msForCompleteTailOnly() {
         val d = EndpointDetector()
         feed(d, 0, 900, true, "YouTube kholo")
+        d.onFrame(1100, false, "YouTube kholo", false)
+        assertFalse("200ms khamoshi par eager nahi", d.eagerCandidate)
         d.onFrame(1200, false, "YouTube kholo", false)
-        assertFalse("300ms khamoshi par eager nahi", d.eagerCandidate)
-        d.onFrame(1300, false, "YouTube kholo", false)
-        assertTrue("400ms khamoshi + stable + complete tail par eager pakka", d.eagerCandidate)
+        assertTrue("300ms khamoshi + stable + complete tail par eager pakka", d.eagerCandidate)
 
         val d2 = EndpointDetector()
         feed(d2, 0, 900, true, "YouTube kholo aur")
         d2.onFrame(1400, false, "YouTube kholo aur", false)
         assertFalse("adhoore tail par eager nahi (user soch raha hai)", d2.eagerCandidate)
+    }
+
+    @Test fun punctuationEndsCommitFast() {
+        val d = EndpointDetector()
+        feed(d, 0, 900, true, "YouTube kholo.")
+        // vakya bindu par khatam -> 350ms khamoshi par commit (aakhri speech 900)
+        assertFalse(feed(d, 1000, 1200, false, "YouTube kholo."))
+        assertTrue(feed(d, 1300, 1400, false, "YouTube kholo."))
+    }
+
+    @Test fun trailingCommaWaitsLikeIncomplete() {
+        val d = EndpointDetector()
+        feed(d, 0, 900, true, "YouTube kholo, aur")
+        // comma + incomplete tail -> 2000ms tak wait (sochne ka time)
+        assertFalse(feed(d, 1000, 2800, false, "YouTube kholo, aur"))
+        assertTrue(feed(d, 2900, 3000, false, "YouTube kholo, aur"))
     }
 }

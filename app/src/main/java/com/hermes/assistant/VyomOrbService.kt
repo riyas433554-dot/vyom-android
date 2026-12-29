@@ -311,6 +311,21 @@ internal class VyomOrbService : Service() {
         private val handler = Handler(Looper.getMainLooper())
         private var animating = false
         private var logo: Bitmap? = null
+        private var musicCacheAt = 0L
+        private var musicCache = false
+
+        // X10: gaana baj raha hai to chibi dance karega (1s cache — har frame binder call nahi)
+        private fun musicPlayingCached(): Boolean {
+            val now = System.currentTimeMillis()
+            if (now - musicCacheAt > 1000L) {
+                musicCacheAt = now
+                musicCache = runCatching {
+                    val am = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+                    am.isMusicActive
+                }.getOrDefault(false)
+            }
+            return musicCache
+        }
         private val loop = object : Runnable {
             override fun run() {
                 if (animating) {
@@ -419,25 +434,135 @@ internal class VyomOrbService : Service() {
                     x += bw + gap
                 }
             }
-            // center logo disc (launcher art untouched, drawn live)
-            val bmp = logo
-            if (bmp != null) {
-                val dst = RectF(cx - r * 0.42f, cy - r * 0.42f, cx + r * 0.42f, cy + r * 0.42f)
-                canvas.save()
-                val path = Path().apply { addOval(dst, Path.Direction.CW) }
-                canvas.clipPath(path)
-                canvas.drawBitmap(bmp, null, dst, Paint(Paint.ANTI_ALIAS_FLAG))
-                canvas.restore()
-                val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = r * 0.04f
-                    color = Color.argb(150, 255, 255, 255)
-                }
-                canvas.drawCircle(cx, cy, r * 0.42f, edgePaint)
-            } else {
-                val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
-                canvas.drawCircle(cx, cy, r * 0.3f, corePaint)
+            // X10: center me chibi character — launcher logo asset untouched, orb me character rehta hai
+            drawChibi(canvas, cx, cy, r, t, accent)
+        }
+
+        /** X10: chibi character — orb ke beech me zinda mascot. Mood: mode + override + music se. */
+        private fun drawChibi(canvas: Canvas, cx: Float, cy: Float, r: Float, t: Float, accent: Int) {
+            val mode = VyomOrbService.mode
+            val override = if (System.currentTimeMillis() < VyomOrbService.moodUntil) VyomOrbService.moodOverride else 0
+            val music = musicPlayingCached()
+            // mood: 1 happy, 2 speaking, 3 sad, 4 sleepy, 5 cheer, 6 dance
+            val mood = when {
+                override == 2 -> 5
+                override == 3 -> 3
+                mode == 5 -> 3
+                mode == 4 -> 4
+                mode == 2 -> 2
+                music && mode == 0 -> 6
+                else -> 1
             }
+            val discR = r * 0.78f
+            val bounce = sin(t * if (mood == 6) 6.0f else 2.2f) * (if (mood == 6) r * 0.075f else r * 0.028f)
+            val headR = discR * 0.54f
+            val headCx = cx
+            val headCy = cy - discR * 0.10f + bounce
+            val skin = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFE3C9.toInt() }
+            val hairPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
+            val darkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2B2438.toInt() }
+            val strokeDark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = headR * 0.10f
+                strokeCap = Paint.Cap.ROUND
+                color = 0xFF2B2438.toInt()
+            }
+            canvas.save()
+            if (mood == 6) {
+                canvas.translate(cx, cy)
+                canvas.rotate(sin(t * 4f) * 6f)
+                canvas.translate(-cx, -cy)
+            }
+            // hoodie body
+            val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb((Color.red(accent) * 0.45f).toInt(), (Color.green(accent) * 0.45f).toInt(), (Color.blue(accent) * 0.55f).toInt())
+            }
+            canvas.drawRoundRect(RectF(cx - discR * 0.40f, headCy + headR * 0.55f, cx + discR * 0.40f, headCy + headR * 1.38f), discR * 0.18f, discR * 0.18f, bodyPaint)
+            // ears + head
+            canvas.drawCircle(headCx - headR * 0.98f, headCy + headR * 0.08f, headR * 0.20f, skin)
+            canvas.drawCircle(headCx + headR * 0.98f, headCy + headR * 0.08f, headR * 0.20f, skin)
+            canvas.drawCircle(headCx, headCy, headR, skin)
+            // hair cap + tuft
+            canvas.drawArc(RectF(headCx - headR, headCy - headR, headCx + headR, headCy + headR), 180f, 180f, true, hairPaint)
+            val tuft = Path().apply {
+                moveTo(headCx - headR * 0.14f, headCy - headR * 0.90f)
+                quadraticBezierTo(headCx + headR * 0.04f, headCy - headR * 1.32f, headCx + headR * 0.30f, headCy - headR * 0.94f)
+                quadraticBezierTo(headCx + headR * 0.08f, headCy - headR * 0.96f, headCx - headR * 0.14f, headCy - headR * 0.90f)
+                close()
+            }
+            canvas.drawPath(tuft, hairPaint)
+            // blush
+            val blush = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(115, 255, 130, 150) }
+            canvas.drawOval(RectF(headCx - headR * 0.74f, headCy + headR * 0.16f, headCx - headR * 0.38f, headCy + headR * 0.40f), blush)
+            canvas.drawOval(RectF(headCx + headR * 0.38f, headCy + headR * 0.16f, headCx + headR * 0.74f, headCy + headR * 0.40f), blush)
+            // eyes
+            val eyeY = headCy - headR * 0.08f
+            val eyeDx = headR * 0.36f
+            val blink = ((t * 0.9f) % 3.4f) < 0.10f
+            fun eyeArc(ex: Float, topHalf: Boolean) {
+                val rect = RectF(ex - headR * 0.13f, eyeY - headR * 0.11f, ex + headR * 0.13f, eyeY + headR * 0.11f)
+                canvas.drawArc(rect, if (topHalf) 180f else 0f, 180f, false, strokeDark)
+            }
+            fun eyeOpen(ex: Float, small: Boolean) {
+                val ew = headR * (if (small) 0.09f else 0.115f)
+                val eh = headR * (if (small) 0.12f else 0.17f)
+                canvas.drawOval(RectF(ex - ew, eyeY - eh, ex + ew, eyeY + eh), darkPaint)
+                val hi = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+                canvas.drawCircle(ex + ew * 0.35f, eyeY - eh * 0.4f, ew * 0.38f, hi)
+            }
+            when (mood) {
+                5, 6 -> { eyeArc(headCx - eyeDx, true); eyeArc(headCx + eyeDx, true) }
+                4 -> { eyeArc(headCx - eyeDx, false); eyeArc(headCx + eyeDx, false) }
+                3 -> {
+                    eyeOpen(headCx - eyeDx, true); eyeOpen(headCx + eyeDx, true)
+                    val browPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE; strokeWidth = headR * 0.08f; strokeCap = Paint.Cap.ROUND; color = 0xFF2B2438.toInt()
+                    }
+                    canvas.drawLine(headCx - eyeDx - headR * 0.14f, eyeY - headR * 0.34f, headCx - eyeDx + headR * 0.12f, eyeY - headR * 0.20f, browPaint)
+                    canvas.drawLine(headCx + eyeDx + headR * 0.14f, eyeY - headR * 0.34f, headCx + eyeDx - headR * 0.12f, eyeY - headR * 0.20f, browPaint)
+                }
+                else -> {
+                    if (mood == 1 && blink) { eyeArc(headCx - eyeDx, false); eyeArc(headCx + eyeDx, false) }
+                    else { eyeOpen(headCx - eyeDx, false); eyeOpen(headCx + eyeDx, false) }
+                }
+            }
+            // mouth
+            val mouthY = headCy + headR * 0.30f
+            when (mood) {
+                2 -> {
+                    val mh = headR * (0.05f + 0.11f * (0.5f + 0.5f * sin(t * 9f)))
+                    val mouthPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF7A3B47.toInt() }
+                    canvas.drawOval(RectF(headCx - headR * 0.13f, mouthY - mh, headCx + headR * 0.13f, mouthY + mh), mouthPaint)
+                }
+                5 -> {
+                    val mouthPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF7A3B47.toInt() }
+                    canvas.drawArc(RectF(headCx - headR * 0.20f, mouthY - headR * 0.10f, headCx + headR * 0.20f, mouthY + headR * 0.26f), 0f, 180f, true, mouthPaint)
+                    val tongue = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF8FA3.toInt() }
+                    canvas.drawOval(RectF(headCx - headR * 0.11f, mouthY + headR * 0.10f, headCx + headR * 0.11f, mouthY + headR * 0.24f), tongue)
+                }
+                3 -> {
+                    val rect = RectF(headCx - headR * 0.16f, mouthY - headR * 0.16f, headCx + headR * 0.16f, mouthY + headR * 0.05f)
+                    canvas.drawArc(rect, 200f, 140f, false, strokeDark)
+                }
+                4 -> {
+                    val yawn = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF7A3B47.toInt() }
+                    canvas.drawOval(RectF(headCx - headR * 0.08f, mouthY - headR * 0.09f, headCx + headR * 0.08f, mouthY + headR * 0.09f), yawn)
+                    val zPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.argb(190, 255, 255, 255)
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                        textSize = headR * 0.34f
+                    }
+                    canvas.drawText("Z", headCx + headR * 0.55f, headCy - headR * 0.70f, zPaint)
+                    zPaint.textSize = headR * 0.24f
+                    zPaint.alpha = 130
+                    canvas.drawText("Z", headCx + headR * 0.80f, headCy - headR * 0.95f, zPaint)
+                }
+                else -> {
+                    val rect = RectF(headCx - headR * 0.18f, mouthY - headR * 0.14f, headCx + headR * 0.18f, mouthY + headR * 0.10f)
+                    canvas.drawArc(rect, 25f, 130f, false, strokeDark)
+                }
+            }
+            canvas.restore()
         }
     }
 
@@ -472,6 +597,19 @@ internal class VyomOrbService : Service() {
 
         fun pushMode(m: Int) {
             mode = m
+            instance?.orbView?.invalidate()
+        }
+
+        /** X10: chibi mood override — 2 cheer, 3 sad. Duration ke baad mood wapas mode par. */
+        @Volatile
+        var moodOverride: Int = 0
+
+        @Volatile
+        var moodUntil: Long = 0L
+
+        fun pushMood(m: Int, durationMs: Long) {
+            moodOverride = m
+            moodUntil = System.currentTimeMillis() + durationMs
             instance?.orbView?.invalidate()
         }
 

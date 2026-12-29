@@ -29,14 +29,25 @@ interface TtsProvider {
  * characters and collapses whitespace before any provider speaks.
  */
 object TtsTextSanitizer {
-    private val emoji = Regex("[\\x{1F000}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{2B00}-\\x{2BFF}\\x{FE0F}\\x{200D}\\x{2190}-\\x{21FF}\\x{2700}-\\x{27BF}]")
+    private val emoji = Regex("[\\x{1F000}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{2B00}-\\x{2BFF}\\x{FE0F}\\x{200C}\\x{200D}\\x{20E3}\\x{2190}-\\x{21FF}\\x{2700}-\\x{27BF}]")
     private val signs = Regex("[*_`#~|\\[\\]{}<>]")
-    fun clean(text: String): String = text
-        .replace(emoji, " ")
-        .replace(signs, " ")
-        .replace(Regex("\\s+"), " ")
-        .trim()
-        .let { expandNumbers(it) }
+    private val emoticons = Regex("(?i)(^|\\s)(:-?\\)|:-?\\(|:-?d|:-?p|;-?\\)|;-?d|;-?p|:-?\\||:\\*|<3|xd+)(?=\\s|$)")
+    private val asteriskSpan = Regex("\\*[^*\\n]{1,40}\\*")
+    private val bracketSpan = Regex("[\\[(][^()\\[\\]\\n]{1,40}[])]")
+    private val actionStem = Regex("(?i)(hasi|hasna|hanste|hansi|muskura|muskur|smile|smiling|laugh|giggle|chuckl|cry|rona|rote|sob|happy|khush|sad|angry|हँस|हस|मुस्कुरा|मुस्कान|रोना|रोते|खुश|गुस्सा)")
+
+    fun clean(text: String): String {
+        // X10 (owner report): emoji padhna ("hasne ka emoji") aur stage-direction
+        // (*hasi*, (rote hue)) TTS tak kabhi na pahunche. Asli content barkarar.
+        var out = asteriskSpan.replace(text) { m -> if (actionStem.containsMatchIn(m.value)) "" else m.value }
+        out = bracketSpan.replace(out) { m -> if (actionStem.containsMatchIn(m.value)) "" else m.value }
+        out = emoticons.replace(out) { m -> m.groupValues[1] }
+        out = out.replace(emoji, " ")
+            .replace(signs, " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return expandNumbers(out)
+    }
 
     private val devanagariScript = Regex("[\u0900-\u097F]")
     private val timeRe = Regex("\\b(\\d{1,2}):(\\d{2})\\b")
@@ -111,7 +122,7 @@ object TtsTextSanitizer {
     }
 }
 
-class AndroidTtsProvider(private val engine: TextToSpeech?, private val pitch: Float = 1.0f) : TtsProvider {
+class AndroidTtsProvider(private val engine: TextToSpeech?, private val pitch: Float = 1.0f, private val rate: Float = 1.12f, private val forcedLocale: Locale? = null) : TtsProvider {
     override fun speak(text: String, onComplete: () -> Unit, onError: (String) -> Unit) {
         val tts = engine
         if (tts == null) { onError("Android TTS unavailable"); return }
@@ -122,12 +133,12 @@ class AndroidTtsProvider(private val engine: TextToSpeech?, private val pitch: F
         val remaining = fullText.removePrefix(chunk).trim()
         // G2: pick the engine voice by script — Devanagari->Hindi, Bengali->Bengali,
         // else Indian English; and speak at a natural (faster) pace.
-        tts.language = when {
+        tts.language = forcedLocale ?: when {
             Regex("[\\u0900-\\u097F]").containsMatchIn(fullText) -> Locale("hi", "IN")
             Regex("[\\u0980-\\u09FF]").containsMatchIn(fullText) -> Locale("bn", "IN")
             else -> Locale("en", "IN")
         }
-        tts.setSpeechRate(1.12f)
+        tts.setSpeechRate(rate)
         tts.setPitch(pitch)
         tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
@@ -402,7 +413,8 @@ class VoiceStudioTtsProvider(
  */
 class SherpaTtsProvider(
     private val context: Context,
-    private val fallback: TtsProvider
+    private val fallback: TtsProvider,
+    private val speed: Float = 1.0f
 ) : TtsProvider {
     private val executor = Executors.newSingleThreadExecutor()
     @Volatile private var player: MediaPlayer? = null
@@ -700,7 +712,7 @@ class SherpaTtsProvider(
         } finally {
             result.close()
         }
-        val cfg = com.k2fsa.sherpa.onnx.GenerationConfig(sid = 0, speed = 1.0f)
+        val cfg = com.k2fsa.sherpa.onnx.GenerationConfig(sid = 0, speed = speed)
         cfg.phonemeCodepoints = codepoints
         return engineFor(pack).generateWithConfig("", cfg)
     }
