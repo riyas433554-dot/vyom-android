@@ -174,7 +174,6 @@ internal class WhisperOfflineStt(private val context: Context) : OfflineSttEngin
                             target.parentFile?.mkdirs()
                             target.outputStream().buffered().use { tarIn.copyTo(it) }
                         }
-                        tarIn.closeEntry()
                         entry = tarIn.nextEntry
                     }
                 }
