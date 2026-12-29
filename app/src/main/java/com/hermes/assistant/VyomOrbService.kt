@@ -486,8 +486,8 @@ internal class VyomOrbService : Service() {
             canvas.drawArc(RectF(headCx - headR, headCy - headR, headCx + headR, headCy + headR), 180f, 180f, true, hairPaint)
             val tuft = Path().apply {
                 moveTo(headCx - headR * 0.14f, headCy - headR * 0.90f)
-                quadraticBezierTo(headCx + headR * 0.04f, headCy - headR * 1.32f, headCx + headR * 0.30f, headCy - headR * 0.94f)
-                quadraticBezierTo(headCx + headR * 0.08f, headCy - headR * 0.96f, headCx - headR * 0.14f, headCy - headR * 0.90f)
+                quadTo(headCx + headR * 0.04f, headCy - headR * 1.32f, headCx + headR * 0.30f, headCy - headR * 0.94f)
+                quadTo(headCx + headR * 0.08f, headCy - headR * 0.96f, headCx - headR * 0.14f, headCy - headR * 0.90f)
                 close()
             }
             canvas.drawPath(tuft, hairPaint)
