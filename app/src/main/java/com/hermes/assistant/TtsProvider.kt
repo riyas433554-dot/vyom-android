@@ -36,6 +36,79 @@ object TtsTextSanitizer {
         .replace(signs, " ")
         .replace(Regex("\\s+"), " ")
         .trim()
+        .let { expandNumbers(it) }
+
+    private val devanagariScript = Regex("[\u0900-\u097F]")
+    private val timeRe = Regex("\\b(\\d{1,2}):(\\d{2})\\b")
+    private val percentRe = Regex("(\\d+)\\s*%")
+    private val rupeeRe = Regex("₹\\s*([\\d,]+)")
+    private val intRe = Regex("\\b\\d{1,5}\\b")
+
+    /** X8 (blueprint §6 #2): Devanagari vakyon me ank, time, percent aur ₹ ke shabd —
+     *  "7:30" → "साढ़े सात", "15%" → "पंद्रह प्रतिशत". Latin text jaisa hai waisa rehta hai. */
+    private fun expandNumbers(text: String): String {
+        if (!devanagariScript.containsMatchIn(text)) return text
+        var out = timeRe.replace(text) { m ->
+            val h = m.groupValues[1].toIntOrNull() ?: 0
+            val min = m.groupValues[2].toIntOrNull() ?: 0
+            hindiTime(h, min)
+        }
+        out = percentRe.replace(out) { m ->
+            val n = m.groupValues[1].toIntOrNull()
+            if (n == null) m.value else hindiNumber(n) + " प्रतिशत"
+        }
+        out = rupeeRe.replace(out) { m ->
+            val n = m.groupValues[1].replace(",", "").toIntOrNull()
+            if (n == null) m.value else hindiNumber(n) + " रुपये"
+        }
+        out = intRe.replace(out) { m ->
+            val n = m.groupValues[1].toIntOrNull()
+            if (n == null) m.value else hindiNumber(n)
+        }
+        return out
+    }
+
+    private fun hindiTime(hour: Int, minute: Int): String {
+        val h = hour % 24
+        return when (minute) {
+            0 -> "${hindiNumber(h)} बजे"
+            15 -> "सवा ${hindiNumber(h)}"
+            30 -> "साढ़े ${hindiNumber(h)}"
+            45 -> "पौने ${hindiNumber((h + 1) % 24)}"
+            else -> "${hindiNumber(h)} बजकर ${hindiNumber(minute)} मिनट"
+        }
+    }
+
+    private val hindiWords100 = arrayOf(
+        "शून्य", "एक", "दो", "तीन", "चार", "पाँच", "छह", "सात", "आठ", "नौ",
+        "दस", "ग्यारह", "बारह", "तेरह", "चौदह", "पंद्रह", "सोलह", "सत्रह", "अठारह", "उन्नीस",
+        "बीस", "इक्कीस", "बाईस", "तेईस", "चौबीस", "पच्चीस", "छब्बीस", "सत्ताईस", "अट्ठाइस", "उनतीस",
+        "तीस", "इकतीस", "बत्तीस", "तैंतीस", "चौंतीस", "पैंतीस", "छत्तीस", "सैंतीस", "अड़तीस", "उनचालीस",
+        "चालीस", "इकतालीस", "बयालीस", "तैंतालीस", "चवालीस", "पैंतालीस", "छियालीस", "सैंतालीस", "अड़तालीस", "उनचास",
+        "पचास", "इक्यावन", "बावन", "तिरपन", "चौवन", "पचपन", "छप्पन", "सत्तावन", "अठावन", "उनसठ",
+        "साठ", "इकसठ", "बासठ", "तिरसठ", "चौंसठ", "पैंसठ", "छियासठ", "सड़सठ", "अड़सठ", "उनहत्तर",
+        "सत्तर", "इकहत्तर", "बहत्तर", "तिहत्तर", "चौहत्तर", "पचहत्तर", "छिहत्तर", "सतहत्तर", "अठहत्तर", "उनासी",
+        "अस्सी", "इक्यासी", "बयासी", "तिरासी", "चौरासी", "पचासी", "छियासी", "सत्तासी", "अठासी", "उननवे",
+        "नब्बे", "इक्यानवे", "बानवे", "तिरानवे", "चौरानवे", "पचानवे", "छियानवे", "सत्तानवे", "अठानवे", "निन्यानवे"
+    )
+
+    private fun hindiNumber(n: Int): String {
+        if (n < 0) return hindiWords100[0]
+        if (n < 100) return hindiWords100[n]
+        if (n < 1000) {
+            val h = n / 100
+            val r = n % 100
+            val head = if (h == 1) "सौ" else "${hindiWords100[h]} सौ"
+            return if (r == 0) head else "$head ${hindiWords100[r]}"
+        }
+        if (n < 100000) {
+            val t = n / 1000
+            val r = n % 1000
+            val head = if (t == 1) "हज़ार" else "${hindiWords100[t]} हज़ार"
+            return if (r == 0) head else "$head ${hindiNumber(r)}"
+        }
+        return n.toString()
+    }
 }
 
 class AndroidTtsProvider(private val engine: TextToSpeech?, private val pitch: Float = 1.0f) : TtsProvider {

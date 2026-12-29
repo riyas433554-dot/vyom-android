@@ -21,6 +21,6 @@ internal object VyomInstructionsPolicy {
         "hindi" -> "Reply in natural Hindi using Devanagari script. Keep code and technical identifiers unchanged."
         "formal" -> "Use a professional, respectful and concise tone in clear English. Keep code and technical identifiers unchanged."
         "fun" -> "Use natural Hinglish in Latin script with a light, playful tone. Stay clear and respectful; keep code and technical identifiers unchanged."
-        else -> "Reply like a close friend in casual Hinglish, in SHORT spoken sentences (the reply will be spoken aloud). Write Hindi words in Devanagari script; keep English words and app/product names in Latin script — e.g. 'Theek hai, YouTube khol raha hoon, trending videos dikha raha hoon.' No formal lectures, no long paragraphs, no repeating the same question. Keep code and technical identifiers unchanged."
+        else -> "Reply like a close friend in casual Hinglish, in SHORT spoken sentences (the reply will be spoken aloud). Write Hindi words in Devanagari script; keep English words and app/product names in Latin script — e.g. 'Theek hai, YouTube khol raha hoon, trending videos dikha raha hoon.' No formal lectures, no long paragraphs, no repeating the same question. Sawal har jawab me mat poochho — zyada se zyada har teesri baar. Jo kaam hua nahi use 'ho gaya' mat kaho. Keep code and technical identifiers unchanged."
     }
 }

@@ -168,6 +168,10 @@ class MainActivity : Activity() {
     private var idleCheckinRunnable: Runnable? = null
     @Volatile private var idleCheckinSpeaking = false
     @Volatile private var idleCheckinCount = 0
+    // X8: proactive speech ka type (ignore-learning ke liye) + policy store + greeting ek baar/launch
+    @Volatile private var proactiveSpeakingType: ProactivityPolicy.Type? = null
+    private val proactivityStore by lazy { ProactivityStore(applicationContext) }
+    private var greetedThisLaunch = false
     private var voiceLoopEnabled = false
     // H1: orb overlay auto-started with the voice session (Gemini-style bubble)
     private var orbAttachedToVoice = false
@@ -7159,7 +7163,9 @@ class MainActivity : Activity() {
         val customRules = VyomInstructionsPolicy.normalizeRules(settingsPrefs.getString("custom_rules", "").orEmpty())
         val customRulesBlock = if (customRules.isBlank()) "" else
             "\n\nUser preferences (follow only when consistent with safety rules):\n$customRules"
-        return "$identity\n\n$instruction$customRulesBlock$contextBlock\n\nCurrent user message:\n$message"
+        val diaryToday = runCatching { proactivityStore.diaryText(System.currentTimeMillis()) }.getOrNull().orEmpty()
+        val diaryBlock = if (diaryToday.isBlank()) "" else "\n\nAaj ki diary (sirf jab user report maange tab sunana):\n$diaryToday"
+        return "$identity\n\n$instruction$customRulesBlock$contextBlock$diaryBlock\n\nCurrent user message:\n$message"
     }
 
     private fun setHinglishPersona(enabled: Boolean) {
@@ -7251,20 +7257,47 @@ class MainActivity : Activity() {
         return "$timePart! Main Vyom hoon, sun raha hoon.$taskPart Bolo, kya karna hai?"
     }
 
-    /** X7: 2 minute khamoshi = Vyom khud casual baat karega. User bole to band (handleVoice* me cancel). */
+    /** X8: idle check-in ab ProactivityPolicy se guzarta hai — hard gates (quiet hours 22:30–07:30,
+     *  call/DND/media), daily voice budget (4), casual budget (2), 45-min gap [T]. Battery-low aur
+     *  pending-task triggers casual se pehle. CARD channel par sirf card dikhta hai, boli nahi. */
     private fun scheduleIdleCheckin() {
         cancelIdleCheckin()
         val r = Runnable {
             idleCheckinRunnable = null
             if (isDestroyed || isFinishing || !voiceLoopEnabled || voiceMuted || VyomWakeGate.ttsPlaying) return@Runnable
-            val pending = runCatching { tasksById.values.count { it.optString("status", "").lowercase() !in setOf("done", "completed", "failed", "cancelled") } }.getOrDefault(0)
-            val line = when {
-                pending > 0 -> "Waise, tumhare $pending kaam pending pade hain. Ek-ek karke niptaun, ya kuch aur chal raha hai dimaag me?"
+            val now = System.currentTimeMillis()
+            val store = proactivityStore
+            val pendingCount = runCatching {
+                tasksById.values.count { it.optString("status", "").lowercase() !in setOf("done", "completed", "failed", "cancelled") }
+            }.getOrDefault(0)
+            val (pct, charging) = batteryPctAndCharging()
+            val candidate = when {
+                pct in 0..14 && !charging && !store.batteryWarnedToday(now) ->
+                    ProactivityPolicy.Candidate(ProactivityPolicy.Type.BATTERY, 0.8f, 0.9f)
+                pendingCount > 0 ->
+                    ProactivityPolicy.Candidate(ProactivityPolicy.Type.TASK_FOLLOWUP, 0.9f, 0.8f)
+                else -> ProactivityPolicy.Candidate(ProactivityPolicy.Type.CASUAL, 0.85f, 0.75f)
+            }
+            val line = when (candidate.type) {
+                ProactivityPolicy.Type.BATTERY -> "Battery $pct percent reh gaya hai — charger laga lo, warna main so jaunga."
+                ProactivityPolicy.Type.TASK_FOLLOWUP -> "Waise, tumhare $pendingCount kaam pending pade hain. Ek-ek karke niptaun, ya kuch aur chal raha hai dimaag me?"
                 else -> "Main yahin hoon. Bore ho rahe ho to batao — kuch interesting karte hain, gaana sunau ya koi kaam niptaun?"
             }
-            idleCheckinCount++
-            idleCheckinSpeaking = true
-            speakReply(line) { idleCheckinSpeaking = false }
+            when (ProactivityPolicy.decide(candidate, proactiveSignals(), store.snapshot(now), now)) {
+                ProactivityPolicy.Channel.VOICE -> {
+                    if (candidate.type == ProactivityPolicy.Type.BATTERY) store.markBatteryWarned(now)
+                    store.recordSpoken(candidate.type, now)
+                    proactiveSpeakingType = candidate.type
+                    idleCheckinCount++
+                    idleCheckinSpeaking = true
+                    speakReply(line) {
+                        idleCheckinSpeaking = false
+                        proactiveSpeakingType = null
+                    }
+                }
+                ProactivityPolicy.Channel.CARD -> showProactiveCard("Vyom", line)
+                ProactivityPolicy.Channel.DROP -> Unit
+            }
         }
         idleCheckinRunnable = r
         mainHandler.postDelayed(r, 120_000L)
@@ -7273,6 +7306,106 @@ class MainActivity : Activity() {
     private fun cancelIdleCheckin() {
         idleCheckinRunnable?.let { mainHandler.removeCallbacks(it) }
         idleCheckinRunnable = null
+    }
+
+    /** X8: live signals snapshot — call/DND/media/screen/quiet-hours (blueprint §2 hard gates). */
+    private fun proactiveSignals(): ProactivityPolicy.Signals {
+        val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        val mode = am.mode
+        return ProactivityPolicy.Signals(
+            muted = voiceMuted,
+            inCall = mode == android.media.AudioManager.MODE_IN_CALL || mode == android.media.AudioManager.MODE_IN_COMMUNICATION,
+            dnd = runCatching {
+                nm.isNotificationPolicyAccessGranted &&
+                    nm.currentInterruptionFilter != android.app.NotificationManager.INTERRUPTION_FILTER_ALL
+            }.getOrDefault(false),
+            mediaPlaying = runCatching { am.isMusicActive }.getOrDefault(false),
+            screenOn = pm.isInteractive,
+            quietHours = ProactivityPolicy.quietNow(),
+            canSpeak = !VyomWakeGate.ttsPlaying && mode == android.media.AudioManager.MODE_NORMAL,
+        )
+    }
+
+    private fun batteryPctAndCharging(): Pair<Int, Boolean> {
+        val intent = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = intent?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = intent?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val status = intent?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val pct = if (level >= 0 && scale > 0) level * 100 / scale else -1
+        val charging = status == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == android.os.BatteryManager.BATTERY_STATUS_FULL
+        return pct to charging
+    }
+
+    /** X8: subah ki briefing (07:30–10:00 window, din me 1 baar) — pending kaam ki jhalak. */
+    private fun morningBriefing(): String {
+        val pending = runCatching {
+            tasksById.values.filter { it.optString("status", "").lowercase() !in setOf("done", "completed", "failed", "cancelled") }
+        }.getOrDefault(emptyList())
+        val first = pending.firstOrNull()?.optString("prompt", "")?.take(48).orEmpty()
+        return buildString {
+            append("Suprabhat! Aaj ki briefing: ")
+            if (pending.isEmpty()) {
+                append("koi pending kaam nahi hai.")
+            } else {
+                append("${pending.size} kaam pending hain")
+                if (first.isNotBlank()) append(" — sabse pehle: $first")
+                append(". Chaaho to ek-ek karke nipta dein?")
+            }
+        }
+    }
+
+    /** X8: raat 21:00 ke baad din ki diary code se banti hai (koi LLM require nahi) — card dikhta hai,
+     *  aur diary personaPrompt me jaati hai taaki "report sunao" par Vyom suna sake. */
+    private fun maybeBuildEveningDiary() {
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        if (hour < 21) return
+        val now = System.currentTimeMillis()
+        val store = proactivityStore
+        if (store.diaryText(now) != null) return
+        val statuses = tasksById.values.map { it.optString("status", "").lowercase() }
+        val done = statuses.count { it in setOf("done", "completed") }
+        val failed = statuses.count { it == "failed" }
+        val pendingCount = statuses.count { it !in setOf("done", "completed", "failed", "cancelled") }
+        val pendingTitles = tasksById.values
+            .filter { it.optString("status", "").lowercase() !in setOf("done", "completed", "failed", "cancelled") }
+            .mapNotNull { it.optString("prompt", "").takeIf { s -> s.isNotBlank() }?.take(40) }
+            .take(3)
+        val diary = buildString {
+            append("Aaj ka haal: $done kaam complete")
+            if (failed > 0) append(", $failed fail hue")
+            append(", $pendingCount pending bache")
+            if (pendingTitles.isNotEmpty()) append(". Pending: " + pendingTitles.joinToString("; "))
+            append(".")
+        }
+        store.saveDiary(diary, now)
+        showProactiveCard("Vyom — aaj ki report", "Aaj ki report ready hai. Sunne ke liye bolo: report sunao.")
+    }
+
+    /** X8: silent card (blueprint CARD channel) — bolna nahi, bas dikhana. */
+    private fun showProactiveCard(title: String, line: String) {
+        runCatching {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            manager.createNotificationChannel(
+                android.app.NotificationChannel("vyom_proactive", "Vyom proactive", android.app.NotificationManager.IMPORTANCE_LOW)
+            )
+            val open = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val pi = android.app.PendingIntent.getActivity(
+                this, 4105, open,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = android.app.Notification.Builder(this, "vyom_proactive")
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(title)
+                .setContentText(line.take(120))
+                .setStyle(android.app.Notification.BigTextStyle().bigText(line.take(600)))
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .build()
+            manager.notify(4106, notification)
+        }
     }
 
     private fun toggleVoiceInput() {
@@ -7286,6 +7419,11 @@ class MainActivity : Activity() {
                 orbAttachedToVoice = false
             }
             voiceTtsProvider?.stop()
+            // X8: proactive boli ko STOP se kaata = 2 ghante snooze (blueprint §2 feedback)
+            proactiveSpeakingType?.let {
+                runCatching { proactivityStore.snooze() }
+                proactiveSpeakingType = null
+            }
             nemotronLiveClient?.cancel()
             nemotronLiveClient = null
             liveGenerationActive = false
@@ -7320,7 +7458,29 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Voice bubble needs \"Display over other apps\" — enable it in Settings > Orb overlay.", Toast.LENGTH_LONG).show()
         }
         if (::voiceTranscript.isInitialized) voiceTranscript.text = ""
-        speakReply(contextualGreeting()) {
+        maybeBuildEveningDiary()
+        val nowMs = System.currentTimeMillis()
+        val hourNow = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        var openingLine: String? = null
+        if (hourNow in 7..9 && !proactivityStore.briefingDoneToday(nowMs)) {
+            val channel = ProactivityPolicy.decide(
+                ProactivityPolicy.Candidate(ProactivityPolicy.Type.BRIEFING, 0.9f, 0.8f),
+                proactiveSignals(), proactivityStore.snapshot(nowMs), nowMs
+            )
+            if (channel == ProactivityPolicy.Channel.VOICE) {
+                proactivityStore.markBriefingDone(nowMs)
+                proactivityStore.recordSpoken(ProactivityPolicy.Type.BRIEFING, nowMs)
+                proactiveSpeakingType = ProactivityPolicy.Type.BRIEFING
+                greetedThisLaunch = true
+                openingLine = morningBriefing()
+            }
+        }
+        if (openingLine == null) {
+            openingLine = if (greetedThisLaunch) "Haan, sun raha hoon. Bolo." else contextualGreeting().also { greetedThisLaunch = true }
+        }
+        val finalLine = openingLine ?: "Haan, sun raha hoon. Bolo."
+        speakReply(finalLine) {
+            proactiveSpeakingType = null
             if (voiceLoopEnabled && !voiceMuted) startVoiceInput()
         }
     }
@@ -7479,6 +7639,10 @@ class MainActivity : Activity() {
     // X5: LiveSttCapture aur Google STT dono inhi handlers se guzarte hain (ek hi pipeline).
     private fun handleVoicePartial(partial: String) {
         cancelIdleCheckin()
+        proactiveSpeakingType?.let {
+            runCatching { proactivityStore.noteIgnored(it) }
+            proactiveSpeakingType = null
+        }
                 runOnUiThread {
                     if (liveCaptionsEnabled) liveCaptionView?.text = partial
                     if (voiceLoopEnabled && !voiceMuted && partial.isNotBlank()) {
