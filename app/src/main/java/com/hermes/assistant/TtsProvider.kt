@@ -456,6 +456,277 @@ class FishAudioTtsProvider(
     }
 }
 
+/** X15: Supertonic 3 INT8 — sherpa-onnx on-device natural voice (Hindi sahit 31 bhasha).
+ *  Pack runtime download (129 MB, SHA-256 pinned), Settings button download ke baad DELETE ban jata hai. */
+class SupertonicTtsProvider(
+    private val context: Context,
+    private val fallback: TtsProvider
+) : TtsProvider {
+
+    companion object {
+        const val PACK_DIR = "supertonic3"
+        const val TAR_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2"
+        const val TAR_SHA256 = "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427"
+        const val TAR_BYTES = 128774318L
+        val REQUIRED = listOf(
+            "text_encoder.int8.onnx", "duration_predictor.int8.onnx", "vector_estimator.int8.onnx",
+            "vocoder.int8.onnx", "tts.json", "unicode_indexer.bin", "voice.bin"
+        )
+
+        fun isPackReady(context: Context): Boolean {
+            val dir = File(context.filesDir, PACK_DIR)
+            return REQUIRED.all { File(dir, it).isFile && File(dir, it).length() > 0 }
+        }
+    }
+
+    private val executor = Executors.newSingleThreadExecutor()
+    @Volatile private var player: MediaPlayer? = null
+    @Volatile private var stoppedProvider = false
+    @Volatile private var engine: com.k2fsa.sherpa.onnx.OfflineTts? = null
+    private val prefetchLock = Any()
+    private var prefetchedFor: String? = null
+    private var prefetchedFile: File? = null
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private var focusRequest: AudioFocusRequest? = null
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change -> if (change <= AudioManager.AUDIOFOCUS_LOSS) stop() }
+
+    private fun requestAudioFocus(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                .setOnAudioFocusChangeListener(focusListener).build()
+            focusRequest = request
+            audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+        else { @Suppress("DEPRECATION") audioManager.abandonAudioFocus(focusListener) }
+        focusRequest = null
+    }
+
+    fun packDir(): File = File(context.filesDir, PACK_DIR)
+
+    fun isReady(): Boolean = isPackReady(context)
+
+    override fun status(): String =
+        if (isReady()) "Supertonic 3 natural offline voice ready" else "Supertonic pack nahi hai — Settings se 129 MB download karo (abhi robotic fallback chalega)"
+
+    private fun ensureEngine(): com.k2fsa.sherpa.onnx.OfflineTts {
+        engine?.let { return it }
+        val dir = packDir()
+        val config = com.k2fsa.sherpa.onnx.OfflineTtsConfig(
+            model = com.k2fsa.sherpa.onnx.OfflineTtsModelConfig(
+                supertonic = com.k2fsa.sherpa.onnx.OfflineTtsSupertonicModelConfig(
+                    durationPredictor = File(dir, "duration_predictor.int8.onnx").absolutePath,
+                    textEncoder = File(dir, "text_encoder.int8.onnx").absolutePath,
+                    vectorEstimator = File(dir, "vector_estimator.int8.onnx").absolutePath,
+                    vocoder = File(dir, "vocoder.int8.onnx").absolutePath,
+                    ttsJson = File(dir, "tts.json").absolutePath,
+                    unicodeIndexer = File(dir, "unicode_indexer.bin").absolutePath,
+                    voiceStyle = File(dir, "voice.bin").absolutePath
+                ),
+                numThreads = 2
+            )
+        )
+        val created = com.k2fsa.sherpa.onnx.OfflineTts(config = config)
+        engine = created
+        return created
+    }
+
+    private fun firstSegment(t: String): String {
+        val end = Regex("(?<=[.!?।。！？])\\s+").find(t)
+        return if (end != null && end.range.first in 1..700) t.substring(0, end.range.first).trim() else t.take(700)
+    }
+
+    private fun generateToWav(segment: String): File? {
+        return try {
+            if (!isReady()) return null
+            val audio = ensureEngine().generateWithConfig(segment, com.k2fsa.sherpa.onnx.GenerationConfig(sid = 0, speed = 1.0f))
+            if (audio.samples.isEmpty()) return null
+            val f = File(context.cacheDir, "vyom-supertonic-" + System.nanoTime() + ".wav")
+            if (!audio.save(f.absolutePath)) { f.delete(); return null }
+            f
+        } catch (_: Exception) { null }
+    }
+
+    private fun takePrefetch(fullText: String): File? = synchronized(prefetchLock) {
+        if (prefetchedFor == fullText.trim()) {
+            val f = prefetchedFile
+            prefetchedFile = null
+            prefetchedFor = null
+            f
+        } else null
+    }
+
+    override fun prepareAhead(text: String) {
+        val t = text.trim()
+        if (t.isEmpty() || !isReady()) return
+        synchronized(prefetchLock) {
+            if (prefetchedFor == t) return
+            prefetchedFor = t
+            prefetchedFile?.delete()
+            prefetchedFile = null
+        }
+        executor.execute {
+            val file = generateToWav(firstSegment(t)) ?: return@execute
+            synchronized(prefetchLock) {
+                if (prefetchedFor == t && !stoppedProvider) { prefetchedFile?.delete(); prefetchedFile = file }
+                else file.delete()
+            }
+        }
+    }
+
+    override fun speak(text: String, onComplete: () -> Unit, onError: (String) -> Unit) {
+        if (!isReady()) {
+            fallback.speak(text, onComplete) { onError("Android TTS failed: $it") }
+            return
+        }
+        val fullText = text.trim()
+        if (fullText.isEmpty()) { onComplete(); return }
+        stoppedProvider = false
+        executor.execute {
+            try {
+                val segment = firstSegment(fullText)
+                val remaining = fullText.removePrefix(segment).trim()
+                var file = takePrefetch(fullText)
+                if (file == null || !file.exists()) file = generateToWav(segment)
+                if (file == null || !file.exists()) throw IllegalStateException("Supertonic generate failed")
+                if (stoppedProvider) { file.delete(); return@execute }
+                play(file, remaining, fullText, onComplete, onError)
+            } catch (e: Exception) {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    if (!stoppedProvider) fallback.speak(text, onComplete) { onError("Supertonic failed; Android TTS failed: $it") }
+                }
+            }
+        }
+    }
+
+    private fun play(file: File, remaining: String, fullText: String, onComplete: () -> Unit, onError: (String) -> Unit) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            if (stoppedProvider) { file.delete(); return@post }
+            try {
+                if (!requestAudioFocus()) throw IllegalStateException("Audio focus unavailable")
+                player?.release()
+                player = MediaPlayer().apply {
+                    setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                    setDataSource(file.absolutePath)
+                    setOnCompletionListener {
+                        release(); player = null; file.delete(); abandonAudioFocus()
+                        if (!stoppedProvider && remaining.isNotBlank()) speak(remaining, onComplete, onError)
+                        else onComplete()
+                    }
+                    setOnErrorListener { mp, _, _ -> mp.release(); player = null; file.delete(); abandonAudioFocus(); onError("Supertonic playback failed"); true }
+                    prepare()
+                    start()
+                }
+            } catch (_: Exception) {
+                file.delete()
+                fallback.speak(fullText, onComplete) { onError(it) }
+            }
+        }
+    }
+
+    override fun stop() {
+        stoppedProvider = true
+        synchronized(prefetchLock) { prefetchedFor = null; prefetchedFile?.delete(); prefetchedFile = null }
+        fallback.stop()
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            try { player?.stop() } catch (_: Exception) {}
+            try { player?.release() } catch (_: Exception) {}
+            player = null
+            abandonAudioFocus()
+        }
+    }
+
+    /** Runtime download (resume nahi, SHA pin) — Whisper/Vosk downloader wala pattern. */
+    fun downloadPack(onStatus: (String) -> Unit, onDone: (Boolean) -> Unit) {
+        executor.execute {
+            var conn: HttpURLConnection? = null
+            try {
+                onStatus("SUPERTONIC DOWNLOAD SHURU… 129 MB")
+                conn = (URL(TAR_URL).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = true
+                    connectTimeout = 15000
+                    readTimeout = 60000
+                }
+                if (conn.responseCode !in 200..299) throw IllegalStateException("HTTP " + conn.responseCode)
+                val tar = File(context.cacheDir, "supertonic.tar.bz2")
+                val total = conn.contentLengthLong.takeIf { it > 0 } ?: TAR_BYTES
+                var doneBytes = 0L
+                var lastPct = -1
+                conn.inputStream.use { input ->
+                    tar.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val r = input.read(buf)
+                            if (r < 0) break
+                            out.write(buf, 0, r)
+                            doneBytes += r
+                            val pct = (doneBytes * 100 / total).toInt().coerceIn(0, 100)
+                            if (pct != lastPct && pct % 5 == 0) { lastPct = pct; onStatus("SUPERTONIC DOWNLOAD $pct%") }
+                        }
+                    }
+                }
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                tar.inputStream().use { input ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val r = input.read(buf)
+                        if (r < 0) break
+                        digest.update(buf, 0, r)
+                    }
+                }
+                val actual = digest.digest().joinToString("") { String.format(java.util.Locale.US, "%02x", it) }
+                if (!actual.equals(TAR_SHA256, ignoreCase = true)) {
+                    tar.delete()
+                    onStatus("SUPERTONIC SHA MISMATCH — dobara try karo")
+                    onDone(false)
+                    return@execute
+                }
+                onStatus("EXTRACT HO RAHA HAI…")
+                val dir = packDir()
+                dir.mkdirs()
+                java.io.FileInputStream(tar).use { fis ->
+                    org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream(fis).use { bzin ->
+                        org.apache.commons.compress.archivers.tar.TarArchiveInputStream(bzin).use { tarIn ->
+                            var entry = tarIn.nextTarEntry
+                            while (entry != null) {
+                                if (entry.isFile) {
+                                    val name = entry.name.substringAfterLast('/')
+                                    if (name.isNotBlank() && !name.contains("..")) {
+                                        val dest = File(dir, name)
+                                        dest.outputStream().use { out -> tarIn.copyTo(out) }
+                                    }
+                                }
+                                entry = tarIn.nextTarEntry
+                            }
+                        }
+                    }
+                }
+                tar.delete()
+                engine = null
+                onDone(isReady())
+            } catch (e: Exception) {
+                onStatus("SUPERTONIC FAIL: " + (e.message ?: "network"))
+                onDone(false)
+            } finally {
+                conn?.disconnect()
+            }
+        }
+    }
+
+    fun deletePack() {
+        engine = null
+        runCatching { packDir().deleteRecursively() }
+        runCatching { File(context.cacheDir, "supertonic.tar.bz2").delete() }
+    }
+}
+
 class VoiceStudioTtsProvider(
     private val context: Context,
     private val baseUrl: String,
