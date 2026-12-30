@@ -117,7 +117,7 @@ internal object ClientLeads {
 }
 
 /** X14: skill loop — JSON recipes, allowed tools se hi chalenge, 3 fail par disable. */
-internal object SkillStore {
+internal object OwnerSkillStore {
 
     data class Skill(var name: String, var goal: String, var fails: Int = 0, var disabled: Boolean = false)
 
