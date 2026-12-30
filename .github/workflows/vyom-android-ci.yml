@@ -204,6 +204,21 @@ jobs:
           if [ -n "$AAR" ]; then rm -rf /tmp/aarx && mkdir /tmp/aarx && unzip -qo "$AAR" -d /tmp/aarx && unzip -l /tmp/aarx/classes.jar | grep -i -E "Supertonic|KeywordSpotting|OfflineTts" | head -25; fi
           echo "== kws gigaspeech HEAD"
           curl -sI "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2" | grep -i -E "^HTTP|^location|content-length" | head -8
+      - name: Probe Supertonic tar contents + API (log-only)
+        continue-on-error: true
+        run: |
+          echo "== download supertonic tar"
+          curl -fsSL --retry 2 -o /tmp/supertonic.tar.bz2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2"
+          ls -la /tmp/supertonic.tar.bz2
+          sha256sum /tmp/supertonic.tar.bz2
+          echo "== tar contents"
+          tar -tjf /tmp/supertonic.tar.bz2 | head -60
+          echo "== javap supertonic api"
+          AAR=$(find ~/.gradle -name "sherpa-onnx*.aar" 2>/dev/null | head -1); echo "AAR=$AAR"
+          rm -rf /tmp/aarx && mkdir /tmp/aarx && unzip -qo "$AAR" -d /tmp/aarx && mkdir -p /tmp/aarx/classes && cd /tmp/aarx/classes && unzip -qo ../classes.jar
+          javap -p com.k2fsa.sherpa.onnx.OfflineTtsSupertonicModelConfig | head -30
+          javap -p com.k2fsa.sherpa.onnx.OfflineTtsModelConfig | head -40
+          javap -p com.k2fsa.sherpa.onnx.OfflineTtsConfig | head -30
       - name: Enforce 80 MB APK size floor
         shell: bash
         run: |

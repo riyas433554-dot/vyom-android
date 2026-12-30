@@ -177,6 +177,7 @@ class MainActivity : Activity() {
     // H1: orb overlay auto-started with the voice session (Gemini-style bubble)
     private var orbAttachedToVoice = false
     @Volatile private var controlKillSwitch = false
+    private var stopControlButton: Button? = null // X15: label hamesha live refresh hoga
     private var voiceActionAckInFlight = false
     private var voiceStopReceiverRegistered = false
     private val voiceStopReceiver = object : BroadcastReceiver() {
@@ -2119,10 +2120,17 @@ class MainActivity : Activity() {
         moduleRow(moduleBtn("🧠 Memory", "Yaad aur bhool") { showMemoryManager() }, moduleBtn("🛠 Skills", "Sikhao / chalao") { showSkillsRegistry() })
         moduleRow(moduleBtn("🤖 Autopilot", "Auto kaam status") { showAutomationsPanel() }, moduleBtn("🩺 Diagnostics", "Engine + latency") { showDiagnosticsScreen() })
         val stopControl = Button(this).apply {
-            text = if (controlKillSwitch) "CONTROL STOPPED" else "STOP CONTROL"
+            text = if (stopped) "CONTROL STOPPED — dabao, resume hoga" else "■ STOP CONTROL"
             VyomTheme.stylePill(this, this@MainActivity, "cyan", "danger")
-            setOnClickListener { activateControlKillSwitch() }
+            // X15: stopped ho to ek tap = seedha RESUME (dialog ka chakkar khatam), warna dialog
+            setOnClickListener {
+                if (stopped) {
+                    liftControlStop("home-button")
+                    Toast.makeText(this@MainActivity, "Control ON hai — Vyom kaam karega. Bolo kuch, jaise: YouTube khol", Toast.LENGTH_LONG).show()
+                } else activateControlKillSwitch()
+            }
         }
+        stopControlButton = stopControl
         content.addView(stopControl, LinearLayout.LayoutParams(-1, dp(56)))
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -2463,6 +2471,7 @@ class MainActivity : Activity() {
             .putLong("kill_switch_since", nowMs)
             .putLong("kill_switch_until", nowMs + tempSeconds * 1000L).apply()
         uiAgentGeneration = UiAgentPolicy.invalidateGeneration(uiAgentGeneration)
+        refreshStopControlButton()
         shizukuShellClient?.cancelAll()
         VyomAccessibilityService.current()?.hideAgentOverlay()
         updateHomeOrbState()
@@ -2471,12 +2480,18 @@ class MainActivity : Activity() {
     }
 
     /** X12: STOP lock kholne ka ek hi raasta — panel, user-unlock phrase, sab yahi se. */
+    private fun refreshStopControlButton() {
+        val label = if (stopped) "CONTROL STOPPED — dabao, resume hoga" else "■ STOP CONTROL"
+        stopControlButton?.post { stopControlButton?.text = label }
+    }
+
     private fun liftControlStop(reason: String) {
         controlKillSwitch = false
         controlPrefs.edit().putBoolean("kill_switch", false).putLong("kill_switch_until", 0L).putLong("kill_switch_since", 0L).apply()
         logControlAction("RESUME CONTROL", "enabled", reason)
         updateHomeOrbState()
         if (::controlNotice.isInitialized) controlNotice.text = "Device actions resumed."
+        refreshStopControlButton()
     }
 
     private fun activateControlKillSwitch() {
@@ -2485,6 +2500,7 @@ class MainActivity : Activity() {
             .setMessage("All device actions paused for 2 minutes — they resume on their own, or tap RESUME CONTROL now. STOP still halts any running task instantly.")
             .setPositiveButton("RESUME CONTROL") { _, _ ->
                 liftControlStop("app")
+                Toast.makeText(this, "Control ON hai — Vyom kaam karega. Bolo kuch, jaise: YouTube khol", Toast.LENGTH_LONG).show()
             }
             .setNegativeButton("Keep stopped", null)
             .show()
