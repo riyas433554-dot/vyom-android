@@ -327,6 +327,131 @@ class ElevenLabsTtsProvider(
  * only is allowed by res/xml/network_security_config.xml. Any failure falls
  * back down the chain (VoiceStudio -> ElevenLabs -> Android TTS).
  */
+/** X13: Fish Audio cloud TTS — natural human jaisi awaz, Hindi+English. Key Settings se; koi bhi fail = Android fallback + error surface. */
+class FishAudioTtsProvider(
+    private val context: Context,
+    private val apiKey: String,
+    private val voiceId: String,
+    private val fallback: TtsProvider
+) : TtsProvider {
+    private val executor = Executors.newSingleThreadExecutor()
+    @Volatile private var player: MediaPlayer? = null
+    @Volatile private var stoppedProvider = false
+    @Volatile private var activeConnection: HttpURLConnection? = null
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private var focusRequest: AudioFocusRequest? = null
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change -> if (change <= AudioManager.AUDIOFOCUS_LOSS) stop() }
+    private fun requestAudioFocus(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                .setOnAudioFocusChangeListener(focusListener).build()
+            focusRequest = request
+            audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        }
+    }
+    private fun abandonAudioFocus() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+        else { @Suppress("DEPRECATION") audioManager.abandonAudioFocus(focusListener) }
+        focusRequest = null
+    }
+
+    override fun status(): String = if (apiKey.isBlank()) "Fish Audio key nahi hai — robotic fallback chalega. Settings me Fish key SAVE karo." else "Fish Audio natural voice enabled"
+
+    override fun speak(text: String, onComplete: () -> Unit, onError: (String) -> Unit) {
+        if (apiKey.isBlank()) {
+            fallback.speak(text, onComplete) { onError("Android TTS failed: $it") }
+            return
+        }
+        val fullText = text.trim()
+        if (fullText.isEmpty()) { onComplete(); return }
+        stoppedProvider = false
+        executor.execute {
+            try {
+                val segEnd = Regex("(?<=[.!?।。！？])\\s+").find(fullText)
+                val segment = if (segEnd != null && segEnd.range.first in 1..700) fullText.substring(0, segEnd.range.first).trim() else fullText.take(700)
+                val remaining = fullText.removePrefix(segment).trim()
+                val file = generate(segment) ?: throw IllegalStateException("Fish Audio generate failed")
+                if (stoppedProvider) { file.delete(); return@execute }
+                play(file, remaining, fullText, onComplete, onError)
+            } catch (e: Exception) {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    if (!stoppedProvider) fallback.speak(text, onComplete) { onError("Fish Audio failed; Android TTS failed: $it") }
+                }
+            }
+        }
+    }
+
+    private fun generate(segment: String): File? {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL("https://api.fish.audio/v1/tts").openConnection() as HttpURLConnection).apply {
+                activeConnection = this
+                requestMethod = "POST"
+                connectTimeout = 12000
+                readTimeout = 30000
+                doOutput = true
+                setRequestProperty("Authorization", "Bearer " + apiKey)
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("model", "s2-pro")
+            }
+            val body = org.json.JSONObject().put("text", segment).put("format", "mp3").put("latency", "balanced")
+            if (voiceId.isNotBlank()) body.put("reference_id", voiceId)
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            if (connection.responseCode !in 200..299) null else {
+                val f = File(context.cacheDir, "vyom-fish-" + System.nanoTime() + ".mp3")
+                connection.inputStream.use { input -> f.outputStream().use { out -> input.copyTo(out) } }
+                f
+            }
+        } catch (_: Exception) { null }
+        finally {
+            connection?.disconnect()
+            if (activeConnection === connection) activeConnection = null
+        }
+    }
+
+    private fun play(file: File, remaining: String, fullText: String, onComplete: () -> Unit, onError: (String) -> Unit) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            if (stoppedProvider) { file.delete(); return@post }
+            try {
+                if (!requestAudioFocus()) throw IllegalStateException("Audio focus unavailable")
+                player?.release()
+                player = MediaPlayer().apply {
+                    setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                    setDataSource(file.absolutePath)
+                    setOnCompletionListener {
+                        release(); player = null; file.delete(); abandonAudioFocus()
+                        if (!stoppedProvider && remaining.isNotBlank()) speak(remaining, onComplete, onError)
+                        else onComplete()
+                    }
+                    setOnErrorListener { mp, _, _ -> mp.release(); player = null; file.delete(); abandonAudioFocus(); onError("Fish Audio playback failed"); true }
+                    prepare()
+                    start()
+                }
+            } catch (_: Exception) {
+                file.delete()
+                fallback.speak(fullText, onComplete) { onError(it) }
+            }
+        }
+    }
+
+    override fun stop() {
+        stoppedProvider = true
+        try { activeConnection?.disconnect() } catch (_: Exception) {}
+        activeConnection = null
+        fallback.stop()
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            try { player?.stop() } catch (_: Exception) {}
+            try { player?.release() } catch (_: Exception) {}
+            player = null
+            abandonAudioFocus()
+        }
+    }
+}
+
 class VoiceStudioTtsProvider(
     private val context: Context,
     private val baseUrl: String,

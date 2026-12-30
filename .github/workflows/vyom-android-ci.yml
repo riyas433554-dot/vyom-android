@@ -179,6 +179,17 @@ jobs:
           ls -la /tmp/whisper-base.tar.bz2
           sha256sum /tmp/whisper-base.tar.bz2
           tar -tjf /tmp/whisper-base.tar.bz2 | head -20
+      - name: Probe on-device natural TTS models (log-only)
+        continue-on-error: true
+        run: |
+          echo "== HF search piper hindi"
+          curl -s "https://huggingface.co/api/models?search=piper%20hi_IN&limit=30" | head -c 3000; echo
+          echo "== HF search supertonic"
+          curl -s "https://huggingface.co/api/models?search=supertonic&limit=20" | head -c 2000; echo
+          echo "== HF search qwen3-tts"
+          curl -s "https://huggingface.co/api/models?search=qwen3-tts&limit=20" | head -c 2000; echo
+          echo "== HF search kitten-tts"
+          curl -s "https://huggingface.co/api/models?search=kitten-tts&limit=20" | head -c 2000; echo
       - name: Unit tests and debug APK
         run: gradle testDebugUnitTest assembleDebug --no-daemon --refresh-dependencies
       - name: Enforce 80 MB APK size floor

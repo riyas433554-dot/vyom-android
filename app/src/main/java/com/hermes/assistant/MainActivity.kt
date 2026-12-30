@@ -212,6 +212,8 @@ class MainActivity : Activity() {
     // F1: set when the user barges in mid-stream — the streamed reply must not keep speaking
     private var voiceReplyInterrupted = false
     private lateinit var elevenLabsKeyInput: EditText
+    private lateinit var fishKeyInput: EditText
+    private lateinit var fishVoiceIdInput: EditText
     private lateinit var nvidiaApiKeyInput: EditText
     private lateinit var groqApiKeyInput: EditText
     private lateinit var openrouterApiKeyInput: EditText
@@ -732,6 +734,7 @@ class MainActivity : Activity() {
             "anime" -> "Anime Cute"
             "bn" -> "Bangla Dost"
             "heavy" -> "Heavy (deep)"
+            "fish" -> "Fish Natural"
             else -> "Vyom Auto"
         }
         val voicePresetButton = Button(this).apply {
@@ -747,9 +750,10 @@ class MainActivity : Activity() {
                     "Antoni — rich male (ElevenLabs)",
                     "Anime Cute — unchi cute (Android)",
                     "Bangla Dost — Bengali awaz (Android)",
-                    "Heavy (deep) — bhari awaz (Android)"
+                    "Heavy (deep) — bhari awaz (Android)",
+                    "Fish Natural — cloud human jaisi (Fish Audio)"
                 )
-                val keys = arrayOf("auto", "el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni", "anime", "bn", "heavy")
+                val keys = arrayOf("auto", "el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni", "fish", "anime", "bn", "heavy")
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("Choose voice")
                     .setItems(labels) { _, which ->
@@ -880,6 +884,19 @@ class MainActivity : Activity() {
             setText(secureVoicePrefs().getString("elevenlabs_api_key", "") ?: "")
         }
         settingsContent.addView(elevenLabsKeyInput, LinearLayout.LayoutParams(-1, dp(44)))
+        settingsContent.addView(TextView(this).apply { text = "FISH AUDIO KEY (OPTIONAL — NATURAL HUMAN VOICE)"; textSize = 11f; setTextColor(Color.LTGRAY) })
+        fishKeyInput = EditText(this).apply {
+            hint = "Fish Audio API key"; setSingleLine(true)
+            textSize = 13f; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        }
+        settingsContent.addView(fishKeyInput, LinearLayout.LayoutParams(-1, dp(44)))
+        fishVoiceIdInput = EditText(this).apply {
+            hint = "Fish voice ID (blank = default voice)"; setSingleLine(true)
+            textSize = 13f; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        }
+        settingsContent.addView(fishVoiceIdInput, LinearLayout.LayoutParams(-1, dp(44)))
         nvidiaApiKeyInput = EditText(this).apply {
             hint = "NVIDIA API key (encrypted on device; LIVE lane)"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -1119,6 +1136,13 @@ class MainActivity : Activity() {
             text = "SAVE VOICE SETTINGS"
             setOnClickListener {
                 secureVoicePrefs().edit().putString("elevenlabs_api_key", elevenLabsKeyInput.text.toString().trim()).apply()
+                if (::fishKeyInput.isInitialized) secureVoicePrefs().edit().putString("fish_api_key", fishKeyInput.text.toString().trim()).putString("fish_voice_id", fishVoiceIdInput.text.toString().trim()).apply()
+                // X13: key SAVE hote hi account ki asal ElevenLabs awazain khojo — robotic fallback ab chhupa nahi rahega
+                val elKeyNow = elevenLabsKeyInput.text.toString().trim()
+                if (elKeyNow.isNotBlank()) {
+                    listOf("el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni").forEach { ElevenLabsVoices.resolveAsync(this@MainActivity, elKeyNow, it) }
+                    Toast.makeText(this@MainActivity, "Key save ho gayi — ElevenLabs awazain account se khoj raha hoon. Ready-card par asal awaz dikhegi ya robotic warning.", Toast.LENGTH_LONG).show()
+                }
                 secureVoicePrefs().edit().putString("nvidia_api_key", nvidiaApiKeyInput.text.toString().trim())
                     .putString("nvidia_live_model_id", liveModelInput.text.toString().trim()).apply()
                 secureVoicePrefs().edit()
@@ -2374,11 +2398,13 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun engageControlKillSwitch(source: String, recordAudit: Boolean = true, tempSeconds: Int = 0) {
+    private fun engageControlKillSwitch(source: String, recordAudit: Boolean = true, tempSeconds: Int = 120) {
         controlKillSwitch = true
-        // X12: orb/notification STOP temporary hai — 2 minute me khud khul jayega, trap khatam
+        // X13: HAR STOP temporary hai (default 120s auto-expire) — panel wala bhi. STOP turant task rokta hai, hamesha ke liye lock nahi karta
+        val nowMs = System.currentTimeMillis()
         controlPrefs.edit().putBoolean("kill_switch", true)
-            .putLong("kill_switch_until", if (tempSeconds > 0) System.currentTimeMillis() + tempSeconds * 1000L else 0L).apply()
+            .putLong("kill_switch_since", nowMs)
+            .putLong("kill_switch_until", nowMs + tempSeconds * 1000L).apply()
         uiAgentGeneration = UiAgentPolicy.invalidateGeneration(uiAgentGeneration)
         shizukuShellClient?.cancelAll()
         VyomAccessibilityService.current()?.hideAgentOverlay()
@@ -2390,7 +2416,7 @@ class MainActivity : Activity() {
     /** X12: STOP lock kholne ka ek hi raasta — panel, user-unlock phrase, sab yahi se. */
     private fun liftControlStop(reason: String) {
         controlKillSwitch = false
-        controlPrefs.edit().putBoolean("kill_switch", false).putLong("kill_switch_until", 0L).apply()
+        controlPrefs.edit().putBoolean("kill_switch", false).putLong("kill_switch_until", 0L).putLong("kill_switch_since", 0L).apply()
         logControlAction("RESUME CONTROL", "enabled", reason)
         updateHomeOrbState()
         if (::controlNotice.isInitialized) controlNotice.text = "Device actions resumed."
@@ -2399,7 +2425,7 @@ class MainActivity : Activity() {
     private fun activateControlKillSwitch() {
         engageControlKillSwitch("app")
         AlertDialog.Builder(this).setTitle("Control stopped")
-            .setMessage("All device actions are disabled. Resume only when safe.")
+            .setMessage("All device actions paused for 2 minutes — they resume on their own, or tap RESUME CONTROL now. STOP still halts any running task instantly.")
             .setPositiveButton("RESUME CONTROL") { _, _ ->
                 liftControlStop("app")
             }
@@ -4116,10 +4142,14 @@ class MainActivity : Activity() {
     private val stopped: Boolean get() {
         val flagged = controlKillSwitch || controlPrefs.getBoolean("kill_switch", false)
         if (!flagged) return false
+        val nowMs = System.currentTimeMillis()
         val until = controlPrefs.getLong("kill_switch_until", 0L)
-        if (until > 0L && System.currentTimeMillis() > until) {
+        val since = controlPrefs.getLong("kill_switch_since", 0L)
+        // X13: har lock temporary hai — purana manual lock (since/until dono 0) turant expire, naya lock 120s me
+        val expired = (until > 0L && nowMs > until) || (until == 0L && (since == 0L || nowMs - since > 120_000L))
+        if (expired) {
             controlKillSwitch = false
-            controlPrefs.edit().putBoolean("kill_switch", false).putLong("kill_switch_until", 0L).apply()
+            controlPrefs.edit().putBoolean("kill_switch", false).putLong("kill_switch_until", 0L).putLong("kill_switch_since", 0L).apply()
             mainHandler.post { updateHomeOrbState() }
             return false
         }
@@ -4627,15 +4657,22 @@ class MainActivity : Activity() {
                     )
                     return
                 }
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
-                } catch (_: Exception) {
-                    blocked("WhatsApp nahi khul paya (app installed hai?). Kuch nahi bheja gaya.")
-                    return
-                }
-                traceSend(item.id, "connector:whatsapp:draft-open")
-                logControlAction("Connector WHATSAPP $dest", "draft-open", "chat")
-                result("WhatsApp chat khol diya $dest ke saath, message draft me hai. Bhejne ke liye WhatsApp me Send dabao - abhi kuch bheja nahi gaya hai.")
+                val waPreview = message.take(60).let { if (message.length > 60) "$it..." else it }
+                // X13: confirmation ke baad Vyom khud draft kholega aur agent Send dabayega — owner ko haath nahi lagana padega
+                authorize("WhatsApp message bhej dun $dest ko: \"$waPreview\"", true, result, {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                    } catch (_: Exception) {
+                        blocked("WhatsApp nahi khul paya (app installed hai?). Kuch nahi bheja gaya.")
+                        return@authorize
+                    }
+                    traceSend(item.id, "connector:whatsapp:agent-send")
+                    logControlAction("Connector WHATSAPP $dest", "agent-send", "chat")
+                    startUiAgentTask(
+                        "WhatsApp me $dest ke saath chat khuli hai aur message draft box me pehle se likha hai. Sirf Send (bhejne wala hara button) dabao taaki message chala jaye. Aur kuch mat badalna.",
+                        UiAgentPolicy.ConfirmationMode.RISKY_ASK, visionEnabled = true,
+                        onOutcome = { outcome -> result("WhatsApp message ka natija ($dest): $outcome") })
+                }, forceConfirm = true)
             }
             ClientConnectors.Channel.TELEGRAM -> {
                 val token = secureVoicePrefs().getString(ClientConnectors.TELEGRAM_TOKEN_PREF, "").orEmpty()
@@ -4700,21 +4737,28 @@ class MainActivity : Activity() {
                     blocked("Instagram username valid nahi hai. Kuch nahi bheja gaya.")
                     return
                 }
-                copyMessageToClipboard(message)
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW,
-                        android.net.Uri.parse(ClientConnectors.instagramAppUri(dest) ?: url)))
-                } catch (_: Exception) {
+                val igPreview = message.take(60).let { if (message.length > 60) "$it..." else it }
+                // X13: IG DM ka official send API nahi — confirmation ke baad Vyom agent se chat khol paste+Send karega
+                authorize("Instagram DM bhej dun @$dest ko: \"$igPreview\"", true, result, {
+                    copyMessageToClipboard(message)
                     try {
-                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                        startActivity(Intent(Intent.ACTION_VIEW,
+                            android.net.Uri.parse(ClientConnectors.instagramAppUri(dest) ?: url)))
                     } catch (_: Exception) {
-                        blocked("Instagram nahi khul paya. Message clipboard me copy hai - kisi chat me paste karke bhej do.")
-                        return
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                        } catch (_: Exception) {
+                            blocked("Instagram nahi khul paya. Message clipboard me copy hai - kisi chat me paste karke bhej do.")
+                            return@authorize
+                        }
                     }
-                }
-                traceSend(item.id, "connector:instagram:open")
-                logControlAction("Connector INSTAGRAM $dest", "open", "chat")
-                result("Instagram khol diya @$dest. DM ka auto-send official API se possible nahi hai, isliye message clipboard me copy hai - chat me paste karke bhej do.")
+                    traceSend(item.id, "connector:instagram:agent-send")
+                    logControlAction("Connector INSTAGRAM $dest", "agent-send", "chat")
+                    startUiAgentTask(
+                        "Instagram me @$dest ki DM chat kholo. Message pehle se clipboard me copy hai — message box me paste karo aur Send dabao. Sirf yahi message bhejna hai, aur kuch mat karna.",
+                        UiAgentPolicy.ConfirmationMode.RISKY_ASK, visionEnabled = true,
+                        onOutcome = { outcome -> result("Instagram DM ka natija (@$dest): $outcome") })
+                }, forceConfirm = true)
             }
             else -> blocked("Ye channel connector executor me wired nahi hai. Kuch nahi bheja gaya.")
         }
@@ -5860,8 +5904,11 @@ class MainActivity : Activity() {
         persistChatMessages()
         renderChatMessages()
         // X12: STOP lock me user unlock bole to turant kholo aur usi message ko aage badhao
-        if (stopped && message.length <= 80 && CONTROL_UNLOCK_PATTERN.containsMatchIn(message.lowercase())) {
-            liftControlStop("user-unlock")
+        if (stopped) {
+            val lowerMsg = message.lowercase().trim()
+            val greetOnly = Regex("^(hello|hi|hey|namaste|namaskar|good morning|good evening|good afternoon|bye|ok thanks|thanks|thank you)[.!\\s]*$").containsMatchIn(lowerMsg)
+            // X13: greeting ke alawa koi bhi asal baat aayi to control khud resume — lock sirf chalti task rokta hai, baatcheet nahi
+            if (CONTROL_UNLOCK_PATTERN.containsMatchIn(lowerMsg) || !greetOnly) liftControlStop("user-unlock")
         }
         if (consumed == null && dispatchDeviceAction(message, "chat", requestId) { reply ->
                 item.state = "done"; item.reply = reply
@@ -7290,9 +7337,11 @@ class MainActivity : Activity() {
         if (preset.startsWith("el_")) ElevenLabsVoices.resolveAsync(this, prefs.getString("elevenlabs_api_key", "").orEmpty(), preset)
         val elevenLabs = ElevenLabsTtsProvider(this, prefs.getString("elevenlabs_api_key", "").orEmpty(),
             elevenLabsId, androidFallback)
+        val fish = FishAudioTtsProvider(this, prefs.getString("fish_api_key", "").orEmpty(), prefs.getString("fish_voice_id", "").orEmpty(), androidFallback)
         // X12: VoiceStudio (127.0.0.1:3900 — phone par server hi nahi) hata diya
         return when (preset) {
             "el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni" -> elevenLabs
+            "fish" -> fish
             "anime", "bn", "heavy" -> androidFallback
             // X12: auto = ElevenLabs (key + resolved voice) warna Android natural — sherpa chain khatam
             else -> if (prefs.getString("elevenlabs_api_key", "").orEmpty().isNotBlank() && elevenLabsId.isNotBlank()) elevenLabs else androidFallback
@@ -8286,7 +8335,8 @@ class MainActivity : Activity() {
             else -> "👁 Vision: NVIDIA (Settings me Groq key daalo to tez hoga)"
         }
         val orb = if (VyomOrbService.running) "🫧 Orb: ON — screen par tair raha hai" else "🫧 Orb: OFF (Home > Orb card dabao)"
-        readyCard.text = "🎙 " + voice + "\n" +
+        val voiceWarn = if (voice.contains("Android")) "\n⚠️ Abhi ROBOTIC Android awaz chal rahi hai — Settings me ElevenLabs ya Fish key SAVE karo, tabhi natural human awaz aayegi." else ""
+        readyCard.text = "🎙 " + voice + voiceWarn + "\n" +
             sttLine + "\n" +
             vision + "\n" + orb
     }
