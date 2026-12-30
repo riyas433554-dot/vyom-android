@@ -928,9 +928,9 @@ class MainActivity : Activity() {
                         val f = File(cacheDir, "vyom-clone-sample.m4a")
                         cloneFile = f
                         cloneRecorder = android.media.MediaRecorder().apply {
-                            setAudioSource(MediaRecorder.AudioSource.MIC)
-                            setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                            setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                            setAudioSource(android.media.MediaRecorder.AudioSource.MIC)
+                            setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4)
+                            setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC)
                             setOutputFile(f.absolutePath)
                             prepare(); start()
                         }
@@ -4370,12 +4370,12 @@ class MainActivity : Activity() {
             ?: Regex("^(.+?)\\s+wala tareeka chalao$").find(lower)
         if (skillRun != null) {
             val name = skillRun.groupValues[1].trim()
-            val skill = SkillStore.find(this, name) ?: return "Skill '$name' nahi mili. Pehle sikhao: 'yaad rakh lo: <kaam>' bolo."
+            val skill = OwnerSkillStore.find(this, name) ?: return "Skill '$name' nahi mili. Pehle sikhao: 'yaad rakh lo: <kaam>' bolo."
             if (skill.disabled) return "Skill '${skill.name}' 3 baar fail hone par band hai — 'yaad rakh lo' se nayi banao."
             startUiAgentTask(skill.goal, UiAgentPolicy.ConfirmationMode.RISKY_ASK, visionEnabled = true,
                 onOutcome = { outcome ->
                     val ok = !outcome.contains("fail", true) && !outcome.contains("nahi ho paya", true) && !outcome.contains("stuck", true)
-                    val sk = SkillStore.recordOutcome(this, skill.name, ok)
+                    val sk = OwnerSkillStore.recordOutcome(this, skill.name, ok)
                     runOnUiThread { showChatNotice("Skill '${skill.name}': $outcome" + if (!ok && sk?.disabled == true) " (3 fail — skill band kar di)" else "") }
                 })
             return "Skill '${skill.name}' chala raha hoon: ${skill.goal.take(80)}"
@@ -4384,7 +4384,7 @@ class MainActivity : Activity() {
         if (teach != null) {
             val goal = teach.groupValues[1].trim()
             val name = goal.lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() }.take(3).joinToString("-").ifBlank { "skill" }
-            SkillStore.teach(this, name, goal)
+            OwnerSkillStore.teach(this, name, goal)
             return "Yaad rakh liya — skill '$name'. Chalane ke liye bolo: skill chalao $name."
         }
         val lead = Regex("^lead add karo:?\\s+(.+)$", RegexOption.IGNORE_CASE).find(msg)
