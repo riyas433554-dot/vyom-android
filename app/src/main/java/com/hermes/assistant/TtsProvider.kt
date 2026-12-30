@@ -191,7 +191,11 @@ class ElevenLabsTtsProvider(
         focusRequest = null
     }
 
-    override fun status(): String = if (apiKey.isBlank() || voiceId.isBlank()) "ElevenLabs not configured — using Android TTS" else "ElevenLabs voice enabled"
+    override fun status(): String = when {
+        apiKey.isBlank() -> "ElevenLabs key nahi hai — ROBOTIC Android awaz chal rahi hai (Settings me key SAVE karo)"
+        voiceId.isBlank() -> "ElevenLabs key hai par awaz ID nahi mili — preset chuno, account se khoja jayega (abhi robotic Android)"
+        else -> "ElevenLabs voice enabled"
+    }
 
     override fun speak(text: String, onComplete: () -> Unit, onError: (String) -> Unit) {
         if (apiKey.isBlank() || voiceId.isBlank()) {

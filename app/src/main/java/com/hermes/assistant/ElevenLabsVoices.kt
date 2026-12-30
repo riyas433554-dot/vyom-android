@@ -40,7 +40,10 @@ internal object ElevenLabsVoices {
         if (apiKey.isBlank() || preset !in MATCH) return
         val appCtx = context.applicationContext
         val prefs = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (prefs.getString(preset, null) != null) return
+        // X14: cache 24h fresh — purani ID par atke mat raho (Claude cloud hardening)
+        val cachedId = prefs.getString(preset, null)
+        val cachedAt = prefs.getLong(preset + "_ts", 0L)
+        if (cachedId != null && System.currentTimeMillis() - cachedAt < 24L * 60 * 60 * 1000) return
         thread(name = "vyom-el-voices") {
             runCatching {
                 val conn = (URL("https://api.elevenlabs.io/v1/voices").openConnection() as HttpURLConnection).apply {
@@ -60,7 +63,7 @@ internal object ElevenLabsVoices {
                         val id = v.optString("voice_id")
                         if (id.isNotBlank() && name.contains(wanted)) {
                             appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                                .edit().putString(preset, id).apply()
+                                .edit().putString(preset, id).putLong(preset + "_ts", System.currentTimeMillis()).apply()
                             return@runCatching
                         }
                     }

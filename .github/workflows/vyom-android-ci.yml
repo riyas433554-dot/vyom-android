@@ -192,6 +192,18 @@ jobs:
           curl -s "https://huggingface.co/api/models?search=kitten-tts&limit=20" | head -c 2000; echo
       - name: Unit tests and debug APK
         run: gradle testDebugUnitTest assembleDebug --no-daemon --refresh-dependencies
+      - name: Probe Supertonic pack + sherpa AAR classes (log-only)
+        continue-on-error: true
+        run: |
+          echo "== supertonic HF HEAD"
+          curl -sI "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/main/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2" | grep -i -E "^HTTP|^location|content-length" | head -8
+          echo "== supertonic release HEAD"
+          curl -sI "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2" | grep -i -E "^HTTP|^location|content-length" | head -8
+          echo "== AAR supertonic/kws classes"
+          AAR=$(find ~/.gradle -name "sherpa-onnx*.aar" 2>/dev/null | head -1); echo "AAR=$AAR"
+          if [ -n "$AAR" ]; then rm -rf /tmp/aarx && mkdir /tmp/aarx && unzip -qo "$AAR" -d /tmp/aarx && unzip -l /tmp/aarx/classes.jar | grep -i -E "Supertonic|KeywordSpotting|OfflineTts" | head -25; fi
+          echo "== kws gigaspeech HEAD"
+          curl -sI "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2" | grep -i -E "^HTTP|^location|content-length" | head -8
       - name: Enforce 80 MB APK size floor
         shell: bash
         run: |

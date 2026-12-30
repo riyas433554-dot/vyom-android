@@ -205,6 +205,9 @@ class MainActivity : Activity() {
     private var voiceUiSounds: VoiceUiSounds? = null
     private var liveLaneEnabled = false
     private var liveGenerationActive = false
+    @Volatile private var diagTurnStartMs = 0L
+    @Volatile private var diagFirstTokenMs = 0L
+    @Volatile private var diagFirstAudioMs = 0L
     private var liveReplySpeaking = false
     private val liveSentenceQueue = java.util.ArrayDeque<String>()
     private var liveSentenceTtsPlaying = false
@@ -214,6 +217,8 @@ class MainActivity : Activity() {
     private lateinit var elevenLabsKeyInput: EditText
     private lateinit var fishKeyInput: EditText
     private lateinit var fishVoiceIdInput: EditText
+    private var cloneRecorder: android.media.MediaRecorder? = null
+    private var cloneFile: File? = null
     private lateinit var nvidiaApiKeyInput: EditText
     private lateinit var groqApiKeyInput: EditText
     private lateinit var openrouterApiKeyInput: EditText
@@ -275,6 +280,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         liveInstance = this
+        runCatching { VyomNightlyScheduler.schedule(this) } // X14: nightly report ~22:00 WorkManager
         VyomWakeGate.activityAlive = true
         runCatching {
             VisionKeys.groq = secureVoicePrefs().getString("groq_api_key", "").orEmpty()
@@ -735,6 +741,7 @@ class MainActivity : Activity() {
             "bn" -> "Bangla Dost"
             "heavy" -> "Heavy (deep)"
             "fish" -> "Fish Natural"
+            "el_clone" -> "Meri Awaaz (clone)"
             else -> "Vyom Auto"
         }
         val voicePresetButton = Button(this).apply {
@@ -751,9 +758,10 @@ class MainActivity : Activity() {
                     "Anime Cute — unchi cute (Android)",
                     "Bangla Dost — Bengali awaz (Android)",
                     "Heavy (deep) — bhari awaz (Android)",
-                    "Fish Natural — cloud human jaisi (Fish Audio)"
+                    "Fish Natural — cloud human jaisi (Fish Audio)",
+                    "Meri Awaaz — apni clone awaz (ElevenLabs)"
                 )
-                val keys = arrayOf("auto", "el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni", "fish", "anime", "bn", "heavy")
+                val keys = arrayOf("auto", "el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni", "el_clone", "fish", "anime", "bn", "heavy")
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("Choose voice")
                     .setItems(labels) { _, which ->
@@ -897,6 +905,40 @@ class MainActivity : Activity() {
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
         }
         settingsContent.addView(fishVoiceIdInput, LinearLayout.LayoutParams(-1, dp(44)))
+        // X14: apni awaz clone — sirf owner ki awaz, recording upload ke baad phone se delete
+        settingsContent.addView(Button(this).apply {
+            val cloneBtn = this
+            text = "🎙 APNI AWAZ CLONE KARO (1-2 min bolo, phir band karo)"
+            contentDescription = "Record your own voice to create a personal ElevenLabs clone voice"
+            setOnClickListener {
+                if (cloneRecorder != null) {
+                    runCatching { cloneRecorder?.stop() }
+                    runCatching { cloneRecorder?.release() }
+                    cloneRecorder = null
+                    cloneBtn.text = "CLONE BAN RAHA HAI… (upload ho raha hai)"
+                    val f = cloneFile
+                    io.execute { uploadCloneVoice(f, cloneBtn) }
+                } else {
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_RECORD_AUDIO)
+                        Toast.makeText(this@MainActivity, "Mic permission do, phir clone button dabao", Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
+                    runCatching {
+                        val f = File(cacheDir, "vyom-clone-sample.m4a")
+                        cloneFile = f
+                        cloneRecorder = android.media.MediaRecorder().apply {
+                            setAudioSource(MediaRecorder.AudioSource.MIC)
+                            setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                            setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                            setOutputFile(f.absolutePath)
+                            prepare(); start()
+                        }
+                        cloneBtn.text = "■ BOLO… HO GAYA TO DOBARA DABAO (band karke upload hoga)"
+                    }.onFailure { Toast.makeText(this@MainActivity, "Recording shuru nahi hui: " + it.message, Toast.LENGTH_LONG).show() }
+                }
+            }
+        }, LinearLayout.LayoutParams(-1, dp(52)))
         nvidiaApiKeyInput = EditText(this).apply {
             hint = "NVIDIA API key (encrypted on device; LIVE lane)"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -2061,6 +2103,21 @@ class MainActivity : Activity() {
             refreshReadyCard()
         }, LinearLayout.LayoutParams(0, dp(64), 1f))
         content.addView(quickRow2, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        // X14 (Claude design §8): feature modules — bade buttons, ek tap par seedha kaam
+        fun moduleBtn(label: String, sub: String, action: () -> Unit): Button = Button(this).apply {
+            text = label + "\n" + sub; textSize = 13f; isAllCaps = false
+            setOnClickListener { action() }
+        }
+        fun moduleRow(left: Button, right: Button) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(left, LinearLayout.LayoutParams(0, dp(64), 1f).apply { marginEnd = dp(5) })
+            row.addView(right, LinearLayout.LayoutParams(0, dp(64), 1f))
+            content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        }
+        moduleRow(moduleBtn("🎙 Voice Call", "Bolo — live baat") { toggleVoiceInput() }, moduleBtn("💬 Messages", "Chat kholo") { showTab(false) })
+        moduleRow(moduleBtn("📱 Android Control", "App access") { showAppAccessPanel() }, moduleBtn("🌐 Browser & Work", "Tasks kholo") { showTab(true) })
+        moduleRow(moduleBtn("🧠 Memory", "Yaad aur bhool") { showMemoryManager() }, moduleBtn("🛠 Skills", "Sikhao / chalao") { showSkillsRegistry() })
+        moduleRow(moduleBtn("🤖 Autopilot", "Auto kaam status") { showAutomationsPanel() }, moduleBtn("🩺 Diagnostics", "Engine + latency") { showDiagnosticsScreen() })
         val stopControl = Button(this).apply {
             text = if (controlKillSwitch) "CONTROL STOPPED" else "STOP CONTROL"
             VyomTheme.stylePill(this, this@MainActivity, "cyan", "danger")
@@ -4234,13 +4291,132 @@ class MainActivity : Activity() {
         }).show()
     }
 
+    private fun saveDiagTimings() {
+        runCatching {
+            secureVoicePrefs().edit()
+                .putLong("diag_first_token_ms", if (diagFirstTokenMs > 0L && diagTurnStartMs > 0L) diagFirstTokenMs - diagTurnStartMs else 0L)
+                .putLong("diag_first_audio_ms", if (diagFirstAudioMs > 0L && diagTurnStartMs > 0L) diagFirstAudioMs - diagTurnStartMs else 0L)
+                .putLong("diag_updated", System.currentTimeMillis()).apply()
+        }
+    }
+
+    private fun diagSummary(): String {
+        val p = secureVoicePrefs()
+        val tok = p.getLong("diag_first_token_ms", 0L)
+        val aud = p.getLong("diag_first_audio_ms", 0L)
+        val leads = runCatching { ClientLeads.load(this).size }.getOrDefault(0)
+        val base = if (tok > 0L) "Pichla jawab: LLM pehla token ~${tok}ms, pehli awaz ~${aud}ms (target: pehli awaz <=1.2s)" else "Pichla jawab: abhi koi voice turn nahi hua."
+        return base + "\nClients pipeline: $leads leads"
+    }
+
+    // X14: clone upload — owner ki apni awaz (consent usi ka recording button hai). Upload ke baad file delete.
+    private fun uploadCloneVoice(file: File?, button: Button) {
+        val resetLabel = "🎙 APNI AWAZ CLONE KARO (1-2 min bolo, phir band karo)"
+        fun done(msg: String) {
+            mainHandler.post {
+                button.text = resetLabel
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                refreshReadyCard()
+            }
+        }
+        val key = secureVoicePrefs().getString("elevenlabs_api_key", "").orEmpty()
+        if (key.isBlank() || file == null || !file.exists()) {
+            runCatching { file?.delete() }
+            done("Clone ke liye pehle ElevenLabs key SAVE karo — bina key clone nahi banega.")
+            return
+        }
+        var conn: HttpURLConnection? = null
+        try {
+            val boundary = "vyomclone" + System.nanoTime()
+            conn = (URL("https://api.elevenlabs.io/v1/voices/add").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 15000
+                readTimeout = 120000
+                doOutput = true
+                setRequestProperty("xi-api-key", key)
+                setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            }
+            conn.outputStream.use { os ->
+                fun w(t: String) = os.write(t.toByteArray(Charsets.UTF_8))
+                w("--$boundary\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nMeri Awaaz (Vyom)\r\n")
+                w("--$boundary\r\nContent-Disposition: form-data; name=\"description\"\r\n\r\nOwner ki apni clone awaz (Vyom)\r\n")
+                w("--$boundary\r\nContent-Disposition: form-data; name=\"files\"; filename=\"sample.m4a\"\r\nContent-Type: audio/mp4\r\n\r\n")
+                file.inputStream().use { it.copyTo(os) }
+                w("\r\n--$boundary--\r\n")
+                os.flush()
+            }
+            val code = conn.responseCode
+            val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code in 200..299) {
+                val vid = org.json.JSONObject(body).optString("voice_id")
+                if (vid.isNotBlank()) {
+                    secureVoicePrefs().edit().putString("elevenlabs_clone_voice_id", vid).apply()
+                    done("Clone tayyaar! VOICE preset me 'Meri Awaaz' chuno.")
+                } else done("Clone jawab samajh nahi aaya — dobara try karo.")
+            } else done("Clone fail (HTTP $code) — aksar paid plan chahiye hota hai. " + body.take(120))
+        } catch (e: Exception) {
+            done("Clone fail: " + (e.message ?: "network error"))
+        } finally {
+            conn?.disconnect()
+            runCatching { file.delete() }
+        }
+    }
+
+    // X14: skills sikhao/chalao + client leads phrases (Claude plan §6/§9)
+    private fun handleSkillLeadPhrase(raw: String): String? {
+        val msg = raw.trim()
+        val lower = msg.lowercase()
+        val skillRun = Regex("^(?:skill chalao|tareeka chalao)\\s+(.+)$").find(lower)
+            ?: Regex("^(.+?)\\s+wala tareeka chalao$").find(lower)
+        if (skillRun != null) {
+            val name = skillRun.groupValues[1].trim()
+            val skill = SkillStore.find(this, name) ?: return "Skill '$name' nahi mili. Pehle sikhao: 'yaad rakh lo: <kaam>' bolo."
+            if (skill.disabled) return "Skill '${skill.name}' 3 baar fail hone par band hai — 'yaad rakh lo' se nayi banao."
+            startUiAgentTask(skill.goal, UiAgentPolicy.ConfirmationMode.RISKY_ASK, visionEnabled = true,
+                onOutcome = { outcome ->
+                    val ok = !outcome.contains("fail", true) && !outcome.contains("nahi ho paya", true) && !outcome.contains("stuck", true)
+                    val sk = SkillStore.recordOutcome(this, skill.name, ok)
+                    runOnUiThread { showChatNotice("Skill '${skill.name}': $outcome" + if (!ok && sk?.disabled == true) " (3 fail — skill band kar di)" else "") }
+                })
+            return "Skill '${skill.name}' chala raha hoon: ${skill.goal.take(80)}"
+        }
+        val teach = Regex("^yaad rakh lo:?\\s+(.+)$", RegexOption.IGNORE_CASE).find(msg)
+        if (teach != null) {
+            val goal = teach.groupValues[1].trim()
+            val name = goal.lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() }.take(3).joinToString("-").ifBlank { "skill" }
+            SkillStore.teach(this, name, goal)
+            return "Yaad rakh liya — skill '$name'. Chalane ke liye bolo: skill chalao $name."
+        }
+        val lead = Regex("^lead add karo:?\\s+(.+)$", RegexOption.IGNORE_CASE).find(msg)
+        if (lead != null) {
+            val parts = lead.groupValues[1].split(",").map { it.trim() }
+            val nm = parts.getOrNull(0).orEmpty()
+            if (nm.isBlank()) return "Lead aise add karo: lead add karo: Naam, Business, City"
+            val l = ClientLeads.add(this, nm, parts.getOrNull(1).orEmpty(), parts.getOrNull(2).orEmpty(), parts.getOrNull(3).orEmpty())
+            return "Lead '${l.name}' pipeline me jud gaya (status DISCOVERED). Fact source URL ke saath judta hai: lead <naam> fact: <baat> | <url>"
+        }
+        val lstat = Regex("^lead\\s+(.+?)\\s+ko\\s+(\\w+)\\s+karo$", RegexOption.IGNORE_CASE).find(msg)
+        if (lstat != null) {
+            val st = lstat.groupValues[2].uppercase()
+            if (st in ClientLeads.STATUSES && ClientLeads.setStatus(this, lstat.groupValues[1].trim(), st))
+                return "Lead '${lstat.groupValues[1].trim()}' ab $st hai."
+            return "Lead nahi mila ya status galat hai. Statuses: " + ClientLeads.STATUSES.joinToString(", ")
+        }
+        val lfact = Regex("^lead\\s+(.+?)\\s+fact:\\s*(.+?)\\s*\\|\\s*(\\S+)$", RegexOption.IGNORE_CASE).find(msg)
+        if (lfact != null) {
+            val ok = ClientLeads.addFact(this, lfact.groupValues[1].trim(), lfact.groupValues[2].trim(), lfact.groupValues[3].trim())
+            return if (ok) "Fact jud gaya source ke saath." else "Lead nahi mila — pehle lead add karo."
+        }
+        return null
+    }
+
     private fun showDiagnosticsScreen() {
         VyomDiagnosticsScreen(this, { sendTrace.toList() }, BrainTools.HELP) { done ->
             val client = NvidiaBrain(nvidiaApiKeyInput.text.toString().trim(), nvidiaConfig)
             io.execute {
                 val report = client.probe(BrainPolicy.ULTRA, false) + "\n" + client.probe(BrainPolicy.SUPER, true)
                 runOnUiThread {
-                    if (!isDestroyed && !isFinishing) done(report)
+                    if (!isDestroyed && !isFinishing) done(report + "\n\n" + diagSummary())
                 }
             }
         }.show()
@@ -4669,7 +4845,7 @@ class MainActivity : Activity() {
                     traceSend(item.id, "connector:whatsapp:agent-send")
                     logControlAction("Connector WHATSAPP $dest", "agent-send", "chat")
                     startUiAgentTask(
-                        "WhatsApp me $dest ke saath chat khuli hai aur message draft box me pehle se likha hai. Sirf Send (bhejne wala hara button) dabao taaki message chala jaye. Aur kuch mat badalna.",
+                        "WhatsApp me $dest ke saath chat khuli hai aur message draft box me pehle se likha hai. Sirf Send (bhejne wala hara button) dabao taaki message chala jaye. Aur kuch mat badalna. Bhejne ke baad chat me message bubble dikha ya nahi, natije me saaf batao — bubble na dikhe to bheja mat samajhna.",
                         UiAgentPolicy.ConfirmationMode.RISKY_ASK, visionEnabled = true,
                         onOutcome = { outcome -> result("WhatsApp message ka natija ($dest): $outcome") })
                 }, forceConfirm = true)
@@ -4719,16 +4895,23 @@ class MainActivity : Activity() {
                         blocked("Telegram destination valid nahi hai (@username do, ya Connections me bot token + numeric chat id save karo). Kuch nahi bheja gaya.")
                         return
                     }
-                    copyMessageToClipboard(message)
-                    try {
-                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
-                    } catch (_: Exception) {
-                        blocked("Telegram nahi khul paya. Message clipboard me copy hai - paste karke bhej do.")
-                        return
-                    }
-                    traceSend(item.id, "connector:telegram:draft-open")
-                    logControlAction("Connector TELEGRAM $dest", "draft-open", "chat")
-                    result("Telegram chat khol diya $dest ke saath aur message clipboard me copy kar diya - paste karke Send dabao. (Bot token + numeric chat id hota to mai confirmation ke baad khud bhej sakta tha.)")
+                    val tgPreview = message.take(60).let { if (message.length > 60) "$it..." else it }
+                    // X14: bot path nahi hai to confirmation ke baad agent paste+Send karega (Claude §4)
+                    authorize("Telegram message bhej dun $dest ko: \"$tgPreview\"", true, result, {
+                        copyMessageToClipboard(message)
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                        } catch (_: Exception) {
+                            blocked("Telegram nahi khul paya. Message clipboard me copy hai - paste karke bhej do.")
+                            return@authorize
+                        }
+                        traceSend(item.id, "connector:telegram:agent-send")
+                        logControlAction("Connector TELEGRAM $dest", "agent-send", "chat")
+                        startUiAgentTask(
+                            "Telegram me $dest ki chat kholo. Message pehle se clipboard me copy hai — message box me paste karo aur Send dabao. Bhejne ke baad message bubble dikha ya nahi, natije me saaf batao.",
+                            UiAgentPolicy.ConfirmationMode.RISKY_ASK, visionEnabled = true,
+                            onOutcome = { outcome -> result("Telegram message ka natija ($dest): $outcome") })
+                    }, forceConfirm = true)
                 }
             }
             ClientConnectors.Channel.INSTAGRAM -> {
@@ -4755,7 +4938,7 @@ class MainActivity : Activity() {
                     traceSend(item.id, "connector:instagram:agent-send")
                     logControlAction("Connector INSTAGRAM $dest", "agent-send", "chat")
                     startUiAgentTask(
-                        "Instagram me @$dest ki DM chat kholo. Message pehle se clipboard me copy hai — message box me paste karo aur Send dabao. Sirf yahi message bhejna hai, aur kuch mat karna.",
+                        "Instagram me @$dest ki DM chat kholo. Message pehle se clipboard me copy hai — message box me paste karo aur Send dabao. Sirf yahi message bhejna hai, aur kuch mat karna. Bhejne ke baad message bubble dikha ya nahi, natije me saaf batao.",
                         UiAgentPolicy.ConfirmationMode.RISKY_ASK, visionEnabled = true,
                         onOutcome = { outcome -> result("Instagram DM ka natija (@$dest): $outcome") })
                 }, forceConfirm = true)
@@ -5903,6 +6086,15 @@ class MainActivity : Activity() {
         chatWasAtBottom = true
         persistChatMessages()
         renderChatMessages()
+        // X14: skills/leads phrases pehle handle (brain nahi, local store + gate)
+        handleSkillLeadPhrase(message)?.let { note ->
+            memoryStore.learnFrom(message)
+            chatInput.setText("")
+            val noteItem = ChatMessage(requestId, message, "done").apply { reply = note }
+            chatMessages.add(noteItem)
+            persistChatMessages(); renderChatMessages()
+            return
+        }
         // X12: STOP lock me user unlock bole to turant kholo aur usi message ko aage badhao
         if (stopped) {
             val lowerMsg = message.lowercase().trim()
@@ -6417,6 +6609,7 @@ class MainActivity : Activity() {
                     active = { !isDestroyed && (!tools || (generation == uiAgentGeneration && !stopped)) },
                     onLimit = { runOnUiThread { status.text = "NVIDIA limit reached • backing off" } })
                 var spokenUpTo = 0
+                diagTurnStartMs = System.currentTimeMillis(); diagFirstTokenMs = 0L; diagFirstAudioMs = 0L
                 if (voiceLoopEnabled && !voiceMuted) {
                     // X12: pehla vakya 1.5s me na aaye (bada sawal/tool) to chhota filler — live jhalak
                     val filler = Runnable {
@@ -6430,7 +6623,7 @@ class MainActivity : Activity() {
                             }
                         }
                     }
-                    mainHandler.postDelayed(filler, 1500)
+                    mainHandler.postDelayed(filler, 1200)
                 }
                 val response = try {
                     // M3: attached-file turns seed the model pick with the full prompt so
@@ -6441,6 +6634,7 @@ class MainActivity : Activity() {
                             if (isDestroyed || isFinishing) return@runOnUiThread
                             if (item.state == "running" && generation == uiAgentGeneration && !stopped) {
                                 item.reply = partial
+                                if (diagFirstTokenMs == 0L && diagTurnStartMs > 0L) { diagFirstTokenMs = System.currentTimeMillis(); saveDiagTimings() }
                                 renderChatMessages()
                                 // F1: speak complete sentences while the answer is still streaming
                                 // so voice feels live instead of one blob after generation ends.
@@ -7332,6 +7526,7 @@ class MainActivity : Activity() {
         val elevenLabsId = when (preset) {
             // X11: account ki asal ID naam-match se (galat guess = robotic fallback tha)
             "el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni" -> ElevenLabsVoices.cached(this, preset)
+            "el_clone" -> prefs.getString("elevenlabs_clone_voice_id", "").orEmpty()
             else -> prefs.getString("elevenlabs_voice_id", "").orEmpty()
         }
         if (preset.startsWith("el_")) ElevenLabsVoices.resolveAsync(this, prefs.getString("elevenlabs_api_key", "").orEmpty(), preset)
@@ -7340,7 +7535,7 @@ class MainActivity : Activity() {
         val fish = FishAudioTtsProvider(this, prefs.getString("fish_api_key", "").orEmpty(), prefs.getString("fish_voice_id", "").orEmpty(), androidFallback)
         // X12: VoiceStudio (127.0.0.1:3900 — phone par server hi nahi) hata diya
         return when (preset) {
-            "el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni" -> elevenLabs
+            "el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni", "el_clone" -> elevenLabs
             "fish" -> fish
             "anime", "bn", "heavy" -> androidFallback
             // X12: auto = ElevenLabs (key + resolved voice) warna Android natural — sherpa chain khatam
@@ -8159,6 +8354,7 @@ class MainActivity : Activity() {
         if (voiceTtsProvider == null) voiceTtsProvider = voiceProvider()
         liveSentenceTtsPlaying = true
         liveReplySpeaking = true
+        if (diagFirstAudioMs == 0L && diagFirstTokenMs > 0L) { diagFirstAudioMs = System.currentTimeMillis(); saveDiagTimings() }
         liveTtsText = sentence
         ttsStartedAtMs = System.currentTimeMillis()
         setLiveStatus("speaking")
@@ -9916,6 +10112,25 @@ class MainActivity : Activity() {
         super.onResume()
         factoryForegroundGate.onResumed()
         refreshReadyCard()
+        // X14: nightly worker flag aaya ho to diary banao (counts code se)
+        runCatching {
+            val np = getSharedPreferences("vyom_nightly", MODE_PRIVATE)
+            val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+            if (np.getString("due_date", "") == todayStr) { np.edit().remove("due_date").apply(); maybeBuildEveningDiary() }
+        }
+        // X14: subah unlock briefing — din me ek baar (Claude plan §7)
+        runCatching {
+            val cal = java.util.Calendar.getInstance()
+            val hourNow = cal.get(java.util.Calendar.HOUR_OF_DAY)
+            val todayKey = cal.get(java.util.Calendar.YEAR).toString() + "-" + (cal.get(java.util.Calendar.MONTH) + 1) + "-" + cal.get(java.util.Calendar.DAY_OF_MONTH)
+            val lastBrief = secureVoicePrefs().getString("unlock_brief_date", "")
+            if (hourNow in 6..11 && lastBrief != todayKey && voiceRepliesEnabled && !voiceLoopEnabled && !voiceMuted) {
+                secureVoicePrefs().edit().putString("unlock_brief_date", todayKey).apply()
+                val pend = tasksById.values.count { it.optString("status", "").lowercase() !in setOf("done", "completed", "failed", "cancelled") }
+                val leads = runCatching { ClientLeads.load(this).size }.getOrDefault(0)
+                speakReply("Suprabhat! Aaj $pend kaam pending hain" + (if (leads > 0) ", $leads clients pipeline me hain" else "") + ". Bolo, kahan se shuru karein?")
+            }
+        }
         if (::orb.isInitialized) orb.onResume()
         if (voiceLoopEnabled && voiceDialog?.isShowing != true) showVoiceMode()
         if (tasksTabVisible) {

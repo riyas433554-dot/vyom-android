@@ -828,7 +828,25 @@ class VyomAccessibilityService : AccessibilityService() {
      * Same app/STOP gates as captureLocalScreenshot, but returns scaled
      * JPEG bytes directly (no PNG file IO) so ~3 fps is sustainable.
      */
+    // X14 (Claude plan §5): banking/payment apps par screenshot hi nahi — package pehle check.
+    // FLAG_SECURE par akela bharosa nahi; pehle foreground package dekho.
+    private fun isSensitiveForeground(): Boolean {
+        val pkg = runCatching { rootInActiveWindow?.packageName?.toString()?.lowercase() }.getOrNull() ?: return false
+        if (pkg in SENSITIVE_PKGS) return true
+        return SENSITIVE_PKG_PARTS.any { pkg.contains(it) }
+    }
+
+    private val SENSITIVE_PKGS = setOf(
+        "com.google.android.apps.wallet", "com.google.android.apps.nbu.paisa.user",
+        "com.phonepe.app", "net.one97.paytm"
+    )
+    private val SENSITIVE_PKG_PARTS = listOf(
+        "bank", "phonepe", "paytm", "wallet", "upi", "crypto", "binance",
+        "zerodha", "groww", "cred", "hdfc", "icici", "kotak", "axisbank"
+    )
+
     fun captureFrameJpeg(maxDim: Int, quality: Int, onResult: (ByteArray?, String?) -> Unit) {
+        if (isSensitiveForeground()) { onResult(null, null); return }
         if (!isCurrentAppAllowed()) { onResult(null, "App access is OFF or STOP CONTROL is ON."); return }
         if (Build.VERSION.SDK_INT < 30) { onResult(null, "Screenshot requires Android 11 or newer."); return }
         val rootAtCapture = rootInActiveWindow
@@ -878,6 +896,7 @@ class VyomAccessibilityService : AccessibilityService() {
     }
 
     fun captureLocalScreenshot(onResult: (File?, android.graphics.Rect?, String?) -> Unit) {
+        if (isSensitiveForeground()) { onResult(null, null, null); return }
         if (!isCurrentAppAllowed()) { onResult(null, null, "App access is OFF or STOP CONTROL is ON."); return }
         if (Build.VERSION.SDK_INT < 30) { onResult(null, null, "Screenshot requires Android 11 or newer."); return }
         val rootAtCapture = rootInActiveWindow
