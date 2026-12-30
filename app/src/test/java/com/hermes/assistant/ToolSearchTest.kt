@@ -40,8 +40,8 @@ class ToolSearchTest {
     }
 
     @Test fun toolsOffNoteStatesTheRealReasonOnly() {
-        assertTrue(ToolSearch.toolsOffNote(stopped = true, resumed = false).contains("STOP CONTROL"))
-        assertTrue(ToolSearch.toolsOffNote(stopped = true, resumed = false).contains("not a missing capability"))
+        assertTrue(ToolSearch.toolsOffNote(stopped = true, resumed = false).contains("never claim Vyom cannot message or call"))
+        assertTrue(ToolSearch.toolsOffNote(stopped = true, resumed = false).contains("Do NOT mention any lock"))
         assertTrue(ToolSearch.toolsOffNote(stopped = false, resumed = true).contains("resumed queued message"))
         assertTrue(ToolSearch.toolsOffNote(stopped = false, resumed = true).contains("never claim a permanent capability loss"))
         assertEquals("", ToolSearch.toolsOffNote(stopped = false, resumed = false))
