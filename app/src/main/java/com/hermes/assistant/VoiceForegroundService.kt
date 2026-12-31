@@ -72,7 +72,7 @@ class VoiceForegroundService : Service() {
         next.put(JSONObject().put("at", java.time.Instant.now().toString()).put("elapsedMs", 0)
             .put("source", "notification").put("action", "STOP CONTROL").put("result", "enabled"))
         for (i in 0 until minOf(rows.length(), 49)) next.put(rows.getJSONObject(i))
-        prefs.edit().putBoolean("kill_switch", true).putString("events", next.toString()).apply()
+        prefs.edit().putBoolean("kill_switch", true).putLong("kill_switch_since", System.currentTimeMillis()).putLong("kill_switch_until", System.currentTimeMillis() + 120_000L).putString("events", next.toString()).apply()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

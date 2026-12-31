@@ -120,7 +120,7 @@ class VyomWakeService : Service() {
                     val controlPrefs = getSharedPreferences("vyom_control_audit", MODE_PRIVATE)
                     while (running && audio.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
                         // STOP CONTROL is absolute: kill switch stops the wake loop immediately.
-                        if (controlPrefs.getBoolean("kill_switch", false)) {
+                        if (ControlLock.stoppedFromPrefs(controlPrefs)) {
                             getSharedPreferences("vyom_settings", MODE_PRIVATE).edit().putBoolean("wake_always_on", false).apply()
                             break
                         }

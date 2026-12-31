@@ -212,7 +212,9 @@ internal class VyomOrbService : Service() {
     private fun orbStopEverything() {
         if (!MainActivity.orbStopAll()) {
             try {
-                getSharedPreferences("vyom_control_audit", MODE_PRIVATE).edit().putBoolean("kill_switch", true).apply()
+                val nowMs = System.currentTimeMillis()
+                getSharedPreferences("vyom_control_audit", MODE_PRIVATE).edit().putBoolean("kill_switch", true)
+                    .putLong("kill_switch_since", nowMs).putLong("kill_switch_until", nowMs + 120_000L).apply()
             } catch (_: Exception) { }
         }
         setExpanded(false)

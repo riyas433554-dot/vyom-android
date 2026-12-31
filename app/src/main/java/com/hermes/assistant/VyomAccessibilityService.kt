@@ -1000,7 +1000,7 @@ class VyomAccessibilityService : AccessibilityService() {
     }
 
     private fun isCurrentAppAllowed(root: AccessibilityNodeInfo? = rootInActiveWindow): Boolean {
-        if (getSharedPreferences("vyom_control_audit", MODE_PRIVATE).getBoolean("kill_switch", false)) return false
+        if (ControlLock.stoppedFromPrefs(getSharedPreferences("vyom_control_audit", MODE_PRIVATE))) return false
         val packageName = root?.packageName?.toString().orEmpty()
         return AppAccessPolicy.isAllowed(this, packageName)
     }

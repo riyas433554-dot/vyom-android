@@ -2686,7 +2686,7 @@ class MainActivity : Activity() {
                             input.error = "Android Settings > Accessibility mein Vyom service ON karo."
                             return@setOnClickListener
                         }
-                        if (controlKillSwitch || controlPrefs.getBoolean("kill_switch", false)) {
+                        if (stopped) {
                             input.error = "STOP CONTROL ON hai. Control tab se explicitly Resume karo."
                             return@setOnClickListener
                         }
@@ -2808,7 +2808,7 @@ class MainActivity : Activity() {
                 finish("5-minute session grant expired. Task stopped.")
                 return
             }
-            if (!UiAgentPolicy.mayExecute(true, controlKillSwitch || controlPrefs.getBoolean("kill_switch", false), System.currentTimeMillis(), null)) {
+            if (!UiAgentPolicy.mayExecute(true, stopped, System.currentTimeMillis(), null)) {
                 finish("STOP CONTROL ON — agent stopped.")
                 return
             }
@@ -3065,7 +3065,7 @@ class MainActivity : Activity() {
                                     else -> "${act.kind}: ${act.target.ifBlank { act.text.ifBlank { act.direction } }}"
                                 }
                                 val confirmAction = {
-                                    if (planner.denied || generation != uiAgentGeneration || controlPrefs.getBoolean("kill_switch", false)) {
+                                    if (planner.denied || generation != uiAgentGeneration || stopped) {
                                         logControlAction(UiAgentPolicy.auditLabel(preparedAction), "blocked-by-stop-control", "ui-agent")
                                         finish("STOP CONTROL ON — action blocked.")
                                     } else {
@@ -3150,7 +3150,7 @@ class MainActivity : Activity() {
         nextStep: () -> Unit,
         finish: (String) -> Unit
     ) {
-        if (!UiAgentPolicy.mayExecute(generation == uiAgentGeneration, controlKillSwitch || controlPrefs.getBoolean("kill_switch", false), System.currentTimeMillis(), null)) {
+        if (!UiAgentPolicy.mayExecute(generation == uiAgentGeneration, stopped, System.currentTimeMillis(), null)) {
             logControlAction(UiAgentPolicy.auditLabel(action), "blocked-by-stop-control", "ui-agent")
             finish("STOP CONTROL ON — action blocked.")
             return
@@ -3182,7 +3182,7 @@ class MainActivity : Activity() {
                     return@postDelayed
                 }
                 val afterWait = currentService.screenObservation()
-                val stopRequested = controlKillSwitch || controlPrefs.getBoolean("kill_switch", false)
+                val stopRequested = stopped
                 if (!UiAgentPolicy.mayResumeAfterWait(
                         generation == uiAgentGeneration, stopRequested, System.currentTimeMillis(),
                         sessionGrantExpiresAt, baselineObservation.foregroundPackage, afterWait.foregroundPackage,
@@ -3320,7 +3320,7 @@ class MainActivity : Activity() {
             updateProgress(UiAgentPolicy.progressMessage(nextCount))
             service.awaitScreenSettled(baselineObservation) { changed, timedOut, observation ->
                 val generationMatches = generation == uiAgentGeneration
-                val stopRequested = controlKillSwitch || controlPrefs.getBoolean("kill_switch", false)
+                val stopRequested = stopped
                 val systemUiQuickSettingsTransition = action.kind == UiAgentPolicy.Kind.QUICK_SETTINGS &&
                     observation.foregroundPackage == AppAccessPolicy.SYSTEM_UI_PACKAGE &&
                     AppAccessPolicy.isAllowed(this@MainActivity, observation.foregroundPackage)
@@ -3523,7 +3523,7 @@ class MainActivity : Activity() {
     private fun launchUiAgentApp(packageName: String, expectedScreenPackage: String): Boolean {
         val service = VyomAccessibilityService.current() ?: return false
         if (!service.isLatestObservationFresh(expectedScreenPackage) ||
-            controlKillSwitch || controlPrefs.getBoolean("kill_switch", false) ||
+            stopped ||
             !AppAccessPolicy.isAllowed(this, packageName)) return false
         val intent = packageManager.getLaunchIntentForPackage(packageName) ?: return false
         return try {
@@ -3815,7 +3815,7 @@ class MainActivity : Activity() {
     private fun showControlReadiness() {
         val service = VyomAccessibilityService.current()
         val access = AppAccessPolicy.snapshot(this)
-        val stopOn = controlKillSwitch || controlPrefs.getBoolean("kill_switch", false)
+        val stopOn = stopped
         val plannerReady = secureVoicePrefs().getString("nvidia_api_key", "").orEmpty().isNotBlank()
         val skillEnabled = getSharedPreferences("vyom_skill_registry", MODE_PRIVATE).getBoolean("ui_agent", true)
         val currentPackage = service?.screenObservation()?.foregroundPackage.orEmpty()
@@ -4069,7 +4069,7 @@ class MainActivity : Activity() {
     }
 
     private fun confirmControlAction(label: String, action: String) {
-        if (controlKillSwitch || controlPrefs.getBoolean("kill_switch", false)) {
+        if (stopped) {
             controlNotice.text = "STOP CONTROL is ON. Action blocked."
             logControlAction(label, "blocked-by-kill-switch", "app")
             return
@@ -4239,6 +4239,7 @@ class MainActivity : Activity() {
     }
 
     // X12: STOP lock unlock phrases — "haan karne do / okay / chalao" sunte hi code turant unlock karega
+    private val LOCK_REFUSAL = Regex("(?i)phone.{0,24}lock|lock hai|lock khulne|nahi ho payega|action nahi ho")
     private val CONTROL_UNLOCK_PATTERN = Regex("(?:^|\\s)(haan|han|ok|okay|yes|start|chalao|chalu|resume|unlock|allow)(?:\\s|[.,!?]|$)|karne do|kar do|control on|lock kholo|हां|हाँ|चलाओ|चालू|शुरू करो|करने दो|कर दो")
     private val autonomy get() = Autonomy.restore(settingsPrefs.getString("owner_autonomy", null))
     private val stopped: Boolean get() {
@@ -4248,7 +4249,7 @@ class MainActivity : Activity() {
         val until = controlPrefs.getLong("kill_switch_until", 0L)
         val since = controlPrefs.getLong("kill_switch_since", 0L)
         // X13: har lock temporary hai — purana manual lock (since/until dono 0) turant expire, naya lock 120s me
-        val expired = (until > 0L && nowMs > until) || (until == 0L && (since == 0L || nowMs - since > 120_000L))
+        val expired = ControlLock.isExpired(since, until, nowMs)
         if (expired) {
             controlKillSwitch = false
             controlPrefs.edit().putBoolean("kill_switch", false).putLong("kill_switch_until", 0L).putLong("kill_switch_since", 0L).apply()
@@ -4351,7 +4352,13 @@ class MainActivity : Activity() {
         val aud = p.getLong("diag_first_audio_ms", 0L)
         val leads = runCatching { ClientLeads.load(this).size }.getOrDefault(0)
         val base = if (tok > 0L) "Pichla jawab: LLM pehla token ~${tok}ms, pehli awaz ~${aud}ms (target: pehli awaz <=1.2s)" else "Pichla jawab: abhi koi voice turn nahi hua."
-        return base + "\nClients pipeline: $leads leads"
+        // X16: LOCK AUDIT — owner khud dekh sakta hai lock band hai ya khula, kitne second bache
+        val ksSince = controlPrefs.getLong("kill_switch_since", 0L)
+        val ksUntil = controlPrefs.getLong("kill_switch_until", 0L)
+        val ksLeft = ControlLock.remainingMs(ksSince, ksUntil, System.currentTimeMillis()) / 1000L
+        val a11yState = if (VyomAccessibilityService.current() != null) "CHALU" else "BAND"
+        val lockAudit = "\nLOCK AUDIT: switch=${controlPrefs.getBoolean("kill_switch", false)} bache=${ksLeft}s abhiBand=${stopped} Accessibility=$a11yState"
+        return base + "\nClients pipeline: $leads leads" + lockAudit
     }
 
     // X14: clone upload — owner ki apni awaz (consent usi ka recording button hai). Upload ke baad file delete.
@@ -7517,12 +7524,15 @@ class MainActivity : Activity() {
         val recent = chatMessages.filterNot { it.text == message && it.createdAt >= System.currentTimeMillis() - 15_000L }
         val history = recent.takeLast(20).mapIndexed { i, item ->
             val old = i < minOf(20, recent.size) - 10
-            if (old) "Summary: ${item.text.lineSequence().first().take(60)} → ${item.reply.lineSequence().first().take(80)}"
-            else "User: ${item.text.take(900)}" + if (item.reply.isBlank()) "" else "\nVyom: ${item.reply.take(900)}"
+            // X16: purani lock-refusal lines history se scrub — brain unhi ko dohra raha tha
+            val safeReply = if (LOCK_REFUSAL.containsMatchIn(item.reply)) "(pehle lock wali galat baat kahi thi — phone locked NAHI hai, sab normal hai)" else item.reply
+            if (old) "Summary: ${item.text.lineSequence().first().take(60)} → ${safeReply.lineSequence().first().take(80)}"
+            else "User: ${item.text.take(900)}" + if (safeReply.isBlank()) "" else "\nVyom: ${safeReply.take(900)}"
         }.joinToString("\n")
         val facts = memoryStore.contextFor(message)
         val context = ChatContextPolicy.buildContext(facts, history, maxChars = 2_000)
-        val contextBlock = if (context.isBlank()) "" else "\n\n$context"
+        val safeContext = context.lines().filterNot { LOCK_REFUSAL.containsMatchIn(it) }.joinToString("\n")
+        val contextBlock = if (safeContext.isBlank()) "" else "\n\n$safeContext"
         val identity = VyomIdentityPolicy.systemInstruction(hinglish = useHinglish)
         val customRules = VyomInstructionsPolicy.normalizeRules(settingsPrefs.getString("custom_rules", "").orEmpty())
         val customRulesBlock = if (customRules.isBlank()) "" else
@@ -9793,7 +9803,7 @@ class MainActivity : Activity() {
             fun startWhenPlayStoreReady(attempt: Int) {
                 val activeService = VyomAccessibilityService.current()
                 if (activeService == null || !AppAccessPolicy.isAllowed(this, "com.android.vending") ||
-                    controlKillSwitch || controlPrefs.getBoolean("kill_switch", false)) {
+                    stopped) {
                     logControlAction("Play Store install: $query", "stopped; readiness changed before control", source)
                     callback("UI control start nahi hua: Accessibility, Play Store allowlist ya STOP state badal gayi.")
                     return
@@ -9968,7 +9978,7 @@ class MainActivity : Activity() {
         val chain = BrainPolicy.nativeChain(text)
         val single = if (chain == null) BrainPolicy.nativeAction(text) else null
         if (chain == null && single == null) return false
-        if (controlKillSwitch || controlPrefs.getBoolean("kill_switch", false)) {
+        if (stopped) {
             onResult("STOP CONTROL on hai — koi device action nahi hua.")
             return true
         }
@@ -10020,7 +10030,7 @@ class MainActivity : Activity() {
                 onResult("Supported command do, jaise 'open YouTube', 'volume up', 'torch chalu'. Safety rules badle nahi ja sakte.")
                 return@VyomTeachDialog
             }
-            if (controlKillSwitch || controlPrefs.getBoolean("kill_switch", false)) {
+            if (stopped) {
                 logControlAction(phrase, "teaching-blocked-by-kill-switch", source)
                 onResult("STOP CONTROL is ON. Teaching save nahi hui.")
                 return@VyomTeachDialog
@@ -10090,7 +10100,7 @@ class MainActivity : Activity() {
             return
         }
         val safetyDecision = DeviceActionSafetyPolicy.evaluate(
-            controlKillSwitch || controlPrefs.getBoolean("kill_switch", false),
+            stopped,
             action.risk, autonomy = autonomy
         )
         if (safetyDecision == DeviceActionSafetyPolicy.Decision.STOP_CONTROL) {
