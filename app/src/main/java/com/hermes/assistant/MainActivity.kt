@@ -6560,21 +6560,8 @@ class MainActivity : Activity() {
                     onLimit = { runOnUiThread { status.text = "NVIDIA limit reached • backing off" } })
                 var spokenUpTo = 0
                 diagTurnStartMs = System.currentTimeMillis(); diagFirstTokenMs = 0L; diagFirstAudioMs = 0L
-                if (voiceLoopEnabled && !voiceMuted) {
-                    // X12: pehla vakya 1.5s me na aaye (bada sawal/tool) to chhota filler — live jhalak
-                    val filler = Runnable {
-                        if (!isDestroyed && spokenUpTo == 0 && liveSentenceQueue.isEmpty() && !liveSentenceTtsPlaying && voiceLoopEnabled && !voiceMuted) {
-                            runCatching {
-                                val ttsEngine = textToSpeech ?: return@runCatching
-                                ttsEngine.language = java.util.Locale("hi", "IN")
-                                ttsEngine.setSpeechRate(1.05f)
-                                ttsEngine.setPitch(1.0f)
-                                ttsEngine.speak("Hmm, ek second — soch raha hoon.", TextToSpeech.QUEUE_ADD, null, "vyom-filler-" + System.currentTimeMillis())
-                            }
-                        }
-                    }
-                    mainHandler.postDelayed(filler, 2500) // X17: filler sirf asli der par — har jawab par Hmm nahi
-                }
+                // X21 (owner order): filler "Hmm, ek second" raw Android TTS se bolta tha — poora band.
+                // Extra awaaz koi nahi; robot awaaz bilkul nahi. Jawab seedha Madara Supertonic me ayega (har language me).
                 val response = try {
                     // M3: attached-file turns seed the model pick with the full prompt so
                     // BrainPolicy.model() selects ULTRA (code analysis) deterministically.

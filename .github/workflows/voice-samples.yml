@@ -58,13 +58,22 @@ jobs:
           tts = sherpa_onnx.OfflineTts(cfg)
           text = "नमस्ते, मैं व्योम हूँ — आपकी आवाज़ से चलने वाला आपका अपना असिस्टेंट। आप जो बोलोगे, मैं वही करूँगा, तुरंत और साफ़ आवाज़ में। बस बोलो, मैं सुन रहा हूँ।"
           os.makedirs('/tmp/samples', exist_ok=True)
-          for name, speed in [('supertonic-normal.wav', 1.0), ('supertonic-ultron.wav', 0.85), ('supertonic-madara.wav', 0.95)]:
+          en_text = "Hello, I am Madara, the voice of Vyom. Whatever you say, I will do it at once, in a clear and powerful voice. Just speak, I am listening."
+          bn_text = "নমস্কার, আমি মাদারা — ভ্যোমের আওয়াজ। তুমি যা বলবে, আমি তাই করবো, সঙ্গে সঙ্গে, পরিষ্কার আর শক্তিশালী আওয়াজে। শুধু বলো, আমি শুনছি।"
+          jobs = [
+              ('supertonic-normal.wav', 1.0, text),
+              ('supertonic-ultron.wav', 0.85, text),
+              ('supertonic-madara.wav', 0.95, text),
+              ('supertonic-madara-en.wav', 0.95, en_text),
+              ('supertonic-madara-bn.wav', 0.95, bn_text),
+          ]
+          for name, speed, txt in jobs:
               gen = sherpa_onnx.GenerationConfig()
               gen.speed = speed
               try:
-                  audio = tts.generate_with_config(text, gen)
+                  audio = tts.generate_with_config(txt, gen)
               except AttributeError:
-                  audio = tts.generate(text, gen)
+                  audio = tts.generate(txt, gen)
               out = os.path.join('/tmp/samples', name)
               with wave.open(out, 'wb') as w:
                   w.setnchannels(1)
@@ -103,5 +112,5 @@ jobs:
           mkdir -p voice-samples
           cp /tmp/samples/*.wav voice-samples/
           git add -f voice-samples/*.wav
-          git commit -m "chore: real voice samples — Supertonic (normal/Ultron/Madara speeds) + Sherpa Hindi [skip ci]"
+          git commit -m "chore: real voice samples — Supertonic (normal/Ultron/Madara + Madara EN/BN) + Sherpa Hindi [skip ci]"
           git push origin HEAD:arena/c91bdc81-vyom-android
