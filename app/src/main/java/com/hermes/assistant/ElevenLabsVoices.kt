@@ -16,27 +16,13 @@ internal object ElevenLabsVoices {
     private const val PREFS = "vyom_el_voices"
 
     private val MATCH = mapOf(
-        "el_rachel" to "rachel",
-        "el_adam" to "adam",
-        "el_josh" to "josh",
-        "el_elli" to "elli",
-        "el_antoni" to "antoni",
         "el_ultron" to "ultron",
         "el_madara" to "madara"
     )
 
-    // Sirf fallback guesses — asal ID upar wale resolve se ayega.
-    private val GUESSES = mapOf(
-        "el_rachel" to "21m00Tcm4TlvDq8ikWAM",
-        "el_adam" to "pNInz6obpgDQGcFmaJgB",
-        "el_josh" to "TxGEqn83IcHtq56uJMVL",
-        "el_elli" to "MF3mGyEYCl7XYWbV9V6O",
-        "el_antoni" to "ErXwobaYiN019PkySvjV"
-    )
-
     fun cached(context: Context, preset: String): String =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(preset, null)
-            ?: GUESSES[preset].orEmpty()
+            ?: ""
 
     fun resolveAsync(context: Context, apiKey: String, preset: String) {
         if (apiKey.isBlank() || preset !in MATCH) return

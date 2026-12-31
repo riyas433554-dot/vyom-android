@@ -163,7 +163,6 @@ class MainActivity : Activity() {
     @Volatile private var ttsStartedAtMs = 0L
     private var bargeLastPartial = ""
     private var bargeStableCount = 0
-    private var cachedSherpaTts: SherpaTtsProvider? = null
     private var cachedSupertonicTts: SupertonicTtsProvider? = null
     // X7: khaali baithne par Vyom khud casual check-in karega (proactive starter, zyada se zyada 2 baar lagatar)
     private var idleCheckinRunnable: Runnable? = null
@@ -217,8 +216,6 @@ class MainActivity : Activity() {
     // F1: set when the user barges in mid-stream — the streamed reply must not keep speaking
     private var voiceReplyInterrupted = false
     private lateinit var elevenLabsKeyInput: EditText
-    private lateinit var fishKeyInput: EditText
-    private lateinit var fishVoiceIdInput: EditText
     private var cloneRecorder: android.media.MediaRecorder? = null
     private var cloneFile: File? = null
     private lateinit var nvidiaApiKeyInput: EditText
@@ -734,54 +731,24 @@ class MainActivity : Activity() {
         settingsContent.addView(voiceRepliesButton, LinearLayout.LayoutParams(-1, dp(44)))
         // B4: five Vyom-curated voices — the owner only taps CHANGE.
         fun presetLabel(key: String) = when (key) {
-            "el_rachel" -> "Rachel"
-            "el_adam" -> "Adam"
-            "el_josh" -> "Josh"
-            "el_elli" -> "Elli"
-            "el_antoni" -> "Antoni"
-            "anime" -> "Anime Cute"
-            "bn" -> "Bangla Dost"
-            "heavy" -> "Heavy (deep)"
-            "fish" -> "Fish Natural"
-            "supertonic" -> "Supertonic Natural (offline)"
             "ultron" -> "Ultron (gehri villain)"
-            "madara" -> "Madara (powerful anime)"
-            "el_clone" -> "Meri Awaaz (clone)"
-            else -> "Vyom Auto"
+            else -> "Madara (dumdaar powerful)"
         }
         val voicePresetButton = Button(this).apply {
-            text = "VOICE: " + presetLabel(secureVoicePrefs().getString("tts_voice_preset", "auto") ?: "auto")
+            text = "VOICE: " + presetLabel(secureVoicePrefs().getString("tts_voice_preset", "madara") ?: "madara")
             contentDescription = "Change Vyom voice preset"
             setOnClickListener {
                 val labels = arrayOf(
-                    "Vyom Auto — smart, language apne aap",
-                    "Rachel — meethi female (ElevenLabs)",
-                    "Adam — gehra male (ElevenLabs)",
-                    "Josh — casual male (ElevenLabs)",
-                    "Elli — halki female (ElevenLabs)",
-                    "Antoni — rich male (ElevenLabs)",
-                    "Anime Cute — unchi cute (Android)",
-                    "Bangla Dost — Bengali awaz (Android)",
-                    "Heavy (deep) — bhari awaz (Android)",
-                    "Fish Natural — cloud human jaisi (Fish Audio)",
-                    "Meri Awaaz — apni clone awaz (ElevenLabs)",
-                    "Supertonic 3 — natural offline awaz (129 MB download)",
-                    "Ultron — gehri villain awaz (ElevenLabs match warna Supertonic deep)",
-                    "Madara — powerful anime awaz (ElevenLabs match warna Supertonic)"
+                    "Madara — dumdaar powerful awaz",
+                    "Ultron — gehri villain awaz"
                 )
-                val keys = arrayOf("auto", "el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni", "el_clone", "fish", "supertonic", "anime", "bn", "heavy", "ultron", "madara")
+                val keys = arrayOf("madara", "ultron")
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("Choose voice")
                     .setItems(labels) { _, which ->
                         secureVoicePrefs().edit().putString("tts_voice_preset", keys[which]).apply()
-                        cachedSherpaTts = null // X10: naye preset ka speed turant lagu ho
                         cachedSupertonicTts = null
-                        if (keys[which].startsWith("el_")) {
-                            ElevenLabsVoices.resolveAsync(this@MainActivity, secureVoicePrefs().getString("elevenlabs_api_key", "").orEmpty(), keys[which])
-                            if (secureVoicePrefs().getString("elevenlabs_api_key", "").isNullOrBlank()) {
-                                Toast.makeText(this@MainActivity, "ElevenLabs key pehle SAVE karo — bina key ye awaz Android robotic par chalegi", Toast.LENGTH_LONG).show()
-                            }
-                        }
+                        ElevenLabsVoices.resolveAsync(this@MainActivity, secureVoicePrefs().getString("elevenlabs_api_key", "").orEmpty(), "el_" + keys[which])
                         text = "VOICE: " + presetLabel(keys[which])
                         if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = voiceProvider().status()
                     }
@@ -790,30 +757,6 @@ class MainActivity : Activity() {
             }
         }
         settingsContent.addView(voicePresetButton, LinearLayout.LayoutParams(-1, dp(44)))
-        settingsContent.addView(Button(this).apply {
-            text = "DOWNLOAD HINDI+ENGLISH VOICE · 130 MB"
-            textSize = 14f
-            contentDescription = "Pre-download the offline Hindi and English voice models"
-            setOnClickListener {
-                val provider = voiceProvider()
-                if (provider is SherpaTtsProvider) {
-                    val button = this
-                    button.text = "DOWNLOADING VOICE… 0%"
-                    provider.prefetch({ message ->
-                        button.text = "DOWNLOAD HINDI+ENGLISH VOICE · 130 MB"
-                        status.text = message
-                        if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = voiceProvider().status()
-                        refreshReadyCard()
-                    }, { pct ->
-                        android.os.Handler(android.os.Looper.getMainLooper()).post {
-                            button.text = "DOWNLOADING VOICE… " + pct + "%"
-                        }
-                    })
-                } else {
-                    status.text = "Set VOICE to Vyom Auto or Hindi Offline first."
-                }
-            }
-        }, LinearLayout.LayoutParams(-1, dp(58)))
         settingsContent.addView(Button(this).apply {
             fun sttEngineLabel(): String = when (secureVoicePrefs().getString("stt_engine", "auto") ?: "auto") {
                 "whisper" -> "SUNNA ENGINE: WHISPER (OFFLINE, BEST HINDI)"
@@ -902,18 +845,6 @@ class MainActivity : Activity() {
         }
         settingsContent.addView(elevenLabsKeyInput, LinearLayout.LayoutParams(-1, dp(44)))
         settingsContent.addView(TextView(this).apply { text = "FISH AUDIO KEY (OPTIONAL — NATURAL HUMAN VOICE)"; textSize = 11f; setTextColor(Color.LTGRAY) })
-        fishKeyInput = EditText(this).apply {
-            hint = "Fish Audio API key"; setSingleLine(true)
-            textSize = 13f; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
-            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-        }
-        settingsContent.addView(fishKeyInput, LinearLayout.LayoutParams(-1, dp(44)))
-        fishVoiceIdInput = EditText(this).apply {
-            hint = "Fish voice ID (blank = default voice)"; setSingleLine(true)
-            textSize = 13f; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
-            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-        }
-        settingsContent.addView(fishVoiceIdInput, LinearLayout.LayoutParams(-1, dp(44)))
         // X15: Supertonic natural offline voice — download ke baad button DELETE ban jayega
         settingsContent.addView(Button(this).apply {
             fun supLabel(): String = if (SupertonicTtsProvider.isPackReady(this@MainActivity)) "DELETE SUPERTONIC VOICE · 129 MB" else "DOWNLOAD SUPERTONIC VOICE · 129 MB (natural Hindi, offline)"
@@ -936,40 +867,6 @@ class MainActivity : Activity() {
                             Toast.makeText(this@MainActivity, if (ok) "Supertonic voice ready — VOICE preset me Supertonic chuno" else "Supertonic download fail — net check karke dobara dabao", Toast.LENGTH_LONG).show()
                             refreshReadyCard()
                         } })
-                }
-            }
-        }, LinearLayout.LayoutParams(-1, dp(52)))
-        // X14: apni awaz clone — sirf owner ki awaz, recording upload ke baad phone se delete
-        settingsContent.addView(Button(this).apply {
-            val cloneBtn = this
-            text = "🎙 APNI AWAZ CLONE KARO (1-2 min bolo, phir band karo)"
-            contentDescription = "Record your own voice to create a personal ElevenLabs clone voice"
-            setOnClickListener {
-                if (cloneRecorder != null) {
-                    runCatching { cloneRecorder?.stop() }
-                    runCatching { cloneRecorder?.release() }
-                    cloneRecorder = null
-                    cloneBtn.text = "CLONE BAN RAHA HAI… (upload ho raha hai)"
-                    val f = cloneFile
-                    io.execute { uploadCloneVoice(f, cloneBtn) }
-                } else {
-                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_RECORD_AUDIO)
-                        Toast.makeText(this@MainActivity, "Mic permission do, phir clone button dabao", Toast.LENGTH_LONG).show()
-                        return@setOnClickListener
-                    }
-                    runCatching {
-                        val f = File(cacheDir, "vyom-clone-sample.m4a")
-                        cloneFile = f
-                        cloneRecorder = android.media.MediaRecorder().apply {
-                            setAudioSource(android.media.MediaRecorder.AudioSource.MIC)
-                            setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4)
-                            setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC)
-                            setOutputFile(f.absolutePath)
-                            prepare(); start()
-                        }
-                        cloneBtn.text = "■ BOLO… HO GAYA TO DOBARA DABAO (band karke upload hoga)"
-                    }.onFailure { Toast.makeText(this@MainActivity, "Recording shuru nahi hui: " + it.message, Toast.LENGTH_LONG).show() }
                 }
             }
         }, LinearLayout.LayoutParams(-1, dp(52)))
@@ -1212,7 +1109,6 @@ class MainActivity : Activity() {
             text = "SAVE VOICE SETTINGS"
             setOnClickListener {
                 secureVoicePrefs().edit().putString("elevenlabs_api_key", elevenLabsKeyInput.text.toString().trim()).apply()
-                if (::fishKeyInput.isInitialized) secureVoicePrefs().edit().putString("fish_api_key", fishKeyInput.text.toString().trim()).putString("fish_voice_id", fishVoiceIdInput.text.toString().trim()).apply()
                 // X13: key SAVE hote hi account ki asal ElevenLabs awazain khojo — robotic fallback ab chhupa nahi rahega
                 val elKeyNow = elevenLabsKeyInput.text.toString().trim()
                 if (elKeyNow.isNotBlank()) {
@@ -1940,13 +1836,7 @@ class MainActivity : Activity() {
         restoreChatMessages()
         applyThemeAccent()
         showHome()
-        // F3: pre-fetch the Hindi voice on first run so it is ready before the first speak.
-        io.execute {
-            runCatching {
-                val provider = voiceProvider()
-                if (provider is SherpaTtsProvider) provider.prefetch({ })
-            }
-        }
+        // X18: purana Sherpa prefetch hata diya — Supertonic auto-download refreshReadyCard se hota hai
         // V: pre-download the offline STT model at first run. It used to download only
         // while the owner was already speaking, so early words were lost ("sun nahi pa raha").
         io.execute {
@@ -4367,65 +4257,11 @@ class MainActivity : Activity() {
     }
 
     // X14: clone upload — owner ki apni awaz (consent usi ka recording button hai). Upload ke baad file delete.
-    private fun uploadCloneVoice(file: File?, button: Button) {
-        val resetLabel = "🎙 APNI AWAZ CLONE KARO (1-2 min bolo, phir band karo)"
-        fun done(msg: String) {
-            mainHandler.post {
-                button.text = resetLabel
-                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-                refreshReadyCard()
-            }
-        }
-        val key = secureVoicePrefs().getString("elevenlabs_api_key", "").orEmpty()
-        if (key.isBlank() || file == null || !file.exists()) {
-            runCatching { file?.delete() }
-            done("Clone ke liye pehle ElevenLabs key SAVE karo — bina key clone nahi banega.")
-            return
-        }
-        var conn: HttpURLConnection? = null
-        try {
-            val boundary = "vyomclone" + System.nanoTime()
-            conn = (URL("https://api.elevenlabs.io/v1/voices/add").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 15000
-                readTimeout = 120000
-                doOutput = true
-                setRequestProperty("xi-api-key", key)
-                setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-            }
-            conn.outputStream.use { os ->
-                fun w(t: String) = os.write(t.toByteArray(Charsets.UTF_8))
-                w("--$boundary\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nMeri Awaaz (Vyom)\r\n")
-                w("--$boundary\r\nContent-Disposition: form-data; name=\"description\"\r\n\r\nOwner ki apni clone awaz (Vyom)\r\n")
-                w("--$boundary\r\nContent-Disposition: form-data; name=\"files\"; filename=\"sample.m4a\"\r\nContent-Type: audio/mp4\r\n\r\n")
-                file.inputStream().use { it.copyTo(os) }
-                w("\r\n--$boundary--\r\n")
-                os.flush()
-            }
-            val code = conn.responseCode
-            val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (code in 200..299) {
-                val vid = org.json.JSONObject(body).optString("voice_id")
-                if (vid.isNotBlank()) {
-                    secureVoicePrefs().edit().putString("elevenlabs_clone_voice_id", vid).apply()
-                    done("Clone tayyaar! VOICE preset me 'Meri Awaaz' chuno.")
-                } else done("Clone jawab samajh nahi aaya — dobara try karo.")
-            } else done("Clone fail (HTTP $code) — aksar paid plan chahiye hota hai. " + body.take(120))
-        } catch (e: Exception) {
-            done("Clone fail: " + (e.message ?: "network error"))
-        } finally {
-            conn?.disconnect()
-            runCatching { file.delete() }
-        }
-    }
-
-    // X14: skills sikhao/chalao + client leads phrases (Claude plan §6/§9)
-    /** X17: Vyom apni settings khud badlega — "voice ultron set karo" / "supertonic download karo" bas bolo. */
     private fun handleSelfSettingPhrase(message: String): String? {
         val lower = message.lowercase().trim()
         if (lower.contains("supertonic") && (lower.contains("download") || lower.contains("install") || lower.contains("lagao") || lower.contains("chalo") || lower.contains("shuru"))) {
             val provider = cachedSupertonicTts ?: SupertonicTtsProvider(this, AndroidTtsProvider(textToSpeech)).also { cachedSupertonicTts = it }
-            if (provider.isReady()) return "Supertonic voice pehle se ready hai \u2014 bolo: voice supertonic set karo."
+            if (provider.isReady()) return "Supertonic pack ready hai \u2014 Madara/Ultron awaaz phone ke andar hi chalegi."
             secureVoicePrefs().edit().putBoolean("supertonic_auto_tried", true).apply()
             Toast.makeText(this, "Supertonic download shuru...", Toast.LENGTH_LONG).show()
             provider.downloadPack(onStatus = { }, onDone = { ok ->
@@ -4434,33 +4270,20 @@ class MainActivity : Activity() {
                     refreshReadyCard()
                 }
             })
-            return "Supertonic voice download shuru kar diya (129 MB). Ho jaye to natural awaz ready milegi."
+            return "Supertonic pack download shuru kar diya (129 MB) — Madara/Ultron ki offline awaaz ready ho jayegi."
         }
         if (!(lower.contains("voice") || lower.contains("awaz") || lower.contains("awaaz"))) return null
         val preset = when {
             lower.contains("ultron") -> "ultron"
             lower.contains("madara") -> "madara"
-            lower.contains("supertonic") -> "supertonic"
-            lower.contains("anime") -> "anime"
-            lower.contains("heavy") || lower.contains("bhari") || lower.contains("gehri") -> "heavy"
-            lower.contains("bengali") || lower.contains("bangla") -> "bn"
-            lower.contains("natural") || lower.contains("normal") || lower.contains("auto") -> "auto"
+            lower.contains("natural") || lower.contains("normal") || lower.contains("auto") -> "madara"
             else -> return null
         }
         if (!(lower.contains("set") || lower.contains("lagao") || lower.contains("karo") || lower.contains("chahiye") || lower.contains("badlo"))) return null
         secureVoicePrefs().edit().putString("tts_voice_preset", preset).apply()
-        cachedSherpaTts = null
         cachedSupertonicTts = null
         refreshReadyCard()
-        val voiceLabel = when (preset) {
-            "ultron" -> "Ultron (gehri villain)"
-            "madara" -> "Madara (powerful anime)"
-            "supertonic" -> "Supertonic Natural (offline)"
-            "anime" -> "Anime Cute"
-            "heavy" -> "Heavy (deep)"
-            "bn" -> "Bangla Dost"
-            else -> "Vyom Auto"
-        }
+        val voiceLabel = if (preset == "ultron") "Ultron (gehri villain)" else "Madara (dumdaar powerful)"
         Toast.makeText(this, "Voice set: " + voiceLabel, Toast.LENGTH_LONG).show()
         return "Voice set kar diya: " + voiceLabel + ". Ab se yahi awaz bolegi."
     }
@@ -7626,38 +7449,20 @@ class MainActivity : Activity() {
 
     private fun voiceProvider(): TtsProvider {
         val prefs = secureVoicePrefs()
-        val preset = (prefs.getString("tts_voice_preset", "auto") ?: "auto").let { if (it in setOf("sherpa", "sherpa_calm", "sherpa_fast", "studio")) "auto" else it } // X12: purane sherpa presets auto par map
-        // X10: 13 voice presets — har preset ka asal base alag (speed/pitch/locale/EL voice)
-        // X12: sherpa presets hata diye — robotic local voice khatam
+        // X18: saare purane presets hata diye — Vyom me ab sirf DO awaazein: Madara (default) + Ultron.
+        // Pehle sab presets key/pack bina Android robotic par fallback karte the, isliye sab ek jaise lagte the.
+        val preset = if ((prefs.getString("tts_voice_preset", "madara") ?: "madara") == "ultron") "ultron" else "madara"
         val androidFallback = AndroidTtsProvider(textToSpeech,
-            pitch = when (preset) { "heavy" -> 0.72f; "anime" -> 1.35f; "ultron" -> 0.6f; "madara" -> 0.8f; else -> 1.0f },
-            rate = if (preset == "anime") 1.25f else 1.12f,
-            forcedLocale = if (preset == "bn") java.util.Locale("bn", "IN") else null)
-        val elevenLabsId = when (preset) {
-            // X11: account ki asal ID naam-match se (galat guess = robotic fallback tha)
-            "el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni" -> ElevenLabsVoices.cached(this, preset)
-            "el_clone" -> prefs.getString("elevenlabs_clone_voice_id", "").orEmpty()
-            "ultron" -> ElevenLabsVoices.cached(this, "el_ultron")
-            "madara" -> ElevenLabsVoices.cached(this, "el_madara")
-            else -> prefs.getString("elevenlabs_voice_id", "").orEmpty()
-        }
-        if (preset.startsWith("el_")) ElevenLabsVoices.resolveAsync(this, prefs.getString("elevenlabs_api_key", "").orEmpty(), preset)
-        else if (preset == "ultron" || preset == "madara") ElevenLabsVoices.resolveAsync(this, prefs.getString("elevenlabs_api_key", "").orEmpty(), "el_$preset")
+            pitch = if (preset == "ultron") 0.6f else 0.8f,
+            rate = if (preset == "ultron") 0.95f else 1.05f,
+            forcedLocale = null)
+        val elevenLabsId = ElevenLabsVoices.cached(this, "el_$preset")
+        ElevenLabsVoices.resolveAsync(this, prefs.getString("elevenlabs_api_key", "").orEmpty(), "el_$preset")
         val elevenLabs = ElevenLabsTtsProvider(this, prefs.getString("elevenlabs_api_key", "").orEmpty(),
             elevenLabsId, androidFallback)
-        val fish = FishAudioTtsProvider(this, prefs.getString("fish_api_key", "").orEmpty(), prefs.getString("fish_voice_id", "").orEmpty(), androidFallback)
         val supertonic = cachedSupertonicTts ?: SupertonicTtsProvider(this, androidFallback).also { cachedSupertonicTts = it }
-        // X12: VoiceStudio (127.0.0.1:3900 — phone par server hi nahi) hata diya
-        supertonic.speedFactor = when (preset) { "ultron" -> 0.85f; "madara" -> 0.95f; else -> 1.0f }
-        return when (preset) {
-            "el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni", "el_clone" -> elevenLabs
-            "fish" -> fish
-            "supertonic" -> supertonic
-            "ultron", "madara" -> if (prefs.getString("elevenlabs_api_key", "").orEmpty().isNotBlank() && elevenLabsId.isNotBlank()) elevenLabs else supertonic
-            "anime", "bn", "heavy" -> androidFallback
-            // X12: auto = ElevenLabs (key + resolved voice) warna Android natural — sherpa chain khatam
-            else -> if (prefs.getString("elevenlabs_api_key", "").orEmpty().isNotBlank() && elevenLabsId.isNotBlank()) elevenLabs else androidFallback
-        }
+        supertonic.speedFactor = if (preset == "ultron") 0.85f else 0.95f
+        return if (prefs.getString("elevenlabs_api_key", "").orEmpty().isNotBlank() && elevenLabsId.isNotBlank()) elevenLabs else supertonic
     }
 
     private fun speakReply(reply: String, onComplete: (() -> Unit)? = null) {
@@ -8657,7 +8462,7 @@ class MainActivity : Activity() {
             else -> "👁 Vision: NVIDIA (Settings me Groq key daalo to tez hoga)"
         }
         val orb = if (VyomOrbService.running) "🫧 Orb: ON — screen par tair raha hai" else "🫧 Orb: OFF (Home > Orb card dabao)"
-        val voiceWarn = if (voice.contains("Android")) "\n⚠️ Abhi ROBOTIC Android awaz chal rahi hai — Settings me ElevenLabs ya Fish key SAVE karo, tabhi natural human awaz aayegi." else ""
+        val voiceWarn = if (voice.contains("Android")) "\n⚠️ Abhi ROBOTIC Android awaz chal rahi hai — Supertonic pack download karo ya ElevenLabs key SAVE karo, tabhi Madara/Ultron ki asal awaz aayegi." else ""
         readyCard.text = "🎙 " + voice + voiceWarn + "\n" +
             sttLine + "\n" +
             vision + "\n" + orb
