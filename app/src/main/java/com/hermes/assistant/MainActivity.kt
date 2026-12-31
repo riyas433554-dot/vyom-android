@@ -2683,6 +2683,7 @@ class MainActivity : Activity() {
         }
 
         fun finish(message: String) {
+            UiAgentPolicy.clearMessageSendPermit()
             if (!UiAgentPolicy.mayExecute(generation == uiAgentGeneration, false, System.currentTimeMillis(), null)) return
             onOutcome(message)
             val service = VyomAccessibilityService.current() ?: return
@@ -2703,6 +2704,7 @@ class MainActivity : Activity() {
             runOnUiThread { updateProgress("NVIDIA limit reached • backing off") }
         })
         var completedSteps = 0
+        var verifyMisses = 0
         val scrollAttemptsByTarget = mutableMapOf<String, Int>()
         if (!initialService.showAgentProgress("UI Agent starting…", ::stopAgent)) {
             finish("Accessibility overlay could not be shown. Task stopped.")
@@ -2890,9 +2892,21 @@ class MainActivity : Activity() {
                             val outcome = when {
                                 installed != null -> "Installation verified: $installed"
                                 planner.verifyOutcome(foreground, allowedApps, labels) -> "Verified: requested goal observed in $foreground."
-                                else -> "Unverified: no independent evidence for the original request."
+                                else -> null
                             }
-                            finish(outcome)
+                            if (outcome != null) {
+                                finish(outcome)
+                                return@runOnUiThread
+                            }
+                            // X22: brain ne jaldi verify_outcome bola — goal abhi screen par poora nahi dikha.
+                            // Task band mat karo; fresh screen dekh kar baaki kaam dobara plan karo (max 3 baar).
+                            verifyMisses++
+                            if (verifyMisses <= 3) {
+                                updateProgress("Goal abhi poora nahi dikha — baaki kaam kar raha hoon…")
+                                mainHandler.post { nextStep() }
+                            } else {
+                                finish("Unverified: goal screen par poora nahi dikha. Dobara bolo to Vyom wahi se aage badhega.")
+                            }
                             return@runOnUiThread
                         }
                         if (act.nodeIndex >= 0 && act.nodeIndex !in screen.nodes) {
@@ -2971,6 +2985,8 @@ class MainActivity : Activity() {
                                         "Vyom wants to gesture on OCR-detected screen target: " + act.target + ". Confirm only if this exact visible target is intended."
                                     UiAgentPolicy.Kind.VISION_TAP, UiAgentPolicy.Kind.VISION_LONG_PRESS, UiAgentPolicy.Kind.VISION_SWIPE, UiAgentPolicy.Kind.VISION_DRAG ->
                                         "Visual AI selected a screenshot coordinate for a control not exposed clearly by Android. Check the screen behind this prompt. This point action always requires confirmation."
+                                    UiAgentPolicy.Kind.TYPE_TEXT ->
+                                        "Vyom ye message likhega: \"" + act.text.take(200) + "\". Sahi hai to Confirm dabao — bhejna uske baad hoga."
                                     else -> "${act.kind}: ${act.target.ifBlank { act.text.ifBlank { act.direction } }}"
                                 }
                                 val confirmAction = {
@@ -2978,6 +2994,7 @@ class MainActivity : Activity() {
                                         logControlAction(UiAgentPolicy.auditLabel(preparedAction), "blocked-by-stop-control", "ui-agent")
                                         finish("STOP CONTROL ON — action blocked.")
                                     } else {
+                                        if (preparedAction.kind == UiAgentPolicy.Kind.TYPE_TEXT) UiAgentPolicy.grantMessageSendPermit(observedPackage)
                                         if (service.showAgentProgress("Confirmed • executing action…", ::stopAgent)) {
                                             performUiAgentAction(preparedAction, goal, generation, completedSteps, sessionGrantExpiresAt,
                                                 { completedSteps++ }, ::updateProgress, ::nextStep, ::finish)

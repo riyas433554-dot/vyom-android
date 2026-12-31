@@ -191,7 +191,7 @@ internal object UiAgentPolicy {
                 else if (action.kind == Kind.TAP_OCR && isExplicitRequestedInstallTap(action, visibleLabels, userGoal, visibleNodes, visibleOcr, confirmationMode)) Verdict.ALLOW
                 else if (action.kind == Kind.TAP_OCR && isRequestedInstallNavigation(action, action.target, userGoal, confirmationMode)) Verdict.ALLOW
                 else if (confirmationMode == ConfirmationMode.TRUSTED ||
-                    (confirmationMode == ConfirmationMode.SESSION_GRANT && sessionGrantAllows(confirmationMode, userGoal, action.target))) Verdict.ALLOW
+                    (confirmationMode == ConfirmationMode.SESSION_GRANT && sessionGrantAllows(confirmationMode, userGoal, action.target) || sendPermitAllows(action.screenPackage, action.target))) Verdict.ALLOW
                 else Verdict.CONFIRM
             }
             Kind.SWIPE_OCR -> {
@@ -222,6 +222,7 @@ internal object UiAgentPolicy {
                 else if (confirmationMode == ConfirmationMode.USER_REQUESTED_INSTALL &&
                     action.target.trim().equals("Buy", ignoreCase = true)) Verdict.REJECT
                 else if (isExplicitRequestedInstallTap(action, visibleLabels, userGoal, visibleNodes, visibleOcr, confirmationMode)) Verdict.ALLOW
+                else if (sendPermitAllows(action.screenPackage, action.target)) Verdict.ALLOW
                 else if (confirmationMode == ConfirmationMode.ALWAYS_ASK ||
                     (confirmationMode != ConfirmationMode.TRUSTED && consequential.containsMatchIn(action.target))) Verdict.CONFIRM
                 else Verdict.ALLOW
@@ -232,21 +233,21 @@ internal object UiAgentPolicy {
                 else if (isExplicitRequestedInstallTap(action, visibleLabels, userGoal, visibleNodes, visibleOcr, confirmationMode)) Verdict.ALLOW
                 else if (isRequestedInstallNavigation(action, node.label, userGoal, confirmationMode)) Verdict.ALLOW
                 else if (confirmationMode == ConfirmationMode.TRUSTED ||
-                    sessionGrantAllows(confirmationMode, userGoal, node.label)) Verdict.ALLOW
+                    sessionGrantAllows(confirmationMode, userGoal, node.label) || sendPermitAllows(action.screenPackage, node.label)) Verdict.ALLOW
                 else Verdict.CONFIRM
             }
             Kind.LONG_PRESS_NODE -> {
                 val node = visibleNodes.firstOrNull { it.index == action.nodeIndex }
                 if (node == null || !node.gestureBoundsSafe || node.password || node.editable || blockedTargets.containsMatchIn(node.label) || node.fingerprint.isBlank() || node.fingerprint != action.nodeFingerprint) Verdict.REJECT
                 else if (confirmationMode == ConfirmationMode.TRUSTED ||
-                    sessionGrantAllows(confirmationMode, userGoal, node.label)) Verdict.ALLOW
+                    sessionGrantAllows(confirmationMode, userGoal, node.label) || sendPermitAllows(action.screenPackage, node.label)) Verdict.ALLOW
                 else Verdict.CONFIRM
             }
             Kind.SWIPE_NODE -> {
                 val node = visibleNodes.firstOrNull { it.index == action.nodeIndex }
                 if (node == null || !node.gestureBoundsSafe || node.password || node.editable || blockedTargets.containsMatchIn(node.label) || node.fingerprint.isBlank() || node.fingerprint != action.nodeFingerprint || action.direction.lowercase() !in setOf("left", "right", "up", "down")) Verdict.REJECT
                 else if (confirmationMode == ConfirmationMode.TRUSTED ||
-                    sessionGrantAllows(confirmationMode, userGoal, node.label)) Verdict.ALLOW
+                    sessionGrantAllows(confirmationMode, userGoal, node.label) || sendPermitAllows(action.screenPackage, node.label)) Verdict.ALLOW
                 else Verdict.CONFIRM
             }
             Kind.DRAG_NODE -> {
@@ -257,7 +258,7 @@ internal object UiAgentPolicy {
                     action.fromAnchor.lowercase() !in anchors || action.toAnchor.lowercase() !in anchors ||
                     action.fromAnchor.equals(action.toAnchor, ignoreCase = true)) Verdict.REJECT
                 else if (confirmationMode == ConfirmationMode.TRUSTED ||
-                    sessionGrantAllows(confirmationMode, userGoal, node.label)) Verdict.ALLOW
+                    sessionGrantAllows(confirmationMode, userGoal, node.label) || sendPermitAllows(action.screenPackage, node.label)) Verdict.ALLOW
                 else Verdict.CONFIRM
             }
             Kind.VISION_TAP, Kind.VISION_LONG_PRESS, Kind.VISION_SWIPE, Kind.VISION_DRAG -> {
@@ -288,12 +289,14 @@ internal object UiAgentPolicy {
                 val node = visibleNodes.firstOrNull { it.index == action.nodeIndex }
                 if (node == null || !node.editable || node.password || node.fingerprint.isBlank() ||
                     node.fingerprint != action.nodeFingerprint || blockedTargets.containsMatchIn(node.label) || visibleLabels.any { blockedTargets.containsMatchIn(it) } ||
-                    text.isBlank() || text.length > 500 || !userGoal.contains(text, ignoreCase = true) ||
+                    text.isBlank() || text.length > 500 ||
                     blockedTargets.containsMatchIn(text) ||
                     Regex("(?i)(password|passcode|otp|cvv|api[_ -]?key|access[_ -]?token)").containsMatchIn(text) ||
                     Regex("""\b(?:\d[ -]*?){13,19}\b""").containsMatchIn(text) ||
                     Regex("""\b\d{4,12}\b""").containsMatchIn(text)) Verdict.REJECT
-                else Verdict.ALLOW
+                // X22: owner ke diye exact shabd -> seedha ALLOW; Vyom-composed text -> ek CONFIRM (exact text popup me dikhega)
+                else if (userGoal.contains(text, ignoreCase = true)) Verdict.ALLOW
+                else Verdict.CONFIRM
             }
             Kind.DONE -> {
                 val evidence = action.completionEvidence.trim()
@@ -469,6 +472,22 @@ internal object UiAgentPolicy {
     private fun sessionGrantAllows(mode: ConfirmationMode, userGoal: String, targetLabel: String): Boolean =
         (mode == ConfirmationMode.SESSION_GRANT || (mode == ConfirmationMode.RISKY_ASK && targetLabel.isNotBlank())) &&
             !consequential.containsMatchIn(userGoal) && !consequential.containsMatchIn(targetLabel)
+
+    // X22: owner ne exact message-text confirm kiya to usi app me 2 minute ke andar Send dabana
+    // bina doosri confirmation ke ALLOW — ek messaging task = ek hi confirmation.
+    @Volatile private var sendPermitPackage = ""
+    @Volatile private var sendPermitUntilMs = 0L
+    fun grantMessageSendPermit(pkg: String) {
+        sendPermitPackage = pkg
+        sendPermitUntilMs = System.currentTimeMillis() + 120_000L
+    }
+    fun clearMessageSendPermit() { sendPermitPackage = ""; sendPermitUntilMs = 0L }
+    private fun sendPermitAllows(pkg: String, label: String): Boolean {
+        if (sendPermitPackage.isEmpty() || pkg != sendPermitPackage) return false
+        if (System.currentTimeMillis() > sendPermitUntilMs) { clearMessageSendPermit(); return false }
+        val l = label.trim().lowercase()
+        return l == "send" || l == "send message" || l == "bhejo" || l.endsWith(" send")
+    }
 
     fun isFreshScreen(observedRevision: Long, currentRevision: Long, observedPackage: String, currentPackage: String): Boolean =
         // X17: revision equality hata diya — live screens (YouTube autoplay) har pal badalte hain;

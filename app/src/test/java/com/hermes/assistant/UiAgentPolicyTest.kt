@@ -96,7 +96,15 @@ class UiAgentPolicyTest {
         assertEquals(UiAgentPolicy.Verdict.REJECT, UiAgentPolicy.validate(ocrAction, emptyList(), "Pay", visibleOcr = listOf(ocr)))
     }
 
-    @Test fun refusesToTypeTextNotExplicitlyIncludedInUserGoal() {
+    @Test fun asksConfirmationForAgentComposedTextNotInUserGoal() {
+        // X22 (owner: "Samim ko greeting bhej de" par Vyom mana kar deta tha): agent-composed
+        // text REJECT nahi — editable field ho to ek CONFIRM (exact text owner ko dikhega).
+        val fingerprint = "com.example.chat|EditText|1|2|30|40"
+        val editable = UiAgentPolicy.VisibleNode(3, false, false, false, true, fingerprint, false, "Message")
+        val action = UiAgentPolicy.Action(UiAgentPolicy.Kind.TYPE_TEXT, text = "Happy New Year Samim!", nodeIndex = 3, nodeFingerprint = fingerprint)
+        assertEquals(UiAgentPolicy.Verdict.CONFIRM,
+            UiAgentPolicy.validate(action, listOf("Message"), "Samim ko greeting bhej de", listOf(editable)))
+        // bina editable node ke ab bhi REJECT
         assertEquals(UiAgentPolicy.Verdict.REJECT,
             UiAgentPolicy.validate(UiAgentPolicy.Action(UiAgentPolicy.Kind.TYPE_TEXT, text = "Buy premium"),
                 listOf("Caption"), "Add a caption"))

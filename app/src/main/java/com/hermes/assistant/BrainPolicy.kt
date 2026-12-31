@@ -315,11 +315,24 @@ internal class GoalVerifier {
 
     fun matches(goal: String, foreground: String, apps: List<Pair<String, String>>, labels: List<String>): Boolean {
         if (foreground.isBlank()) return false
-        if (BrainPolicy.fastPackage(goal, apps) == foreground) return true
-        val match = Regex("""(?i)(?:open (.+?) and search|search (.+?)) for (.+)""").matchEntire(goal) ?: return false
-        val app = match.groupValues[1].ifBlank { match.groupValues[2] }
-        if (BrainPolicy.fastPackage("open $app", apps) != foreground) return false
-        val query = match.groupValues[3].trim()
-        return labels.any { it.trim().equals("Search results for $query", true) || it.trim().equals("Results for $query", true) }
+        // X22: sirf app foreground me hona completion nahi hai jab goal me uske aage ka kaam ho
+        // (like/search/play/send/call...) — pehle yahi shortcut YouTube khulte hi "Verified" de deta tha.
+        val g = goal.lowercase()
+        val hinglishBeyond = listOf("like kar", "like karo", "like dabao", "subscribe", "search karo", "dhoondho", "play karo", "play kar", "chalao", "bajao", "send karo", "send kar", "bhej de", "bhejo", "message bhejo", "call karo", "comment karo", "follow karo", "download karo", "share karo", "greeting")
+        val englishBeyond = Regex("(?i)\\b(like|subscribe|send|share|follow|download|comment)\\b").containsMatchIn(goal)
+        val beyondOpen = hinglishBeyond.any { g.contains(it) } || englishBeyond
+        if (!beyondOpen && BrainPolicy.fastPackage(goal, apps) == foreground) return true
+        val match = Regex("""(?i)(?:open (.+?) and search|search (.+?)) for (.+)""").matchEntire(goal)
+        if (match != null) {
+            val app = match.groupValues[1].ifBlank { match.groupValues[2] }
+            if (BrainPolicy.fastPackage("open $app", apps) != foreground) return false
+            val query = match.groupValues[3].trim()
+            return labels.any { it.trim().equals("Search results for $query", true) || it.trim().equals("Results for $query", true) }
+        }
+        if (!beyondOpen) return false
+        val ls = labels.map { it.lowercase() }
+        if (g.contains("like") && ls.any { val t = it.trim(); t == "liked" || t == "unlike" || t.startsWith("liked") }) return true
+        if (g.contains("subscribe") && ls.any { it.contains("subscribed") || it.contains("unsubscribe") }) return true
+        return false
     }
 }

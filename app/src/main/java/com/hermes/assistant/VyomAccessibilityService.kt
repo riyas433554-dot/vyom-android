@@ -380,17 +380,19 @@ class VyomAccessibilityService : AccessibilityService() {
             setPadding(0, 0, 0, (8 * density).toInt())
         }
         root.addView(status, LinearLayout.LayoutParams(-1, -2))
-        // U: live mini pop-up of the controlled app (owner asked for the
-        // floating-app feel, as small as possible). Thumbnail only -
-        // real control still happens on the phone UI itself, and taps
-        // elsewhere on the screen never break the automation.
+        // X22 (owner order): screen-mirror preview BAND by default — control time par owner asli app
+        // full-screen dekhega; upar sirf chhota status + STOP pill. Preview sirf purani setting
+        // (control_bubble) on ho tabhi dikhega.
+        val showPreview = getSharedPreferences("vyom_settings", MODE_PRIVATE).getBoolean("control_bubble", false)
         val thumb = ImageView(this).apply {
             setBackgroundColor(0xFF0C0C11.toInt())
-            scaleType = ImageView.ScaleType.FIT_CENTER // X17: crop nahi — poori screen, sahi 9:16 hissab
+            scaleType = ImageView.ScaleType.FIT_CENTER
         }
-        root.addView(thumb, LinearLayout.LayoutParams(-1, (280 * density).toInt()).apply {
-            bottomMargin = (8 * density).toInt()
-        })
+        if (showPreview) {
+            root.addView(thumb, LinearLayout.LayoutParams(-1, (280 * density).toInt()).apply {
+                bottomMargin = (8 * density).toInt()
+            })
+        }
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
@@ -423,10 +425,8 @@ class VyomAccessibilityService : AccessibilityService() {
             (getSystemService(WINDOW_SERVICE) as WindowManager).addView(root, params)
             agentOverlayRoot = root
             agentOverlayStatus = status
-            agentOverlayThumb = thumb
-            if (getSharedPreferences("vyom_settings", MODE_PRIVATE).getBoolean("control_bubble", true)) {
-                thumbHandler.post(thumbRunnable)
-            }
+            agentOverlayThumb = if (showPreview) thumb else null
+            if (showPreview) thumbHandler.post(thumbRunnable)
             true
         } catch (_: Exception) {
             false
