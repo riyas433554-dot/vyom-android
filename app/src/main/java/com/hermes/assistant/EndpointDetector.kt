@@ -17,8 +17,8 @@ package com.hermes.assistant
  */
 internal class EndpointDetector(
     private val minSpeechMs: Long = 250L,
-    private val defaultSilenceMs: Long = 800L,
-    private val completeSilenceMs: Long = 500L,
+    private val defaultSilenceMs: Long = 550L, // X17: jawab jaldi
+    private val completeSilenceMs: Long = 450L,
     private val incompleteSilenceMs: Long = 2000L,
     private val stableMs: Long = 200L,
     private val maxUtteranceMs: Long = 15_000L,
@@ -58,7 +58,7 @@ internal class EndpointDetector(
         if (speechSpan < minSpeechMs) { eagerCandidate = false; return false }
         val silence = nowMs - lastSpeechAt
         if (nowMs - speechStartedAt >= maxUtteranceMs) return true
-        if (isFinal && silence >= 250L) return true
+        if (isFinal && silence >= 200L) return true
         val need = silenceNeedFor(currentText)
         val textStable = currentText.isBlank() || lastPartialChangeAt == 0L ||
             nowMs - lastPartialChangeAt >= stableMs

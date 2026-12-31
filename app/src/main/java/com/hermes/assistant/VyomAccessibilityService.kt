@@ -69,8 +69,8 @@ class VyomAccessibilityService : AccessibilityService() {
                         try {
                             val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                             if (bmp != null) {
-                                val targetW = 240
-                                val targetH = (bmp.height * targetW / bmp.width.coerceAtLeast(1)).coerceIn(160, 520)
+                                val targetW = 360
+                                val targetH = (bmp.height * targetW / bmp.width.coerceAtLeast(1)).coerceIn(200, 640)
                                 val scaled = Bitmap.createScaledBitmap(bmp, targetW, targetH, true)
                                 if (scaled !== bmp) bmp.recycle()
                                 agentOverlayThumb?.setImageBitmap(scaled)
@@ -79,7 +79,7 @@ class VyomAccessibilityService : AccessibilityService() {
                     }
                 }
             } catch (_: Exception) { }
-            thumbHandler.postDelayed(this, 2000L)
+            thumbHandler.postDelayed(this, 450L) // X17: 2s -> ~450ms live preview
         }
     }
     private val agentOverlayTargetMarkers = mutableListOf<View>()
@@ -386,9 +386,9 @@ class VyomAccessibilityService : AccessibilityService() {
         // elsewhere on the screen never break the automation.
         val thumb = ImageView(this).apply {
             setBackgroundColor(0xFF0C0C11.toInt())
-            scaleType = ImageView.ScaleType.CENTER_CROP
+            scaleType = ImageView.ScaleType.FIT_CENTER // X17: crop nahi — poori screen, sahi 9:16 hissab
         }
-        root.addView(thumb, LinearLayout.LayoutParams(-1, (150 * density).toInt()).apply {
+        root.addView(thumb, LinearLayout.LayoutParams(-1, (280 * density).toInt()).apply {
             bottomMargin = (8 * density).toInt()
         })
         val buttons = LinearLayout(this).apply {

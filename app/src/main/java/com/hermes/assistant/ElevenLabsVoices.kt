@@ -20,7 +20,9 @@ internal object ElevenLabsVoices {
         "el_adam" to "adam",
         "el_josh" to "josh",
         "el_elli" to "elli",
-        "el_antoni" to "antoni"
+        "el_antoni" to "antoni",
+        "el_ultron" to "ultron",
+        "el_madara" to "madara"
     )
 
     // Sirf fallback guesses — asal ID upar wale resolve se ayega.

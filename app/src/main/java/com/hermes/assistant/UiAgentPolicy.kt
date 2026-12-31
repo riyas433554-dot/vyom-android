@@ -471,7 +471,10 @@ internal object UiAgentPolicy {
             !consequential.containsMatchIn(userGoal) && !consequential.containsMatchIn(targetLabel)
 
     fun isFreshScreen(observedRevision: Long, currentRevision: Long, observedPackage: String, currentPackage: String): Boolean =
-        observedRevision >= 0L && observedRevision == currentRevision &&
+        // X17: revision equality hata diya — live screens (YouTube autoplay) har pal badalte hain;
+        // equality matlab har action stale. Ab freshness = wahi foreground app makszus session me;
+        // node taps dispatch par fingerprint se re-resolve, epoch app-switch rokta hai.
+        observedRevision >= 0L &&
             observedPackage.isNotBlank() && observedPackage == currentPackage
 
     /**

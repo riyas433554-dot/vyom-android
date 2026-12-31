@@ -509,6 +509,8 @@ class SupertonicTtsProvider(
         focusRequest = null
     }
 
+    @Volatile var speedFactor: Float = 1.0f
+
     fun packDir(): File = File(context.filesDir, PACK_DIR)
 
     fun isReady(): Boolean = isPackReady(context)
@@ -546,7 +548,7 @@ class SupertonicTtsProvider(
     private fun generateToWav(segment: String): File? {
         return try {
             if (!isReady()) return null
-            val audio = ensureEngine().generateWithConfig(segment, com.k2fsa.sherpa.onnx.GenerationConfig(sid = 0, speed = 1.0f))
+            val audio = ensureEngine().generateWithConfig(segment, com.k2fsa.sherpa.onnx.GenerationConfig(sid = 0, speed = speedFactor))
             if (audio.samples.isEmpty()) return null
             val f = File(context.cacheDir, "vyom-supertonic-" + System.nanoTime() + ".wav")
             if (!audio.save(f.absolutePath)) { f.delete(); return null }

@@ -547,7 +547,7 @@ class MainActivity : Activity() {
         transcriptScroll.setOnScrollChangeListener { _, scrollY, _, _, _ ->
             val child = transcriptScroll.getChildAt(0)
             val atBottom = child == null || scrollY + transcriptScroll.height >= child.height - dp(32)
-            chatWasAtBottom = atBottom
+            if (pendingScrollFix == null) chatWasAtBottom = atBottom // X17: rebuild-collapse me flag flip hone se scroll top par atak gaya tha
             jumpToLatestButton.visibility = if (atBottom) View.GONE else View.VISIBLE
             if (scrollY <= dp(24) && !loadingOlderMessages && activeSessionPool().size > renderedMessageCount) loadOlderChatMessages()
         }
@@ -744,6 +744,8 @@ class MainActivity : Activity() {
             "heavy" -> "Heavy (deep)"
             "fish" -> "Fish Natural"
             "supertonic" -> "Supertonic Natural (offline)"
+            "ultron" -> "Ultron (gehri villain)"
+            "madara" -> "Madara (powerful anime)"
             "el_clone" -> "Meri Awaaz (clone)"
             else -> "Vyom Auto"
         }
@@ -763,9 +765,11 @@ class MainActivity : Activity() {
                     "Heavy (deep) — bhari awaz (Android)",
                     "Fish Natural — cloud human jaisi (Fish Audio)",
                     "Meri Awaaz — apni clone awaz (ElevenLabs)",
-                    "Supertonic 3 — natural offline awaz (129 MB download)"
+                    "Supertonic 3 — natural offline awaz (129 MB download)",
+                    "Ultron — gehri villain awaz (ElevenLabs match warna Supertonic deep)",
+                    "Madara — powerful anime awaz (ElevenLabs match warna Supertonic)"
                 )
-                val keys = arrayOf("auto", "el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni", "el_clone", "fish", "supertonic", "anime", "bn", "heavy")
+                val keys = arrayOf("auto", "el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni", "el_clone", "fish", "supertonic", "anime", "bn", "heavy", "ultron", "madara")
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("Choose voice")
                     .setItems(labels) { _, which ->
@@ -3048,7 +3052,8 @@ class MainActivity : Activity() {
                         when (verdict) {
                             UiAgentPolicy.Verdict.REJECT -> {
                                 logControlAction(UiAgentPolicy.auditLabel(preparedAction), "rejected-by-policy", "ui-agent")
-                                finish("Proposed action screen par verify nahi hua ya task se match nahi karta. Stopped.")
+                                if (planner.canReplan()) mainHandler.post { nextStep() }
+                                else finish("Ye action is screen par valid nahi laga, isliye roka. Dobara bolo to doosra rasta try karunga.")
                             }
                             UiAgentPolicy.Verdict.CONFIRM -> {
                                 logControlAction(UiAgentPolicy.auditLabel(preparedAction), "awaiting-confirmation", "ui-agent")
@@ -3164,13 +3169,13 @@ class MainActivity : Activity() {
         if (service == null) { finish("Accessibility service disconnected."); return }
         if (!service.isLatestObservationFresh(action.screenPackage)) {
             logControlAction(UiAgentPolicy.auditLabel(action), "stale-observation-before-dispatch", "ui-agent")
-            finish("Screen changed before action dispatch. Stale action discarded; no action taken.")
+            finish("Screen beech me badal gayi isliye wo action purani screen par nahi chalaya (suraksha). Dobara batao, nayi screen dekh kar kar dunga.")
             return
         }
         val baselineObservation = service.screenObservation()
-        if (baselineObservation.foregroundEpoch != action.foregroundEpoch || baselineObservation.revision != action.screenRevision ||
+        if (baselineObservation.foregroundEpoch != action.foregroundEpoch ||
             !AppAccessPolicy.isAllowed(this, action.screenPackage)) {
-            finish("Approval expired: screen or access changed.")
+            finish("Approval expire ho gaya — screen ya app badal gaya, isliye action nahi hua. Dobara bolo, main nayi screen se karunga.")
             return
         }
         if (action.kind == UiAgentPolicy.Kind.WAIT) {
@@ -4415,6 +4420,42 @@ class MainActivity : Activity() {
     }
 
     // X14: skills sikhao/chalao + client leads phrases (Claude plan §6/§9)
+    /** X17: Vyom apni settings khud badlega — "voice ultron set karo" / "supertonic download karo" bas bolo. */
+    private fun handleSelfSettingPhrase(message: String): String? {
+        val lower = message.lowercase().trim()
+        if (lower.contains("supertonic") && (lower.contains("download") || lower.contains("install") || lower.contains("lagao") || lower.contains("chalo") || lower.contains("shuru"))) {
+            val provider = cachedSupertonicTts ?: SupertonicTtsProvider(this, AndroidTtsProvider(textToSpeech)).also { cachedSupertonicTts = it }
+            if (provider.isReady()) return "Supertonic voice pehle se ready hai \u2014 bolo: voice supertonic set karo."
+            secureVoicePrefs().edit().putBoolean("supertonic_auto_tried", true).apply()
+            Toast.makeText(this, "Supertonic download shuru...", Toast.LENGTH_LONG).show()
+            provider.downloadPack(onStatus = { }, onDone = { ok ->
+                mainHandler.post {
+                    Toast.makeText(this, if (ok) "Supertonic ready \u2014 natural awaz mil gayi" else "Supertonic download fail \u2014 Settings se dabao", Toast.LENGTH_LONG).show()
+                    refreshReadyCard()
+                }
+            })
+            return "Supertonic voice download shuru kar diya (129 MB). Ho jaye to natural awaz ready milegi."
+        }
+        if (!(lower.contains("voice") || lower.contains("awaz") || lower.contains("awaaz"))) return null
+        val preset = when {
+            lower.contains("ultron") -> "ultron"
+            lower.contains("madara") -> "madara"
+            lower.contains("supertonic") -> "supertonic"
+            lower.contains("anime") -> "anime"
+            lower.contains("heavy") || lower.contains("bhari") || lower.contains("gehri") -> "heavy"
+            lower.contains("bengali") || lower.contains("bangla") -> "bn"
+            lower.contains("natural") || lower.contains("normal") || lower.contains("auto") -> "auto"
+            else -> return null
+        }
+        if (!(lower.contains("set") || lower.contains("lagao") || lower.contains("karo") || lower.contains("chahiye") || lower.contains("badlo"))) return null
+        secureVoicePrefs().edit().putString("tts_voice_preset", preset).apply()
+        cachedSherpaTts = null
+        cachedSupertonicTts = null
+        refreshReadyCard()
+        Toast.makeText(this, "Voice set: " + presetLabel(preset), Toast.LENGTH_LONG).show()
+        return "Voice set kar diya: " + presetLabel(preset) + ". Ab se yahi awaz bolegi."
+    }
+
     private fun handleSkillLeadPhrase(raw: String): String? {
         val msg = raw.trim()
         val lower = msg.lowercase()
@@ -4714,7 +4755,7 @@ class MainActivity : Activity() {
             // S: Vyom learns from this finished exchange in the background.
             enqueueExchangeLearning(item.text, message)
         }
-        if (generation != uiAgentGeneration || stopped || !hasWindowFocus() || chatPanel.visibility != View.VISIBLE)
+        if (generation != uiAgentGeneration || stopped) // X17: focus/chat-visibility guard hata — dusri app khulte hi sab band ho jata tha
             return result("Samajh gaya — beech me state badal gaya, isliye kuch execute nahi hua. Ek baar phir batao kya karna hai, main kar dunga.")
         // U: tool-detail-first - full detail (description + schemas) is
         // fetched before anything executes; missing detail = refuse.
@@ -6142,8 +6183,13 @@ class MainActivity : Activity() {
         handleSkillLeadPhrase(message)?.let { note ->
             memoryStore.learnFrom(message)
             chatInput.setText("")
-            val noteItem = ChatMessage(requestId, message, "done").apply { reply = note }
-            chatMessages.add(noteItem)
+            item.state = "done"; item.reply = note
+            persistChatMessages(); renderChatMessages()
+            return
+        }
+        // X17: Vyom ki apni settings (voice set / pack install) bas bolne se
+        handleSelfSettingPhrase(message)?.let { note ->
+            item.state = "done"; item.reply = note
             persistChatMessages(); renderChatMessages()
             return
         }
@@ -6675,7 +6721,7 @@ class MainActivity : Activity() {
                             }
                         }
                     }
-                    mainHandler.postDelayed(filler, 1200)
+                    mainHandler.postDelayed(filler, 2500) // X17: filler sirf asli der par — har jawab par Hmm nahi
                 }
                 val response = try {
                     // M3: attached-file turns seed the model pick with the full prompt so
@@ -7575,25 +7621,30 @@ class MainActivity : Activity() {
         // X10: 13 voice presets — har preset ka asal base alag (speed/pitch/locale/EL voice)
         // X12: sherpa presets hata diye — robotic local voice khatam
         val androidFallback = AndroidTtsProvider(textToSpeech,
-            pitch = when (preset) { "heavy" -> 0.72f; "anime" -> 1.35f; else -> 1.0f },
+            pitch = when (preset) { "heavy" -> 0.72f; "anime" -> 1.35f; "ultron" -> 0.6f; "madara" -> 0.8f; else -> 1.0f },
             rate = if (preset == "anime") 1.25f else 1.12f,
             forcedLocale = if (preset == "bn") java.util.Locale("bn", "IN") else null)
         val elevenLabsId = when (preset) {
             // X11: account ki asal ID naam-match se (galat guess = robotic fallback tha)
             "el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni" -> ElevenLabsVoices.cached(this, preset)
             "el_clone" -> prefs.getString("elevenlabs_clone_voice_id", "").orEmpty()
+            "ultron" -> ElevenLabsVoices.cached(this, "el_ultron")
+            "madara" -> ElevenLabsVoices.cached(this, "el_madara")
             else -> prefs.getString("elevenlabs_voice_id", "").orEmpty()
         }
         if (preset.startsWith("el_")) ElevenLabsVoices.resolveAsync(this, prefs.getString("elevenlabs_api_key", "").orEmpty(), preset)
+        else if (preset == "ultron" || preset == "madara") ElevenLabsVoices.resolveAsync(this, prefs.getString("elevenlabs_api_key", "").orEmpty(), "el_$preset")
         val elevenLabs = ElevenLabsTtsProvider(this, prefs.getString("elevenlabs_api_key", "").orEmpty(),
             elevenLabsId, androidFallback)
         val fish = FishAudioTtsProvider(this, prefs.getString("fish_api_key", "").orEmpty(), prefs.getString("fish_voice_id", "").orEmpty(), androidFallback)
         val supertonic = cachedSupertonicTts ?: SupertonicTtsProvider(this, androidFallback).also { cachedSupertonicTts = it }
         // X12: VoiceStudio (127.0.0.1:3900 — phone par server hi nahi) hata diya
+        supertonic.speedFactor = when (preset) { "ultron" -> 0.85f; "madara" -> 0.95f; else -> 1.0f }
         return when (preset) {
             "el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni", "el_clone" -> elevenLabs
             "fish" -> fish
             "supertonic" -> supertonic
+            "ultron", "madara" -> if (prefs.getString("elevenlabs_api_key", "").orEmpty().isNotBlank() && elevenLabsId.isNotBlank()) elevenLabs else supertonic
             "anime", "bn", "heavy" -> androidFallback
             // X12: auto = ElevenLabs (key + resolved voice) warna Android natural — sherpa chain khatam
             else -> if (prefs.getString("elevenlabs_api_key", "").orEmpty().isNotBlank() && elevenLabsId.isNotBlank()) elevenLabs else androidFallback
@@ -8572,6 +8623,15 @@ class MainActivity : Activity() {
 
     /** X4: ready-card refresh — voice/STT/vision/orb ek saath, seedhi bhasha me. */
     private fun refreshReadyCard() {
+        // X17: Supertonic pack pehli baar khud download \u2014 owner ko Settings dhundna na pade
+        runCatching {
+            val svPrefs = secureVoicePrefs()
+            if (!svPrefs.getBoolean("supertonic_auto_tried", false) && !SupertonicTtsProvider.isPackReady(this)) {
+                svPrefs.edit().putBoolean("supertonic_auto_tried", true).apply()
+                val stProvider = cachedSupertonicTts ?: SupertonicTtsProvider(this, AndroidTtsProvider(textToSpeech)).also { cachedSupertonicTts = it }
+                stProvider.downloadPack(onStatus = { }, onDone = { ok -> mainHandler.post { if (ok) Toast.makeText(this, "Supertonic natural awaz ready hai", Toast.LENGTH_LONG).show(); refreshReadyCard() } })
+            }
+        }
         if (!::readyCard.isInitialized) return
         val voice = runCatching { voiceProvider().status() }.getOrDefault("Voice: pata nahi")
         val sttReady = filesDir.listFiles()?.any { it.isDirectory && it.name.startsWith("vosk-model") } == true

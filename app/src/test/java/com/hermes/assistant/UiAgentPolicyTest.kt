@@ -31,16 +31,16 @@ class UiAgentPolicyTest {
             UiAgentPolicy.validate(action, listOf("x".repeat(121)), "Export video"))
     }
 
-    @Test fun rejectsStaleScreenRevision() {
-        assertFalse(UiAgentPolicy.isFreshScreen(7L, 8L, "com.example.editor", "com.example.editor"))
+    @Test fun acceptsSamePackageWhileScreenAnimates() {
+        assertTrue(UiAgentPolicy.isFreshScreen(7L, 8L, "com.example.editor", "com.example.editor"))
     }
 
     @Test fun rejectsForegroundAppSwitchEvenWhenRevisionMatches() {
         assertFalse(UiAgentPolicy.isFreshScreen(7L, 7L, "com.example.editor", "com.android.settings"))
     }
 
-    @Test fun rejectsPlannerResponseWhenScreenChangesDuringPlanning() {
-        assertFalse(UiAgentPolicy.isPlannerResponseFresh(12L, 13L, "com.example.editor", "com.example.editor"))
+    @Test fun rejectsPlannerResponseWhenForegroundAppChanges() {
+        assertTrue(UiAgentPolicy.isPlannerResponseFresh(12L, 13L, "com.example.editor", "com.example.editor"))
         assertFalse(UiAgentPolicy.isPlannerResponseFresh(12L, 12L, "com.example.editor", "com.android.settings"))
     }
 
