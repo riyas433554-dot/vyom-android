@@ -4,6 +4,9 @@ name: Generate voice samples (manual)
 # se real WAV sample bana kar voice-samples/ me commit karta hai. App is workflow ko touch nahi karta.
 on:
   workflow_dispatch:
+  push:
+    branches: [arena/c91bdc81-vyom-android]
+    paths: ['.github/workflows/voice-samples.yml']
 
 permissions:
   contents: write
