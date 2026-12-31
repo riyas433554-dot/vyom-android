@@ -1,0 +1,89 @@
+name: Generate voice samples (manual)
+
+# Sirf owner ke sunne ke liye — Vyom ke andar ke asal engines (Supertonic + Sherpa Piper Hindi)
+# se real WAV sample bana kar voice-samples/ me commit karta hai. App is workflow ko touch nahi karta.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  samples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: arena/c91bdc81-vyom-android
+      - name: Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install engines
+        run: pip install --quiet sherpa-onnx piper-tts
+      - name: Download Supertonic pack (pinned SHA-256)
+        run: |
+          mkdir -p /tmp/st && cd /tmp/st
+          curl -sL -o st.tar.bz2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2"
+          echo "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427  st.tar.bz2" | sha256sum -c -
+          tar -xjf st.tar.bz2
+          ls
+      - name: Synthesize Supertonic samples (normal 1.0 / Ultron 0.85 / Madara 0.95)
+        run: |
+          cat > /tmp/gen_st.py <<'PYEOF'
+          import os, sherpa_onnx
+          base = None
+          for n in os.listdir('/tmp/st'):
+              p = os.path.join('/tmp/st', n)
+              if os.path.isdir(p):
+                  base = p
+                  break
+          def f(name):
+              return os.path.join(base, name)
+          cfg = sherpa_onnx.OfflineTtsConfig(model=sherpa_onnx.OfflineTtsModelConfig(
+              supertonic=sherpa_onnx.OfflineTtsSupertonicModelConfig(
+                  duration_predictor=f('duration_predictor.int8.onnx'),
+                  text_encoder=f('text_encoder.int8.onnx'),
+                  vector_estimator=f('vector_estimator.int8.onnx'),
+                  vocoder=f('vocoder.int8.onnx'),
+                  tts_json=f('tts.json'),
+                  unicode_indexer=f('unicode_indexer.bin'),
+                  voice_style=f('voice.bin')),
+              num_threads=2))
+          tts = sherpa_onnx.OfflineTts(cfg)
+          text = "नमस्ते, मैं व्योम हूँ — आपकी आवाज़ से चलने वाला आपका अपना असिस्टेंट। आप जो बोलोगे, मैं वही करूँगा, तुरंत और साफ़ आवाज़ में। बस बोलो, मैं सुन रहा हूँ।"
+          os.makedirs('/tmp/samples', exist_ok=True)
+          for name, speed in [('supertonic-normal.wav', 1.0), ('supertonic-ultron.wav', 0.85), ('supertonic-madara.wav', 0.95)]:
+              gen = sherpa_onnx.GenerationConfig()
+              gen.speed = speed
+              try:
+                  audio = tts.generate_with_config(text, gen)
+              except AttributeError:
+                  audio = tts.generate(text, gen)
+              out = os.path.join('/tmp/samples', name)
+              try:
+                  audio.save(out, True)
+              except TypeError:
+                  audio.save(out)
+              print(name, os.path.getsize(out))
+          PYEOF
+          python3 /tmp/gen_st.py
+      - name: Sherpa Piper Hindi sample
+        run: |
+          mkdir -p /tmp/piper /tmp/samples && cd /tmp/piper
+          curl -sL -o hi.onnx "https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/harshvardhan-medium/hi_IN-harshvardhan-medium.onnx"
+          curl -sL -o hi.onnx.json "https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/harshvardhan-medium/hi_IN-harshvardhan-medium.onnx.json"
+          ls -la
+          printf '%s' "नमस्ते, मैं व्योम हूँ — आपकी आवाज़ से चलने वाला आपका अपना असिस्टेंट। आप जो बोलोगे, मैं वही करूँगा, तुरंत और साफ़ आवाज़ में।" | python3 -m piper -m hi.onnx -f /tmp/samples/sherpa-hindi.wav
+          ls -la /tmp/samples
+      - name: Commit samples to branch
+        run: |
+          git config user.email "vyom-samples@users.noreply.github.com"
+          git config user.name "Vyom Voice Samples"
+          mkdir -p voice-samples
+          cp /tmp/samples/*.wav voice-samples/
+          git add -f voice-samples/*.wav
+          git commit -m "chore: real voice samples — Supertonic (normal/Ultron/Madara speeds) + Sherpa Hindi [skip ci]"
+          git push origin HEAD:arena/c91bdc81-vyom-android
