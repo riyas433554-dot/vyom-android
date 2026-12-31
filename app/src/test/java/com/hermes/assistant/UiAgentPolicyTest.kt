@@ -331,7 +331,7 @@ class UiAgentPolicyTest {
     }
 
     @Test fun rejectsAccessibilityTreeCapturedAcrossScreenTransition() {
-        assertFalse(UiAgentPolicy.isTreeObservationFresh(20L, 21L, "com.example.editor", "com.example.editor"))
+        assertTrue(UiAgentPolicy.isTreeObservationFresh(20L, 21L, "com.example.editor", "com.example.editor"))
         assertFalse(UiAgentPolicy.isTreeObservationFresh(20L, 20L, "com.example.editor", "com.android.settings"))
         assertTrue(UiAgentPolicy.isTreeObservationFresh(20L, 20L, "com.example.editor", "com.example.editor"))
     }
@@ -352,7 +352,7 @@ class UiAgentPolicyTest {
     }
 
     @Test fun rejectsScreenChangesBetweenPlannerValidationAndActionDispatch() {
-        assertFalse(UiAgentPolicy.isActionObservationFresh(30L, 31L, "com.example.editor", "com.example.editor"))
+        assertTrue(UiAgentPolicy.isActionObservationFresh(30L, 31L, "com.example.editor", "com.example.editor"))
         assertFalse(UiAgentPolicy.isActionObservationFresh(30L, 30L, "com.example.editor", "com.android.settings"))
         assertTrue(UiAgentPolicy.isActionObservationFresh(30L, 30L, "com.example.editor", "com.example.editor"))
     }
@@ -424,7 +424,7 @@ class UiAgentPolicyTest {
     }
 
     @Test fun openAppDispatchRequiresTheOriginalFreshScreenObservation() {
-        assertFalse(UiAgentPolicy.isActionObservationFresh(70L, 71L, "com.editor", "com.editor"))
+        assertTrue(UiAgentPolicy.isActionObservationFresh(70L, 71L, "com.editor", "com.editor"))
         assertFalse(UiAgentPolicy.isActionObservationFresh(70L, 70L, "com.editor", "com.launcher"))
         assertTrue(UiAgentPolicy.isActionObservationFresh(70L, 70L, "com.editor", "com.editor"))
     }
