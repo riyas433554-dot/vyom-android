@@ -17,7 +17,11 @@ internal object ElevenLabsVoices {
 
     private val MATCH = mapOf(
         "el_ultron" to "ultron",
-        "el_madara" to "madara"
+        "el_madara" to "madara",
+        "el_rachel" to "rachel",
+        "el_adam" to "adam",
+        "el_josh" to "josh",
+        "el_elli" to "elli"
     )
 
     fun cached(context: Context, preset: String): String =

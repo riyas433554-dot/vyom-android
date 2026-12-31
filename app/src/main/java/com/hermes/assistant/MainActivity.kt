@@ -153,6 +153,9 @@ class MainActivity : Activity() {
     private var speechRecognizer: SpeechRecognizer? = null
     private var liveSttCapture: LiveSttCapture? = null
     private var textToSpeech: TextToSpeech? = null
+    private var ttsInitRetried = false
+    @Volatile private var supertonicDownloadInFlight = false
+    @Volatile private var supertonicLastTryAtMs = 0L
     private var voiceRepliesEnabled = false
     private var hinglishPersona = true
     private var listening = false
@@ -732,6 +735,11 @@ class MainActivity : Activity() {
         // B4: five Vyom-curated voices — the owner only taps CHANGE.
         fun presetLabel(key: String) = when (key) {
             "ultron" -> "Ultron (gehri villain)"
+            "narrator" -> "Narrator (shaant, pehli demo wali)"
+            "rachel" -> "Rachel-jaisi (soft)"
+            "adam" -> "Adam-jaisi (gehri male)"
+            "josh" -> "Josh-jaisi (young energetic)"
+            "elli" -> "Elli-jaisi (young female)"
             else -> "Madara (dumdaar powerful)"
         }
         val voicePresetButton = Button(this).apply {
@@ -739,10 +747,15 @@ class MainActivity : Activity() {
             contentDescription = "Change Vyom voice preset"
             setOnClickListener {
                 val labels = arrayOf(
-                    "Madara — dumdaar powerful awaz",
-                    "Ultron — gehri villain awaz"
+                    "Madara — dumdaar powerful awaz (default)",
+                    "Ultron — gehri villain awaz",
+                    "Narrator — shaant, pehli demo wali",
+                    "Rachel-jaisi — soft awaz",
+                    "Adam-jaisi — gehri male awaz",
+                    "Josh-jaisi — young energetic awaz",
+                    "Elli-jaisi — young female awaz"
                 )
-                val keys = arrayOf("madara", "ultron")
+                val keys = arrayOf("madara", "ultron", "narrator", "rachel", "adam", "josh", "elli")
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("Choose voice")
                     .setItems(labels) { _, which ->
@@ -1821,6 +1834,12 @@ class MainActivity : Activity() {
         textToSpeech = TextToSpeech(this) { result ->
             if (result == TextToSpeech.SUCCESS) {
                 textToSpeech?.language = Locale("en", "IN")
+            } else if (!ttsInitRetried) {
+                // X19: pehli baar engine fail ho to ek baar khud dobara kholo
+                ttsInitRetried = true
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    textToSpeech = TextToSpeech(this) { r2 -> if (r2 == TextToSpeech.SUCCESS) textToSpeech?.language = Locale("en", "IN") }
+                }, 1500L)
             }
         }
 
@@ -4260,22 +4279,20 @@ class MainActivity : Activity() {
     private fun handleSelfSettingPhrase(message: String): String? {
         val lower = message.lowercase().trim()
         if (lower.contains("supertonic") && (lower.contains("download") || lower.contains("install") || lower.contains("lagao") || lower.contains("chalo") || lower.contains("shuru"))) {
-            val provider = cachedSupertonicTts ?: SupertonicTtsProvider(this, AndroidTtsProvider(textToSpeech)).also { cachedSupertonicTts = it }
-            if (provider.isReady()) return "Supertonic pack ready hai \u2014 Madara/Ultron awaaz phone ke andar hi chalegi."
-            secureVoicePrefs().edit().putBoolean("supertonic_auto_tried", true).apply()
+            if (SupertonicTtsProvider.isPackReady(this)) return "Supertonic pack ready hai — saari awaazein phone ke andar hi chalengi."
             Toast.makeText(this, "Supertonic download shuru...", Toast.LENGTH_LONG).show()
-            provider.downloadPack(onStatus = { }, onDone = { ok ->
-                mainHandler.post {
-                    Toast.makeText(this, if (ok) "Supertonic ready \u2014 natural awaz mil gayi" else "Supertonic download fail \u2014 Settings se dabao", Toast.LENGTH_LONG).show()
-                    refreshReadyCard()
-                }
-            })
+            maybeStartSupertonicAutoDownload(force = true)
             return "Supertonic pack download shuru kar diya (129 MB) — Madara/Ultron ki offline awaaz ready ho jayegi."
         }
         if (!(lower.contains("voice") || lower.contains("awaz") || lower.contains("awaaz"))) return null
         val preset = when {
             lower.contains("ultron") -> "ultron"
             lower.contains("madara") -> "madara"
+            lower.contains("narrator") || lower.contains("shaant") -> "narrator"
+            lower.contains("rachel") -> "rachel"
+            lower.contains("adam") -> "adam"
+            lower.contains("josh") -> "josh"
+            lower.contains("elli") -> "elli"
             lower.contains("natural") || lower.contains("normal") || lower.contains("auto") -> "madara"
             else -> return null
         }
@@ -4283,7 +4300,15 @@ class MainActivity : Activity() {
         secureVoicePrefs().edit().putString("tts_voice_preset", preset).apply()
         cachedSupertonicTts = null
         refreshReadyCard()
-        val voiceLabel = if (preset == "ultron") "Ultron (gehri villain)" else "Madara (dumdaar powerful)"
+        val voiceLabel = when (preset) {
+            "ultron" -> "Ultron (gehri villain)"
+            "narrator" -> "Narrator (shaant)"
+            "rachel" -> "Rachel-jaisi (soft)"
+            "adam" -> "Adam-jaisi (gehri male)"
+            "josh" -> "Josh-jaisi (young energetic)"
+            "elli" -> "Elli-jaisi (young female)"
+            else -> "Madara (dumdaar powerful)"
+        }
         Toast.makeText(this, "Voice set: " + voiceLabel, Toast.LENGTH_LONG).show()
         return "Voice set kar diya: " + voiceLabel + ". Ab se yahi awaz bolegi."
     }
@@ -7447,21 +7472,59 @@ class MainActivity : Activity() {
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
     }
 
+    // X19: Supertonic pack auto-download — pehle flag pehle din hi set ho jata tha; download fail
+    // (net/DNS) ho to kabhi dobara try nahi hota tha aur Vyom hamesha robotic Android par atak jata tha.
+    // Ab: sirf success par flag set, fail par 5-min cooldown ke baad khud retry jab tak pack ready na ho.
+    private fun maybeStartSupertonicAutoDownload(force: Boolean = false) {
+        if (SupertonicTtsProvider.isPackReady(this)) {
+            secureVoicePrefs().edit().putBoolean("supertonic_auto_tried", true).apply()
+            return
+        }
+        val now = System.currentTimeMillis()
+        synchronized(this) {
+            if (supertonicDownloadInFlight) return
+            if (!force && now - supertonicLastTryAtMs < 5 * 60 * 1000L) return
+            supertonicDownloadInFlight = true
+            supertonicLastTryAtMs = now
+        }
+        val provider = cachedSupertonicTts ?: SupertonicTtsProvider(this, AndroidTtsProvider(textToSpeech)).also { cachedSupertonicTts = it }
+        provider.downloadPack(onStatus = { }, onDone = { ok ->
+            supertonicDownloadInFlight = false
+            if (ok) secureVoicePrefs().edit().putBoolean("supertonic_auto_tried", true).apply()
+            mainHandler.post {
+                if (ok) Toast.makeText(this, "Supertonic natural awaz ready hai", Toast.LENGTH_LONG).show()
+                refreshReadyCard()
+            }
+        })
+    }
+
     private fun voiceProvider(): TtsProvider {
         val prefs = secureVoicePrefs()
-        // X18: saare purane presets hata diye — Vyom me ab sirf DO awaazein: Madara (default) + Ultron.
-        // Pehle sab presets key/pack bina Android robotic par fallback karte the, isliye sab ek jaise lagte the.
-        val preset = if ((prefs.getString("tts_voice_preset", "madara") ?: "madara") == "ultron") "ultron" else "madara"
+        // X19: 7 awaazein — Madara (default) + Ultron + audition me select hui 5 (narrator/rachel/adam/josh/elli).
+        // Har preset: ElevenLabs naam-match (agar key + account me awaaz ho) warna Supertonic speed-variant.
+        // Android TTS sirf aakhri fallback hai — aur pack missing ho to yahi se download khud shuru (retry X19).
+        val knownPresets = setOf("madara", "ultron", "narrator", "rachel", "adam", "josh", "elli")
+        val preset = (prefs.getString("tts_voice_preset", "madara") ?: "madara").takeIf { it in knownPresets } ?: "madara"
+        val pitchRateSpeed = when (preset) {
+            "ultron" -> Triple(0.6f, 0.95f, 0.85f)
+            "adam" -> Triple(0.75f, 1.0f, 0.90f)
+            "josh" -> Triple(1.05f, 1.12f, 1.08f)
+            "elli" -> Triple(1.15f, 1.10f, 1.05f)
+            "rachel" -> Triple(1.10f, 1.05f, 1.03f)
+            "narrator" -> Triple(1.0f, 1.0f, 1.0f)
+            else -> Triple(0.8f, 1.05f, 0.95f)
+        }
         val androidFallback = AndroidTtsProvider(textToSpeech,
-            pitch = if (preset == "ultron") 0.6f else 0.8f,
-            rate = if (preset == "ultron") 0.95f else 1.05f,
+            pitch = pitchRateSpeed.first,
+            rate = pitchRateSpeed.second,
             forcedLocale = null)
         val elevenLabsId = ElevenLabsVoices.cached(this, "el_$preset")
         ElevenLabsVoices.resolveAsync(this, prefs.getString("elevenlabs_api_key", "").orEmpty(), "el_$preset")
         val elevenLabs = ElevenLabsTtsProvider(this, prefs.getString("elevenlabs_api_key", "").orEmpty(),
             elevenLabsId, androidFallback)
         val supertonic = cachedSupertonicTts ?: SupertonicTtsProvider(this, androidFallback).also { cachedSupertonicTts = it }
-        supertonic.speedFactor = if (preset == "ultron") 0.85f else 0.95f
+        supertonic.speedFactor = pitchRateSpeed.third
+        if (!supertonic.isReady()) maybeStartSupertonicAutoDownload()
         return if (prefs.getString("elevenlabs_api_key", "").orEmpty().isNotBlank() && elevenLabsId.isNotBlank()) elevenLabs else supertonic
     }
 
@@ -8437,15 +8500,8 @@ class MainActivity : Activity() {
 
     /** X4: ready-card refresh — voice/STT/vision/orb ek saath, seedhi bhasha me. */
     private fun refreshReadyCard() {
-        // X17: Supertonic pack pehli baar khud download \u2014 owner ko Settings dhundna na pade
-        runCatching {
-            val svPrefs = secureVoicePrefs()
-            if (!svPrefs.getBoolean("supertonic_auto_tried", false) && !SupertonicTtsProvider.isPackReady(this)) {
-                svPrefs.edit().putBoolean("supertonic_auto_tried", true).apply()
-                val stProvider = cachedSupertonicTts ?: SupertonicTtsProvider(this, AndroidTtsProvider(textToSpeech)).also { cachedSupertonicTts = it }
-                stProvider.downloadPack(onStatus = { }, onDone = { ok -> mainHandler.post { if (ok) Toast.makeText(this, "Supertonic natural awaz ready hai", Toast.LENGTH_LONG).show(); refreshReadyCard() } })
-            }
-        }
+        // X19: pack ready na ho to auto-download retry (fail hone par band nahi — 5 min cooldown ke baad dobara)
+        runCatching { maybeStartSupertonicAutoDownload() }
         if (!::readyCard.isInitialized) return
         val voice = runCatching { voiceProvider().status() }.getOrDefault("Voice: pata nahi")
         val sttReady = filesDir.listFiles()?.any { it.isDirectory && it.name.startsWith("vosk-model") } == true

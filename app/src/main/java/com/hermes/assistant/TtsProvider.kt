@@ -124,10 +124,20 @@ object TtsTextSanitizer {
 
 class AndroidTtsProvider(private val engine: TextToSpeech?, private val pitch: Float = 1.0f, private val rate: Float = 1.12f, private val forcedLocale: Locale? = null) : TtsProvider {
     override fun speak(text: String, onComplete: () -> Unit, onError: (String) -> Unit) {
-        val tts = engine
-        if (tts == null) { onError("Android TTS unavailable"); return }
         val fullText = text.trim()
         if (fullText.isBlank()) { onComplete(); return }
+        speakChunk(fullText, 0, onComplete, onError)
+    }
+
+    // X19: Android TTS engine init hone me time leta hai — pehle speak turant fail ho jata tha
+    // ("Android TTS unavailable") aur owner ko hamesha VOICE ERROR dikhta tha. Ab 3 sec tak har 300ms retry.
+    private fun speakChunk(fullText: String, attempt: Int, onComplete: () -> Unit, onError: (String) -> Unit) {
+        val tts = engine
+        if (tts == null) {
+            if (attempt < 10) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ speakChunk(fullText, attempt + 1, onComplete, onError) }, 300L)
+            else onError("Android TTS unavailable")
+            return
+        }
         val sentenceEnd = Regex("(?<=[.!?।。！？])\\s+").find(fullText)
         val chunk = if (sentenceEnd != null && sentenceEnd.range.first in 1..700) fullText.substring(0, sentenceEnd.range.first).trim() else fullText.take(700)
         val remaining = fullText.removePrefix(chunk).trim()
@@ -143,14 +153,17 @@ class AndroidTtsProvider(private val engine: TextToSpeech?, private val pitch: F
         tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
             override fun onDone(utteranceId: String?) {
-                if (remaining.isNotBlank()) speak(remaining, onComplete, onError) else onComplete()
+                if (remaining.isNotBlank()) speakChunk(remaining, 0, onComplete, onError) else onComplete()
             }
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) { onError("Android TTS failed") }
             override fun onError(utteranceId: String?, errorCode: Int) { onError("Android TTS failed ($errorCode)") }
         })
         val result = tts.speak(chunk, TextToSpeech.QUEUE_FLUSH, null, "vyom-" + System.nanoTime())
-        if (result == TextToSpeech.ERROR) onError("Android TTS failed")
+        if (result == TextToSpeech.ERROR) {
+            if (attempt < 10) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ speakChunk(fullText, attempt + 1, onComplete, onError) }, 300L)
+            else onError("Android TTS failed")
+        }
     }
 
     override fun stop() { engine?.stop() }
