@@ -761,7 +761,6 @@ class MainActivity : Activity() {
                     .setItems(labels) { _, which ->
                         secureVoicePrefs().edit().putString("tts_voice_preset", keys[which]).apply()
                         cachedSupertonicTts = null
-                        ElevenLabsVoices.resolveAsync(this@MainActivity, secureVoicePrefs().getString("elevenlabs_api_key", "").orEmpty(), "el_" + keys[which])
                         text = "VOICE: " + presetLabel(keys[which])
                         if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = voiceProvider().status()
                     }
@@ -1122,12 +1121,8 @@ class MainActivity : Activity() {
             text = "SAVE VOICE SETTINGS"
             setOnClickListener {
                 secureVoicePrefs().edit().putString("elevenlabs_api_key", elevenLabsKeyInput.text.toString().trim()).apply()
-                // X13: key SAVE hote hi account ki asal ElevenLabs awazain khojo — robotic fallback ab chhupa nahi rahega
-                val elKeyNow = elevenLabsKeyInput.text.toString().trim()
-                if (elKeyNow.isNotBlank()) {
-                    listOf("el_rachel", "el_adam", "el_josh", "el_elli", "el_antoni").forEach { ElevenLabsVoices.resolveAsync(this@MainActivity, elKeyNow, it) }
-                    Toast.makeText(this@MainActivity, "Key save ho gayi — ElevenLabs awazain account se khoj raha hoon. Ready-card par asal awaz dikhegi ya robotic warning.", Toast.LENGTH_LONG).show()
-                }
+                // X20: ElevenLabs voice band (owner order) — key sirf STT cloud option ke liye save hoti hai; awaaz on-device Supertonic hi hai
+                Toast.makeText(this@MainActivity, "Voice settings save ho gayi", Toast.LENGTH_LONG).show()
                 secureVoicePrefs().edit().putString("nvidia_api_key", nvidiaApiKeyInput.text.toString().trim())
                     .putString("nvidia_live_model_id", liveModelInput.text.toString().trim()).apply()
                 secureVoicePrefs().edit()
@@ -7500,32 +7495,25 @@ class MainActivity : Activity() {
 
     private fun voiceProvider(): TtsProvider {
         val prefs = secureVoicePrefs()
-        // X19: 7 awaazein — Madara (default) + Ultron + audition me select hui 5 (narrator/rachel/adam/josh/elli).
-        // Har preset: ElevenLabs naam-match (agar key + account me awaaz ho) warna Supertonic speed-variant.
-        // Android TTS sirf aakhri fallback hai — aur pack missing ho to yahi se download khud shuru (retry X19).
+        // X20 (owner order): ElevenLabs bilkul nahi — saari awaazein on-device Supertonic (fast, bina net, bina key).
+        // 7 presets: Madara (default) + Ultron + audition-select 5. Android TTS fallback bhi band hai —
+        // pack ready na ho to awaaz band rahegi (status line batayegi), robot awaaz kabhi nahi ayegi.
         val knownPresets = setOf("madara", "ultron", "narrator", "rachel", "adam", "josh", "elli")
         val preset = (prefs.getString("tts_voice_preset", "madara") ?: "madara").takeIf { it in knownPresets } ?: "madara"
-        val pitchRateSpeed = when (preset) {
-            "ultron" -> Triple(0.6f, 0.95f, 0.85f)
-            "adam" -> Triple(0.75f, 1.0f, 0.90f)
-            "josh" -> Triple(1.05f, 1.12f, 1.08f)
-            "elli" -> Triple(1.15f, 1.10f, 1.05f)
-            "rachel" -> Triple(1.10f, 1.05f, 1.03f)
-            "narrator" -> Triple(1.0f, 1.0f, 1.0f)
-            else -> Triple(0.8f, 1.05f, 0.95f)
+        val speed = when (preset) {
+            "ultron" -> 0.85f
+            "adam" -> 0.90f
+            "josh" -> 1.08f
+            "elli" -> 1.05f
+            "rachel" -> 1.03f
+            "narrator" -> 1.0f
+            else -> 0.95f
         }
-        val androidFallback = AndroidTtsProvider(textToSpeech,
-            pitch = pitchRateSpeed.first,
-            rate = pitchRateSpeed.second,
-            forcedLocale = null)
-        val elevenLabsId = ElevenLabsVoices.cached(this, "el_$preset")
-        ElevenLabsVoices.resolveAsync(this, prefs.getString("elevenlabs_api_key", "").orEmpty(), "el_$preset")
-        val elevenLabs = ElevenLabsTtsProvider(this, prefs.getString("elevenlabs_api_key", "").orEmpty(),
-            elevenLabsId, androidFallback)
+        val androidFallback = AndroidTtsProvider(textToSpeech)
         val supertonic = cachedSupertonicTts ?: SupertonicTtsProvider(this, androidFallback).also { cachedSupertonicTts = it }
-        supertonic.speedFactor = pitchRateSpeed.third
+        supertonic.speedFactor = speed
         if (!supertonic.isReady()) maybeStartSupertonicAutoDownload()
-        return if (prefs.getString("elevenlabs_api_key", "").orEmpty().isNotBlank() && elevenLabsId.isNotBlank()) elevenLabs else supertonic
+        return supertonic
     }
 
     private fun speakReply(reply: String, onComplete: (() -> Unit)? = null) {

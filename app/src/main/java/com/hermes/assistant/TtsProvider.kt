@@ -170,181 +170,6 @@ class AndroidTtsProvider(private val engine: TextToSpeech?, private val pitch: F
     override fun status() = "Android TTS fallback"
 }
 
-class ElevenLabsTtsProvider(
-    private val context: Context,
-    private val apiKey: String,
-    private val voiceId: String,
-    private val fallback: TtsProvider
-) : TtsProvider {
-    private val executor = Executors.newSingleThreadExecutor()
-    @Volatile private var player: MediaPlayer? = null
-    private val prefetchLock = Any()
-    private var prefetchedFor: String? = null
-    private var prefetchedFile: File? = null
-    @Volatile private var stopped = false
-    @Volatile private var activeConnection: HttpURLConnection? = null
-    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private var focusRequest: AudioFocusRequest? = null
-    private val focusListener = AudioManager.OnAudioFocusChangeListener { change -> if (change <= AudioManager.AUDIOFOCUS_LOSS) stop() }
-    private fun requestAudioFocus(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                .setOnAudioFocusChangeListener(focusListener).build()
-            focusRequest = request
-            audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        }
-    }
-    private fun abandonAudioFocus() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
-        else { @Suppress("DEPRECATION") audioManager.abandonAudioFocus(focusListener) }
-        focusRequest = null
-    }
-
-    override fun status(): String = when {
-        apiKey.isBlank() -> "ElevenLabs key nahi hai — ROBOTIC Android awaz chal rahi hai (Settings me key SAVE karo)"
-        voiceId.isBlank() -> "ElevenLabs key hai par awaz ID nahi mili — preset chuno, account se khoja jayega (abhi robotic Android)"
-        else -> "ElevenLabs voice enabled"
-    }
-
-    override fun speak(text: String, onComplete: () -> Unit, onError: (String) -> Unit) {
-        if (apiKey.isBlank() || voiceId.isBlank()) {
-            fallback.speak(text, onComplete) { onError("Android TTS failed: $it") }
-            return
-        }
-        val fullText = text.trim()
-        if (fullText.isEmpty()) { onComplete(); return }
-        stopped = false
-        executor.execute {
-            try {
-                val segment = firstSegment(fullText)
-                val remaining = fullText.removePrefix(segment).trim()
-                var file = takePrefetch(fullText)
-                if (file == null || !file.exists()) file = generateSegment(segment)
-                if (file == null || !file.exists()) throw IllegalStateException("ElevenLabs generate failed")
-                if (stopped) { file.delete(); return@execute }
-                playSegment(file, remaining, fullText, onComplete, onError)
-            } catch (e: Exception) {
-                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    if (!stopped) fallback.speak(text, onComplete) { onError("ElevenLabs failed; Android TTS failed: $it") }
-                }
-            }
-        }
-    }
-
-    // X12: agla vakya pehle se bana kar rakho — beech me gap nahi aayega, baat live lagegi
-    override fun prepareAhead(text: String) {
-        val t = text.trim()
-        if (t.isEmpty() || apiKey.isBlank() || voiceId.isBlank()) return
-        synchronized(prefetchLock) {
-            if (prefetchedFor == t) return
-            prefetchedFor = t
-            prefetchedFile?.delete()
-            prefetchedFile = null
-        }
-        executor.execute {
-            val file = generateSegment(firstSegment(t)) ?: return@execute
-            synchronized(prefetchLock) {
-                if (prefetchedFor == t && !stopped) { prefetchedFile?.delete(); prefetchedFile = file }
-                else file.delete()
-            }
-        }
-    }
-
-    private fun firstSegment(t: String): String {
-        val end = Regex("(?<=[.!?।。！？])\\s+").find(t)
-        return if (end != null && end.range.first in 1..700) t.substring(0, end.range.first).trim() else t.take(700)
-    }
-
-    private fun takePrefetch(fullText: String): File? = synchronized(prefetchLock) {
-        if (prefetchedFor == fullText.trim()) {
-            val f = prefetchedFile
-            prefetchedFile = null
-            prefetchedFor = null
-            f
-        } else null
-    }
-
-    private fun generateSegment(segment: String): File? {
-        var connection: HttpURLConnection? = null
-        return try {
-            connection = (URL("https://api.elevenlabs.io/v1/text-to-speech/" + java.net.URLEncoder.encode(voiceId, "UTF-8")).openConnection() as HttpURLConnection).apply {
-                activeConnection = this
-                requestMethod = "POST"
-                connectTimeout = 12000
-                readTimeout = 30000
-                doOutput = true
-                setRequestProperty("xi-api-key", apiKey)
-                setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("Accept", "audio/mpeg")
-            }
-            // X12: stability 0.42 — thoda zyada expression/emotion, flat robotic kam
-            val payload = org.json.JSONObject().put("text", segment).put("model_id", "eleven_multilingual_v2")
-                .put("voice_settings", org.json.JSONObject().put("stability", 0.42).put("similarity_boost", 0.75))
-            connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-            if (connection.responseCode !in 200..299) null else {
-                val audioFile = File(context.cacheDir, "vyom-voice-" + System.nanoTime() + ".mp3")
-                connection.inputStream.use { input -> audioFile.outputStream().use { output -> input.copyTo(output) } }
-                audioFile
-            }
-        } catch (_: Exception) { null }
-        finally {
-            connection?.disconnect()
-            if (activeConnection === connection) activeConnection = null
-        }
-    }
-
-    private fun playSegment(file: File, remaining: String, fullText: String, onComplete: () -> Unit, onError: (String) -> Unit) {
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            if (stopped) { file.delete(); return@post }
-            try {
-                if (!requestAudioFocus()) throw IllegalStateException("Audio focus unavailable")
-                player?.release()
-                player = MediaPlayer().apply {
-                    setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                    setDataSource(file.absolutePath)
-                    setOnCompletionListener {
-                        release(); player = null; file.delete(); abandonAudioFocus()
-                        if (!stopped && remaining.isNotBlank()) speak(remaining, onComplete, onError)
-                        else onComplete()
-                    }
-                    setOnErrorListener { mp, _, _ -> mp.release(); player = null; file.delete(); abandonAudioFocus(); onError("ElevenLabs playback failed"); true }
-                    prepare()
-                    start()
-                }
-            } catch (_: Exception) {
-                file.delete()
-                fallback.speak(fullText, onComplete) { onError(it) }
-            }
-        }
-    }
-
-    override fun stop() {
-        stopped = true
-        synchronized(prefetchLock) { prefetchedFor = null; prefetchedFile?.delete(); prefetchedFile = null }
-        try { activeConnection?.disconnect() } catch (_: Exception) {}
-        activeConnection = null
-        fallback.stop()
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            try { player?.stop() } catch (_: Exception) {}
-            try { player?.release() } catch (_: Exception) {}
-            player = null
-            abandonAudioFocus()
-        }
-    }
-}
-
-/**
- * V3 (owner GO): VoiceStudio on-device OpenAI-compatible TTS.
- * POST {base}/v1/audio/speech {model, voice, input} -> mp3 bytes -> MediaPlayer.
- * Base URL defaults to loopback (http://127.0.0.1:3900); cleartext to loopback
- * only is allowed by res/xml/network_security_config.xml. Any failure falls
- * back down the chain (VoiceStudio -> ElevenLabs -> Android TTS).
- */
-/** X13: Fish Audio cloud TTS — natural human jaisi awaz, Hindi+English. Key Settings se; koi bhi fail = Android fallback + error surface. */
 class SupertonicTtsProvider(
     private val context: Context,
     private val fallback: TtsProvider
@@ -403,7 +228,7 @@ class SupertonicTtsProvider(
     fun isReady(): Boolean = isPackReady(context)
 
     override fun status(): String =
-        if (isReady()) "Supertonic 3 natural offline voice ready" else "Supertonic pack nahi hai — Settings se 129 MB download karo (abhi robotic fallback chalega)"
+        if (isReady()) "Supertonic 3 natural offline voice ready" else "Supertonic pack download ho raha hai — ready hote hi Madara natural awaaz chalegi (tab tak awaaz band, robot awaaz bilkul nahi)"
 
     private fun ensureEngine(): com.k2fsa.sherpa.onnx.OfflineTts {
         engine?.let { return it }
@@ -472,7 +297,9 @@ class SupertonicTtsProvider(
 
     override fun speak(text: String, onComplete: () -> Unit, onError: (String) -> Unit) {
         if (!isReady()) {
-            fallback.speak(text, onComplete) { onError("Android TTS failed: $it") }
+            // X20 (owner order): Android robot awaaz bilkul nahi — pack ready hone tak chup, sirf text dikhega.
+            // Download khud chal raha hai (maybeStartSupertonicAutoDownload retry ke saath).
+            onComplete()
             return
         }
         val fullText = text.trim()
@@ -488,8 +315,9 @@ class SupertonicTtsProvider(
                 if (stoppedProvider) { file.delete(); return@execute }
                 play(file, remaining, fullText, onComplete, onError)
             } catch (e: Exception) {
+                // X20: generate fail par bhi Android robot awaaz nahi — error dikhega, dobara bolne par chalegi
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    if (!stoppedProvider) fallback.speak(text, onComplete) { onError("Supertonic failed; Android TTS failed: $it") }
+                    if (!stoppedProvider) onError("Natural awaaz fail ho gayi — dobara bolo, phir try hogi")
                 }
             }
         }
@@ -515,7 +343,8 @@ class SupertonicTtsProvider(
                 }
             } catch (_: Exception) {
                 file.delete()
-                fallback.speak(fullText, onComplete) { onError(it) }
+                abandonAudioFocus()
+                onError("Natural awaaz play fail ho gayi")
             }
         }
     }
