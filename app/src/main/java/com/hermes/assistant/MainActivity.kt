@@ -4452,8 +4452,17 @@ class MainActivity : Activity() {
         cachedSherpaTts = null
         cachedSupertonicTts = null
         refreshReadyCard()
-        Toast.makeText(this, "Voice set: " + presetLabel(preset), Toast.LENGTH_LONG).show()
-        return "Voice set kar diya: " + presetLabel(preset) + ". Ab se yahi awaz bolegi."
+        val voiceLabel = when (preset) {
+            "ultron" -> "Ultron (gehri villain)"
+            "madara" -> "Madara (powerful anime)"
+            "supertonic" -> "Supertonic Natural (offline)"
+            "anime" -> "Anime Cute"
+            "heavy" -> "Heavy (deep)"
+            "bn" -> "Bangla Dost"
+            else -> "Vyom Auto"
+        }
+        Toast.makeText(this, "Voice set: " + voiceLabel, Toast.LENGTH_LONG).show()
+        return "Voice set kar diya: " + voiceLabel + ". Ab se yahi awaz bolegi."
     }
 
     private fun handleSkillLeadPhrase(raw: String): String? {
