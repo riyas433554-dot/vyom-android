@@ -77,10 +77,24 @@ jobs:
       - name: Sherpa Piper Hindi sample
         run: |
           mkdir -p /tmp/piper /tmp/samples && cd /tmp/piper
-          curl -sL -o hi.onnx "https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/harshvardhan-medium/hi_IN-harshvardhan-medium.onnx"
-          curl -sL -o hi.onnx.json "https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/harshvardhan-medium/hi_IN-harshvardhan-medium.onnx.json"
+          python3 - <<'PYEOF'
+          import json, urllib.request, os
+          repo = "csukuangfj/vits-piper-hi_IN-pratham-medium"
+          api = "https://huggingface.co/api/models/" + repo + "/tree/main?recursive=true"
+          data = json.load(urllib.request.urlopen(api))
+          for e in data:
+              if e.get("type") != "file":
+                  continue
+              path = e["path"]
+              if path.endswith(".onnx") or path.endswith(".json"):
+                  url = "https://huggingface.co/" + repo + "/resolve/main/" + path
+                  dest = os.path.join("/tmp/piper", os.path.basename(path))
+                  print("GET", path, e.get("size"))
+                  urllib.request.urlretrieve(url, dest)
+          PYEOF
           ls -la
-          printf '%s' "नमस्ते, मैं व्योम हूँ — आपकी आवाज़ से चलने वाला आपका अपना असिस्टेंट। आप जो बोलोगे, मैं वही करूँगा, तुरंत और साफ़ आवाज़ में।" | python3 -m piper -m hi.onnx -f /tmp/samples/sherpa-hindi.wav
+          ONNX=$(find . -name '*.onnx' | head -1)
+          printf '%s' "नमस्ते, मैं व्योम हूँ — आपकी आवाज़ से चलने वाला आपका अपना असिस्टेंट। आप जो बोलोगे, मैं वही करूँगा, तुरंत और साफ़ आवाज़ में।" | python3 -m piper -m "$ONNX" -f /tmp/samples/sherpa-hindi.wav
           ls -la /tmp/samples
       - name: Commit samples to branch
         run: |
