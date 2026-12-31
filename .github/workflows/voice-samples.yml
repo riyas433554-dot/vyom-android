@@ -36,7 +36,7 @@ jobs:
       - name: Synthesize Supertonic samples (normal 1.0 / Ultron 0.85 / Madara 0.95)
         run: |
           cat > /tmp/gen_st.py <<'PYEOF'
-          import os, sherpa_onnx
+          import os, struct, wave, sherpa_onnx
           base = None
           for n in os.listdir('/tmp/st'):
               p = os.path.join('/tmp/st', n)
@@ -66,12 +66,12 @@ jobs:
               except AttributeError:
                   audio = tts.generate(text, gen)
               out = os.path.join('/tmp/samples', name)
-            with wave.open(out, 'wb') as w:
-                w.setnchannels(1)
-                w.setsampwidth(2)
-                w.setframerate(audio.sample_rate)
-                w.writeframes(b''.join(struct.pack('<h', max(-32767, min(32767, int(s * 32767)))) for s in audio.samples))
-            print(name, os.path.getsize(out))
+              with wave.open(out, 'wb') as w:
+                  w.setnchannels(1)
+                  w.setsampwidth(2)
+                  w.setframerate(audio.sample_rate)
+                  w.writeframes(b''.join(struct.pack('<h', max(-32767, min(32767, int(s * 32767)))) for s in audio.samples))
+              print(name, os.path.getsize(out))
           PYEOF
           python3 /tmp/gen_st.py
       - name: Sherpa Piper Hindi sample
