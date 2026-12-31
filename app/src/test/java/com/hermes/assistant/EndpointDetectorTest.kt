@@ -32,11 +32,11 @@ class EndpointDetectorTest {
         assertTrue("2000ms khamoshi par pakka commit", feed(d, 2900, 3000, false, "YouTube kholo aur"))
     }
 
-    @Test fun defaultTailWaits800ms() {
+    @Test fun defaultTailWaits550ms() {
         val d = EndpointDetector()
         feed(d, 0, 900, true, "volume kam karo abhi")
-        assertFalse(feed(d, 1000, 1600, false, "volume kam karo abhi"))
-        assertTrue(feed(d, 1700, 1800, false, "volume kam karo abhi"))
+        assertFalse(feed(d, 1000, 1400, false, "volume kam karo abhi"))
+        assertTrue(feed(d, 1500, 1560, false, "volume kam karo abhi"))
     }
 
     @Test fun incompletePostpositionWaits() {
