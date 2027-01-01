@@ -169,6 +169,8 @@ class MainActivity : Activity() {
     private var bargeLastPartial = ""
     private var bargeStableCount = 0
     private var cachedSupertonicTts: SupertonicTtsProvider? = null
+    @Volatile private var lastPackStatus = "" // X25: download progress/fail owner ko dikhane ke liye
+    private var packMissingToastShown = false // X25: "pack download ho raha hai" ek baar hi dikhao
     // X7: khaali baithne par Vyom khud casual check-in karega (proactive starter, zyada se zyada 2 baar lagatar)
     private var idleCheckinRunnable: Runnable? = null
     @Volatile private var idleCheckinSpeaking = false
@@ -7968,16 +7970,20 @@ class MainActivity : Activity() {
         val now = System.currentTimeMillis()
         synchronized(this) {
             if (supertonicDownloadInFlight) return
-            if (!force && now - supertonicLastTryAtMs < 5 * 60 * 1000L) return
+            if (!force && now - supertonicLastTryAtMs < 90 * 1000L) return // X25: pehle 5 min — fail par owner atak jata tha
             supertonicDownloadInFlight = true
             supertonicLastTryAtMs = now
         }
         val provider = cachedSupertonicTts ?: SupertonicTtsProvider(this, AndroidTtsProvider(textToSpeech)).also { cachedSupertonicTts = it }
-        provider.downloadPack(onStatus = { }, onDone = { ok ->
+        provider.downloadPack(onStatus = { s ->
+            lastPackStatus = s
+            mainHandler.post { if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = "🎙️ Madara voice: $s" }
+        }, onDone = { ok ->
             supertonicDownloadInFlight = false
             if (ok) secureVoicePrefs().edit().putBoolean("supertonic_auto_tried", true).apply()
             mainHandler.post {
-                if (ok) Toast.makeText(this, "Supertonic natural awaz ready hai", Toast.LENGTH_LONG).show()
+                if (ok) Toast.makeText(this, "Madara natural awaaz ready hai — ab Vyom usi me bolega", Toast.LENGTH_LONG).show()
+                else Toast.makeText(this, "Madara voice pack download fail ($lastPackStatus) — net ON karke dobara bolo, Vyom khud retry karega", Toast.LENGTH_LONG).show()
                 refreshReadyCard()
             }
         })
@@ -8002,7 +8008,15 @@ class MainActivity : Activity() {
         val androidFallback = AndroidTtsProvider(textToSpeech)
         val supertonic = cachedSupertonicTts ?: SupertonicTtsProvider(this, androidFallback).also { cachedSupertonicTts = it }
         supertonic.speedFactor = speed
-        if (!supertonic.isReady()) maybeStartSupertonicAutoDownload()
+        if (!supertonic.isReady()) {
+            maybeStartSupertonicAutoDownload()
+            // X25: owner ko pata chale awaaz kyun nahi aa rahi (pehle chup rehta tha -> "koi bhi voice kaam nahi karti")
+            if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = "🎙️ Madara voice pack download ho raha hai (129 MB) — ready hote hi awaaz ayegi"
+            if (!packMissingToastShown) {
+                packMissingToastShown = true
+                Toast.makeText(this, "Madara voice download ho rahi hai — net ON rakho, ready hote hi awaaz ayegi", Toast.LENGTH_LONG).show()
+            }
+        }
         return supertonic
     }
 

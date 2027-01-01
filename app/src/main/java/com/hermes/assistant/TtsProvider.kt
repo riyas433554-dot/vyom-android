@@ -124,9 +124,9 @@ object TtsTextSanitizer {
 
 class AndroidTtsProvider(private val engine: TextToSpeech?, private val pitch: Float = 1.0f, private val rate: Float = 1.12f, private val forcedLocale: Locale? = null) : TtsProvider {
     override fun speak(text: String, onComplete: () -> Unit, onError: (String) -> Unit) {
-        val fullText = text.trim()
-        if (fullText.isBlank()) { onComplete(); return }
-        speakChunk(fullText, 0, onComplete, onError)
+        // X25 (owner order): Android robot awaaz BILKUL band — ye class kabhi nahi bolegi.
+        // Madara/Supertonic hi asli awaaz hai; pack ready na ho to chup (text dikhta rahega).
+        onComplete()
     }
 
     // X19: Android TTS engine init hone me time leta hai — pehle speak turant fail ho jata tha
@@ -167,7 +167,7 @@ class AndroidTtsProvider(private val engine: TextToSpeech?, private val pitch: F
     }
 
     override fun stop() { engine?.stop() }
-    override fun status() = "Android TTS fallback"
+    override fun status() = "Android robot awaaz BAND hai — Madara/Supertonic hi bolegi (X25)"
 }
 
 class SupertonicTtsProvider(
@@ -492,7 +492,7 @@ class VoiceStudioTtsProvider(
     }
 
     override fun speak(text: String, onComplete: () -> Unit, onError: (String) -> Unit) {
-        if (baseUrl.isBlank()) { fallback.speak(text, onComplete, onError); return }
+        if (baseUrl.isBlank()) { onComplete(); return } // X25: Android fallback band
         stopped = false
         executor.execute {
             var connection: HttpURLConnection? = null
@@ -543,14 +543,12 @@ class VoiceStudioTtsProvider(
                         }
                     } catch (error: Exception) {
                         audioFile.delete()
-                        fallback.speak(text, onComplete) { onError(it) }
+                        onComplete() // X25: robot fallback band
                     }
                 }
             } catch (error: Exception) {
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    if (!stopped) fallback.speak(text, onComplete) {
-                        onError("VoiceStudio failed; falling back: $it")
-                    }
+                    if (!stopped) onComplete() // X25: robot fallback band
                 }
             } finally {
                 connection?.disconnect()
