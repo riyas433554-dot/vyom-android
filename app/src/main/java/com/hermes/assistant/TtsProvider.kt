@@ -129,43 +129,6 @@ class AndroidTtsProvider(private val engine: TextToSpeech?, private val pitch: F
         onComplete()
     }
 
-    // X19: Android TTS engine init hone me time leta hai — pehle speak turant fail ho jata tha
-    // ("Android TTS unavailable") aur owner ko hamesha VOICE ERROR dikhta tha. Ab 3 sec tak har 300ms retry.
-    private fun speakChunk(fullText: String, attempt: Int, onComplete: () -> Unit, onError: (String) -> Unit) {
-        val tts = engine
-        if (tts == null) {
-            if (attempt < 10) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ speakChunk(fullText, attempt + 1, onComplete, onError) }, 300L)
-            else onError("Android TTS unavailable")
-            return
-        }
-        val sentenceEnd = Regex("(?<=[.!?।。！？])\\s+").find(fullText)
-        val chunk = if (sentenceEnd != null && sentenceEnd.range.first in 1..700) fullText.substring(0, sentenceEnd.range.first).trim() else fullText.take(700)
-        val remaining = fullText.removePrefix(chunk).trim()
-        // G2: pick the engine voice by script — Devanagari->Hindi, Bengali->Bengali,
-        // else Indian English; and speak at a natural (faster) pace.
-        tts.language = forcedLocale ?: when {
-            Regex("[\\u0900-\\u097F]").containsMatchIn(fullText) -> Locale("hi", "IN")
-            Regex("[\\u0980-\\u09FF]").containsMatchIn(fullText) -> Locale("bn", "IN")
-            else -> Locale("en", "IN")
-        }
-        tts.setSpeechRate(rate)
-        tts.setPitch(pitch)
-        tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
-            override fun onDone(utteranceId: String?) {
-                if (remaining.isNotBlank()) speakChunk(remaining, 0, onComplete, onError) else onComplete()
-            }
-            @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) { onError("Android TTS failed") }
-            override fun onError(utteranceId: String?, errorCode: Int) { onError("Android TTS failed ($errorCode)") }
-        })
-        val result = tts.speak(chunk, TextToSpeech.QUEUE_FLUSH, null, "vyom-" + System.nanoTime())
-        if (result == TextToSpeech.ERROR) {
-            if (attempt < 10) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ speakChunk(fullText, attempt + 1, onComplete, onError) }, 300L)
-            else onError("Android TTS failed")
-        }
-    }
-
     override fun stop() { engine?.stop() }
     override fun status() = "Android robot awaaz BAND hai — Madara/Supertonic hi bolegi (X25)"
 }
