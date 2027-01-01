@@ -4076,9 +4076,15 @@ class MainActivity : Activity() {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val launched = runCatching {
             if (android.os.Build.VERSION.SDK_INT >= 26) {
-                val opts = android.app.ActivityOptions.makeBasic()
-                    .setLaunchWindowingMode(android.app.WindowConfiguration.WINDOWING_MODE_SPLIT_SCREEN_PRIMARY)
-                startActivity(intent, opts.toBundle())
+                // Reflection: WindowConfiguration class/method stubs SDK me vary karte hain — safe try, fail ho to normal open
+                val optsClass = Class.forName("android.app.ActivityOptions")
+                val opts = optsClass.getMethod("makeBasic").invoke(null)
+                val wcClass = runCatching { Class.forName("android.app.WindowConfiguration") }
+                    .getOrElse { Class.forName("android.view.WindowConfiguration") }
+                val mode = wcClass.getField("WINDOWING_MODE_SPLIT_SCREEN_PRIMARY").getInt(null)
+                optsClass.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType).invoke(opts, mode)
+                val bundle = optsClass.getMethod("toBundle").invoke(opts) as? android.os.Bundle
+                startActivity(intent, bundle)
             } else {
                 startActivity(intent)
             }
