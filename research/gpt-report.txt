@@ -1,0 +1,269 @@
+
+===== PAGE 1 =====
+VYOM — Android AI Assistant Research Page 1
+VYOM
+Advanced Autonomous Android AI
+Assistant
+Competitive Deep Research & Capability Blueprint
+Research cutoff: 31 December 2026
+Platform: Android · Focus: competing assistants, real capabilities, Android control reliability, UX, messaging
+safety and Vyom priorities
+Evidence standard
+Marketing claims are separated from repository documentation, platform APIs and independently verified behaviour. A
+listing or README is not treated as proof that every workflow works reliably on real devices.
+
+===== PAGE 2 =====
+VYOM — Android AI Assistant Research Page 2
+Executive summary
+Vyom should be evaluated as an autonomous device assistant, not merely as a chatbot wrapper. Its strongest foundation
+is the existing planning/task architecture and voice/chat direction. Android device execution remains a separate
+engineering and policy problem: screen observation, action execution, state verification, interruption handling and safe
+user confirmation must all work together.
+Key findings
+ Jarvis AI advertises voice, memory, AccessibilityService-based phone control and a floating interface, but its listing
+does not prove arbitrary multi-app reliability.
+ PrivateAgent and Galahad-X are useful open-source architecture references for accessibility-driven observe/act loops.
+ MAYA by The Hunter AI is a relevant voice/device-agent competitor, but its broad tool-count claims are developer
+claims rather than independent benchmarks.
+ Nova is primarily a multi-model chatbot/wrapper based on its advertised feature set; full-device automation was not
+established.
+ General-purpose autonomous AccessibilityService use faces Google Play policy restrictions. Technical feasibility does
+not imply Play Store eligibility.
+Status note: the Vyom capability audit below is based on previously available project context, not a fresh repository checkout, build, or phone test.
+“Not verified” means evidence was insufficient to claim it works; it does not prove no code exists.
+1. Competitive landscape
+Product / source What it claims or documents Reality / evidence limitation
+Jarvis AI (iToolapk; Google
+Play)
+Voice assistant; screen reading and control; memory; reminders;
+calls; floating orb; multiple LLM providers.
+Listing documents features and permissions. No
+independent proof of reliable arbitrary workflows.
+3D avatar is presentation, not extra intelligence.
+Nova (ScaleUp AI; Google
+Play)
+Chat, writing, image generation, web search and voice-related
+features; large download footprint.
+Primarily chatbot/wrapper. General Android screen
+control, messaging automation and autonomous
+phone tasks not established.
+Ultron (inside Jarvis
+ecosystem)
+Premium 3D character / visual theme. Not established as a separate model or
+autonomous Android agent.
+PrivateAgent (GitHub) Flutter/Dart UI, native Accessibility bridge, LLM loop, Telegram
+remote control, overlay, local skill/macro storage.
+Useful implementation reference. README claims
+are not reproducible device benchmarks.
+Galahad-X Agent (GitHub) Kotlin Android, AccessibilityService, tool loop,
+Python/NumPy/Pillow/FFmpeg, web tools, skills and memory.
+Useful technical reference; repository popularity and
+production maturity are not established by feature
+descriptions.
+MAYA by The Hunter AI Developer describes 280+ tools, Gemini Live voice, Android/PC
+control, wake word, browser and smart-home integrations.
+Relevant competitor. Tool count and autonomous
+reliability are developer claims; no independent
+benchmark established.
+Maya: Personal AI (GRV
+TECH LABS)
+Voice assistant, provider fallback, local history and phone
+communication features.
+Multiple Maya products exist. Listing claims do not
+prove successful message delivery or offline model
+execution.
+FoneClaw (YouTube demo) Video demonstrates a Telegram-controlled Android agent
+workflow and claims no-root operation.
+A video proves only the shown demonstration, not
+compatibility across apps, layouts and devices.
+Maya identity caution: “Maya” is used by multiple unrelated products. The report distinguishes MAYA by The Hunter AI from Maya: Personal AI
+rather than treating the name as one product.
+2. Technology and Android mechanisms
+AccessibilityService: Android exposes accessibility nodes, supported click/text/scroll actions and global
+navigation/gesture mechanisms. It is not a universal remote-control API: apps can expose incomplete trees,
+custom-rendered controls, overlays and dynamic content. Gesture dispatch success is not proof that the target app
+accepted the intended action.
+
+===== PAGE 3 =====
+VYOM — Android AI Assistant Research Page 3
+Policy: Google Play restricts general-purpose autonomous agents that use AccessibilityService to autonomously initiate,
+plan and execute decisions. Accessibility-tool exemptions are for apps whose primary purpose is assisting people with
+disabilities. Apps must also satisfy applicable disclosure, consent and declaration requirements. Policy review is
+mandatory before a Play Store distribution design is selected.
+Overlay: A movable mini assistant can be built with WindowManager and TYPE_APPLICATION_OVERLAY, subject to
+SYSTEM_ALERT_WINDOW permission and Android restrictions. PiP is designed for supported video/call/navigation
+experiences, not as a general-purpose chat popup. Bubbles are conversation-oriented UI, not a generic full assistant
+window.
+Screen capture: MediaProjection is the system-mediated route for user-consented screen capture. It should be initiated
+transparently and not treated as covert or always-on monitoring.
+Stack evidence: PrivateAgent describes Flutter/Dart, a native accessibility bridge, LLM APIs, Telegram and local
+storage. Galahad-X describes Kotlin Android, AccessibilityService, Python tooling and LLM APIs. Jarvis and Nova list
+provider/API capabilities but do not disclose enough to establish their full internal orchestration.
+3. Vyom capability audit
+Capability Current evidence status Priority Safe implementation direction
+AI conversation / voice-chat
+direction
+YES (existing project context) P0 Preserve existing conversation path; test speech and text separately.
+Voice input / STT YES (existing project context) P0 Validate transcript accuracy, permission state and interruption
+handling.
+Voice output / TTS YES (existing project context) P0 Keep TTS provider abstraction; verify cancellation and queue
+behaviour.
+LLM routing / planner YES (existing project context) P0 Keep structured plans and typed tool contracts.
+Task submission / approval YES (existing project context) P0 Preserve approval state and immutable approved payload.
+Browser automation YES (existing project context) P1 Do not infer Android device control from browser success.
+Android screen observation PARTIAL / unverified P0 Accessibility tree plus optional user-consented visual observation.
+Android tap/type/swipe NOT VERIFIED P0 Narrow user-started operations; reject stale observations; policy gate.
+YouTube multi-step workflows NOT VERIFIED P0 Observe/act/verify state machine; no blind retries.
+Floating popup NOT VERIFIED P1 WindowManager overlay with explicit permission and visible stop
+control.
+Screen mirror NOT VERIFIED P2 MediaProjection with explicit user consent.
+Persistent memory / reusable
+skills
+PARTIAL / unverified P1 Structured durable memory and explicit skill registry; test
+retrieval/replay.
+WhatsApp / Telegram /
+Instagram
+No verified implementation P1/P2 Official APIs or share intents; avoid unsupported consumer-account
+automation.
+SMS / email / calls No verified implementation P1 ACTION_SENDTO, Gmail API OAuth, ACTION_DIAL; distinguish
+submitted from sent.
+Proactive behaviour / recovery NOT VERIFIED end-to-end P1/P2 User-authorized triggers, task journal, bounded retries and verifier.
+Status definitions: YES = recorded implementation context; PARTIAL = indications exist but end-to-end proof is missing; NOT VERIFIED =
+insufficient evidence to claim functionality. This is not a fresh source-code or device audit.
+4. Research question A — Android control stability
+Recommended loop: Observe → fingerprint → plan one action → validate observation freshness → execute → observe
+again → verify expected state → continue or recover/stop.
+Screen fingerprint fields: package name; activity/window ID; window bounds; accessibility-tree hash; visible text;
+resource IDs; node bounds; clickable/enabled/selected flags; observation timestamp; screenshot hash. Every action
+should carry an observation_id. If the UI changes or the target no longer matches, reject the action and obtain a fresh
+observation.
+
+===== PAGE 4 =====
+VYOM — Android AI Assistant Research Page 4
+Stale-action example: Agent observes YouTube search screen (observation 101), plans a tap, but the user navigates
+away. The executor must reject an action based on observation 101 rather than tapping coordinates on the new screen.
+Separate status levels: ACTION_EXECUTED = input dispatched; RESULT_VERIFIED = expected UI state observed;
+TASK_DONE = all acceptance criteria met. Only TASK_DONE may produce a success notification.
+YouTube search → video → like failure causes: asynchronous screen transitions; stale UI tree; wrong result selected;
+shifting coordinates; custom controls not exposed to accessibility; login/network interruptions; action-dispatch mistaken
+for success; repeated Like click toggling back to Unlike; timeout or step-budget exhaustion.
+Fix: match title/channel in results; verify the opened video title; wait for player controls; inspect current Like/Unlike state;
+click only if not already liked; re-observe and verify the selected state. Retry only after a fresh observation. Like is
+non-idempotent, so never blindly repeat it.
+5. Research question B — Control UX
+Mode Advantages Disadvantages Best use
+Screen mirror / preview User sees what agent sees; easier
+debugging and supervision.
+Consumes space/bandwidth; capture
+permissions; privacy and latency
+concerns.
+Monitoring a user-started automation
+task.
+Full-screen control Largest view; clear permissions, task
+history and detailed confirmation.
+Temporarily hides the target app;
+context switching.
+Setup, complex tasks, approvals and
+recovery.
+Floating popup Assistant stays available over other
+apps; quick voice/chat and status.
+Limited space; overlay permission; can
+obscure app controls.
+Everyday assistant access and task
+progress.
+Popup implementation: WindowManager + TYPE_APPLICATION_OVERLAY with SYSTEM_ALERT_WINDOW
+permission; movable Compose/View panel; drag handle; collapsed orb; expand/collapse; touch handling; task status;
+microphone; explicit stop control. PiP is not the preferred general chat-popup mechanism. Android version-specific
+foreground-service and background-start restrictions must be checked.
+Recommended UX arrangement: Full-screen for main conversation, history and permissions; floating popup for quick
+interaction and status; screen preview only when the user explicitly starts a screen-control task.
+6. Research question C — Messaging automation
+Common safe flow: Resolve recipient → prepare exact text and attachments → show exact recipient and final payload
+→ obtain confirmation → invoke supported send mechanism → verify the result. Any change to recipient, text, URL or
+attachment invalidates the previous approval.
+Platform Preferred method Important limitation
+WhatsApp Share intent or official WhatsApp Business Platform/API. No universal supported API for arbitrary consumer-account
+auto-send. Business messaging must follow Meta rules.
+Telegram Telegram Bot API. Bot needs appropriate chat access; a bot generally cannot initiate
+an unsolicited private conversation.
+Instagram Official Instagram Messaging API for eligible professional
+accounts.
+Conversation and permission restrictions apply; recipient generally
+must initiate.
+SMS ACTION_SENDTO with smsto: and prepared
+text/attachments.
+Opening the SMS app does not prove the message was sent.
+Email Gmail API with OAuth and users.messages.send. API acceptance is not proof of inbox delivery or reading.
+Calls ACTION_DIAL. User confirms in dialer; ACTION_CALL has additional permission
+and direct-call implications.
+Recipient verification: Do not rely on display name alone. Match normalized phone number, platform
+username/account ID and conversation identity. If ambiguous, stop and ask. For media, preview the exact file, filename,
+size and thumbnail; for links, show the exact URL/domain; for reels, share the canonical reel URL through a supported
+flow.
+
+===== PAGE 5 =====
+VYOM — Android AI Assistant Research Page 5
+Messaging states: DRAFTED → APPROVED → SUBMITTED → ACCEPTED → SENT_VERIFIED → DELIVERED →
+READ. These are distinct states. For accessibility sending, verify the correct conversation and outgoing bubble. If the app
+does not expose adequate evidence, report “SUBMITTED — VERIFICATION UNAVAILABLE”, never “sent”.
+7. Top 15 capabilities for Vyom
+1. Reliable Android screen observation — P0
+Without a trustworthy current screen state, the agent cannot know what action is safe or whether the task progressed.
+2. Screen fingerprint and stale-action protection — P0
+Rejecting old observations prevents taps on the wrong screen after user navigation or app transitions.
+3. Verified tap/type/scroll execution — P0
+Input dispatch must be separated from the intended app outcome; each action needs fresh observation.
+4. Multi-step task state machine — P0
+A durable step-by-step workflow prevents partial YouTube-style tasks from being reported as complete.
+5. Independent DONE verifier — P0
+The verifier checks acceptance criteria independently of the planner and executor.
+6. Confirmation and Stop controls — P0
+Users need control over sensitive actions and a reliable way to halt execution.
+7. Floating assistant popup — P1
+A movable mini window makes voice/chat and task status available while other apps are open.
+8. Voice-first hands-free operation — P1
+Good STT/TTS, interruption and wake behaviour make the assistant practical during phone use.
+9. Persistent personal memory — P1
+Structured, user-controlled memory reduces repeated context entry and supports continuity.
+10. Reusable task skills — P1
+Validated workflows can be reused with explicit preconditions and postconditions.
+11. WhatsApp and Telegram sharing — P1
+Supported APIs and share flows provide practical communication without unsupported automation.
+12. SMS, email and calling — P1
+Native intents and OAuth APIs provide safer integration with clear user confirmation.
+13. Task queue and recovery — P1
+A journal, bounded retries and resumable states help handle app crashes and interruptions.
+14. Instagram and media sharing — P2
+Official messaging and canonical links support images, videos and reels where account permissions allow.
+15. Proactive reminders and screen preview — P2
+User-authorized scheduled triggers and opt-in monitoring add proactive utility without covert monitoring.
+8. Source directory and evidence links
+The links below are the primary source locations identified during research. Platform policy/API documentation should
+take precedence over third-party marketing claims.
+ Jarvis AI — Google Play — https://play.google.com/store/apps/details?id=com.itoolapk.jarvis
+ Nova AI Chatbot — Google Play — https://play.google.com/store/apps/details?id=com.scaleup.chatbot
+ PrivateAgent — GitHub — https://github.com/
+ Galahad-X Agent — GitHub — https://github.com/
+ The Hunter AI developer — GitHub — https://github.com/
+ Android AccessibilityService API — https://developer.android.com/reference/android/accessibilityservice/AccessibilityService
+
+===== PAGE 6 =====
+VYOM — Android AI Assistant Research Page 6
+ Google Play Accessibility API policy — https://support.google.com/googleplay/android-developer/answer/10964491
+ Android overlay windows —
+https://developer.android.com/reference/android/view/WindowManager.LayoutParams#TYPE_APPLICATION_OVERLAY
+ Android Picture-in-Picture — https://developer.android.com/develop/ui/views/picture-in-picture
+ Android MediaProjection — https://developer.android.com/media/grow/media-projection
+ Android intents — https://developer.android.com/guide/components/intents-filters
+ Telegram Bot API — https://core.telegram.org/bots/api
+ WhatsApp Business Platform — https://developers.facebook.com/docs/whatsapp/
+ Instagram Messaging API — https://developers.facebook.com/docs/messenger-platform/instagram/
+ Gmail API send messages — https://developers.google.com/workspace/gmail/api/guides/sending
+ Android ACTION_DIAL / ACTION_CALL — https://developer.android.com/reference/android/content/Intent#ACTION_DIAL
+Evidence limitations
+This report is a research synthesis, not a hands-on certification of competitor apps. App listings, GitHub READMEs and
+YouTube demonstrations can describe or show capabilities but do not establish universal reliability. The Vyom audit is
+based on previously recorded project context and must not be interpreted as a fresh build/test result. Before
+implementation decisions, verify the exact current source repositories, policy versions, permissions and device
+behaviour.
+END OF REPORT

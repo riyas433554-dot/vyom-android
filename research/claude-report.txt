@@ -1,0 +1,749 @@
+
+===== PAGE 1 =====
+Vyom Capability Research Report
+31 Dec 2026  · Senpai
+Executive summary
+Vyom ka architecture (observe → ek action → Kotlin policy → act → verify) sahi direction me 
+hai; agla kaam naye features se pehle verification pakka karna hai.
+Sawaal Jawab
+Sabse pehle kya? (P0) Goal contract, stale-screen guard, task state, STOP, 
+reliable Hinglish STT
+Sabse bada external risk Play policy autonomous Accessibility agent ko rokti hai; 
+Android 17 Advanced Protection access band karta hai. 
+Isliye sideload/personal build
+UI Default popup; full-screen sirf chat/settings; mirror baad 
+me
+Confirmation Irreversible kaam par ek card: exact recipient + exact text
+Messaging Intent/API pehle; WhatsApp bulk automation nahi
+Autopolis Research aur drafts autonomous; send owner approve 
+kare
+Sabse kaam ka reference repo judejulius/jarvis pattern (MIT)
+Goal contract → Observe → 1 action → Policy → Act → Verify → (loop) → Evidence → DONE
+1. Assistant landscape: hype vs asli tech
+Ultron aur Jarvis film characters hain, product nahi. Asli tech teen hisson me milti hai: phone 
+agents, voice models aur home robots.
+1 / 14
+
+===== PAGE 2 =====
+Commercial aur robot reference
+System Asli capability Hype / limit Vyom me kaise ayega
+Gemini screen 
+automation
+Select apps me multi-
+step tasks; kuch 
+actions se pehle 
+confirmation
+Beta; select devices 
+aur apps. Google khud 
+kehta hai safeguards 
+poori guarantee nahi
+Per-app permission 
+(Always / Ask / Never) 
+copy karo. Live task 
+window, Take over aur 
+Stop button rakho
+Sesame Maya 
+(voice persona)
+Natural, interrupt hone 
+wali baat-cheet; 
+CSM-1B base model 
+open (Apache 2.0)
+Open model Maya ki 
+fine-tuned voice nahi 
+hai; woh sirf audio 
+banata hai, sochta nahi
+Barge-in, chhote fillers 
+aur pehla clause turant 
+bolna. Model phone 
+par lagane se pehle 
+size aur latency test 
+karo
+1X NEO (home 
+robot, $20,000)
+Dec 2026 me pehli 
+deliveries; AI onboard 
+chalta hai, remote 
+teleoperation hata diya
+Abhi sirf company ke 
+friends aur family; 
+independent review 
+nahi
+Body Vyom ke scope 
+me nahi. Seekhne 
+layak: task fail ho to 
+saaf bolna
+Jarvis / Ultron 
+(fiction)
+Proactive, hamesha 
+sunna, sab devices 
+control
+Unlimited autonomy 
+real product nahi. 
+Android lock screen 
+aur permissions rok 
+lagate hain
+Proactive sirf events 
+aur schedule par; har 
+autonomous kaam ka 
+budget, log aur STOP
+“Nova” naam 
+wale apps
+Naam kai alag products 
+use karte hain
+Ek product maan kar 
+compare nahi kiya ja 
+sakta
+Naam nahi, capability 
+copy karo
+Open-source repos
+Ye patterns READMEs se liye gaye hain; code chala kar verify nahi kiya gaya.
+2 / 14
+
+===== PAGE 3 =====
+Repo Kya hai Kaam ka pattern Vyom me kaise 
+ayega
+judejulius/jarvis (MIT fork 
+README, fork archived Dec 
+2026)
+Kotlin voice + 
+phone agent
+Screen ko 
+numbered 
+element list 
+banana; 
+ask_user  aur 
+finish  tools; 
+backup models; 
+Dynamic-Island 
+status; sherpa-
+onnx wake word
+Sabse nazdeeki 
+reference. 
+Numbered list, 
+ask_user , model 
+failover aur offline 
+instant commands 
+pehle lo
+droidrun/mobilerun + portal Computer se 
+chalne wala 
+agent 
+framework 
+(MIT)
+Accessibility 
+tree + 
+screenshot; 
+Portal app 
+phone ka bridge
+Runtime nahi, test 
+harness ki tarah: 
+Vyom ke tasks ka 
+benchmark
+core-mate/opengui Android client 
++ backend 
+graph agent
+Planning graph 
+alag, device 
+execution alag
+Vyom me planner 
+aur executor ko alag 
+classes rakho
+joungminsung/OpenPhoneUse On-phone 
+agent, bina 
+PC/root
+Text tree + 
+screenshot, ek 
+baar me ek step
+Tree kaafi na ho 
+tabhi screenshot 
+bhejo
+Anshgrinds/jarvis Kotlin agent ONNX wake 
+word, local 
+command 
+engine, 
+Markdown skills
+Vyom ke skills ko 
+versioned 
+Markdown/JSON 
+files banao
+8crsk/openclaw-android Phone par 
+agent gateway
+Node.js gateway 
+phone par, 
+optional app 
+integrations
+Integrations baad 
+me API tools ki 
+tarah; poora 
+gateway APK me 
+mat ghusao
+awesome-android-agents Curated list 
+(AppAgent, 
+Mobile-Agent, 
+mobile-use aur)
+Research aur 
+frameworks ka 
+index
+Naye patterns ke 
+liye monthly check
+3 / 14
+
+===== PAGE 4 =====
+2. Gap analysis: Vyom me kya add karna hai
+Sabse bada gap naye features nahi, bharosa hai: Vyom ko pata hona chahiye ki kaam sach 
+me hua ya nahi. Neeche “gap” ka matlab hai jo diye gaye context me nahi dikha; code audit 
+karke jo pehle se hai use hata do.
+P0: pehle ye
+Capability Vyom me kaise ayega (API, safety) Verify
+Goal contract + 
+verifier
+Task shuru hote hi brain success 
+conditions JSON me likhe: app, 
+screen, text, count. Kotlin inhe store 
+kare. DONE sirf proposal hai; verifier 
+getWindows()  se naya tree padh kar 
+faisla kare
+Har condition ka evidence log 
+me; ek bhi fail to DONE reject
+Task state 
+machine
+Room DB me task, step, last action, 
+result. Foreground service chalaye. 
+Process mare to resume se pehle 
+screen dobara padhe; send/pay step 
+kabhi auto-replay na ho
+Task ke beech app kill karke 
+test
+Intent-first action 
+router
+Open, dial, alarm, share, settings ke 
+liye Intent; UI tapping sirf jab API na 
+ho. Router Kotlin me ho, LLM sirf slots 
+bhare
+Intent ke baad foreground 
+package check
+Screen observer AccessibilityService  events + 
+getRootInActiveWindow ; nodes ko 
+numbered list. Tree khaali ho to 
+takeScreenshot  se vision model. 
+Password fields redact, FLAG_SECURE  
+screen par ruk jao
+Screenshot error code aur 
+node count log
+Global STOP + 
+budget
+Accessibility overlay par hamesha 
+STOP; max steps, max time, max 
+retries Kotlin me. Brain inhe badal na 
+sake
+STOP dabate hi koi naya 
+gesture na chale
+Reliable Hinglish 
+voice input
+VAD + streaming STT, contact names 
+ka hotword list, “Rahul ko bolo...” par 
+transcript dikhao. sherpa-onnx VAD 
+aur keyword spotting deta hai
+50 real Hinglish commands ka 
+fixed test set; har build par 
+score
+4 / 14
+
+===== PAGE 5 =====
+Capability Vyom me kaise ayega (API, safety) Verify
+Prompt-injection 
+guard
+Screen, chat, web ka text sirf data hai. 
+Usme likhi instruction se naya 
+recipient, link ya tool kabhi na aaye; 
+Kotlin policy task contract se bahar 
+action block kare
+Fake “ignore instructions” 
+message wala test chat
+P1: phir ye
+Capability Vyom me kaise ayega Verify
+Wake word + 
+barge-in
+On-device keyword spotter microphone 
+foreground service me; 
+AcousticEchoCanceler ; bolte waqt user 
+bole to TTS stop
+False wake per ghanta aur 
+stop latency napo
+Hindi voice 
+quality
+Supertonic 3 Hindi support karta hai; uski 
+31-language list me Bengali nahi dikhta, 
+isliye Bengali ke liye alag fallback. Pehla 
+clause turant bolo
+Device par first-audio time
+Notification 
+intelligence
+NotificationListenerService  se 
+incoming messages; RemoteInput  action 
+se reply (ek confirmation ke saath). Opt-
+in per app
+Reply ke baad chat bubble 
+ya notification update
+Memory with 
+provenance
+Facts, contacts aliases, preferences 
+Room me; source aur date ke saath; 
+dekhne aur delete karne ka screen
+“Rahul kaun hai” jaise recall 
+tests
+Skill record + 
+replay
+Safal task ke steps semantic selectors 
+(text, role, id) ke saath save; replay rule-
+based, fail par hi LLM
+Har replay ke baad goal 
+contract
+Model router + 
+failover
+Chhote command local, planning bade 
+model; error/timeout par doosra model, 
+“pehle kya ho chuka” context ke saath
+Fault injection: primary band 
+karke task
+5 / 14
+
+===== PAGE 6 =====
+P2: baad me
+Capability Vyom me kaise ayega Verify
+Proactive 
+assistant
+WorkManager /exact alarm + notification 
+events; quiet hours aur din me message 
+limit
+Har proactive message ka 
+“kyu” dikhe
+Screen/camera 
+help
+MediaProjection  ya CameraX, har 
+session me system consent
+Share band hote hi capture 
+band
+API connectors Gmail, Calendar, CRM ke official APIs 
+OAuth se; token Android Keystore me
+API response ID
+AppFunctions Apps apne functions agents ko dete hain 
+(policy note). Third-party assistant ki 
+access abhi khud verify karo; is par 
+roadmap mat tikao
+Device par available 
+functions list
+Self-diagnosis Crash, failed step aur screen dump se 
+bug report; code change sirf PR, owner 
+approve kare
+CI green + phone test
+Platform limits jo design badalte hain
+Limit Asar Vyom me kya karo
+Google Play policy: 
+Accessibility se 
+autonomous plan aur 
+execute karna prohibited 
+(verified accessibility 
+tools ko chhod kar); rule-
+based automation 
+allowed
+Vyom ka current agent 
+loop Play Store build me 
+nahi ja sakta
+Sideload/personal build rakho. Play 
+build chahiye to sirf fixed, user-
+defined scripts
+Android 17 Advanced 
+Protection: on hone par 
+non-accessibility apps ki 
+Accessibility access band
+Screen control ruk jayega Detect karke saaf batao; 
+isAccessibilityTool=true  
+jhootha set mat karo
+Android 13+ restricted 
+setting sideloaded apps 
+par
+Pehli baar Accessibility 
+enable atakta hai
+Onboarding me “Allow restricted 
+settings” steps
+6 / 14
+
+===== PAGE 7 =====
+Limit Asar Vyom me kya karo
+Developer verification: 30 
+Sep 2026 se 4 desh, 
+2027 me global 
+(secondary source)
+Sideload distribution par 
+asar
+APK dusron ko dene se pehle 
+developer registration check
+Lock screen Phone locked ho to UI 
+kaam nahi
+Nightly worker sirf API/data kaam 
+kare, UI tasks queue kare
+3. Android control ko stable karne ke patterns
+Rule ek hai: LLM sirf propose karta hai, Kotlin verify karta hai. Neeche ke numbers (timeouts, 
+retries) shuruaati suggestions hain, apne phone par tune karo.
+(a) Premature DONE rokna
+Pattern Vyom me kaise ayega
+Goal contract Pehle action se pehle conditions likho, jaise pkg=whatsapp , 
+chat=Rahul , outgoing_bubble=hello . Beech me brain inhe 
+badal nahi sakta
+Evidence-based DONE done  action me har condition ka node id de. Kotlin fresh tree 
+par khud match kare
+Kotlin counters “3 reels” me count brain ki baat se nahi, 3 alag content 
+fingerprints se badhe
+Checklist with state Multi-step task ke subgoals: pending / done / failed. Koi 
+pending ho to DONE reject
+Honest outcomes DONE , PARTIAL , BLOCKED , UNKNOWN . 2 baar reject ho to user 
+ko batao kya baaki hai
+(b) Stale screen aur fingerprint
+Pattern Vyom me kaise ayega
+Observation id Har snapshot ko obsId . Purane obsId  wala action reject
+Stable fingerprint package + window id + (class, viewId, text, rough bounds) ka 
+hash. Clock, progress bar aur counters hatao
+7 / 14
+
+===== PAGE 8 =====
+Pattern Vyom me kaise ayega
+Act se pehle re-resolve Coordinates nahi, selector save karo. 0 ya 2+ match ho to tap 
+mat karo
+Settle wait Content-change events lagbhag 400 ms shaant hon ya 5 s cap
+No-progress detector 2 actions ke baad fingerprint same ho to strategy badlo: scroll, 
+back, vision; 3rd par ruk jao
+Foreground guard Package badal gaya (call, ad, notification) to pause aur dobara 
+observe
+if (action.obsId != latest.obsId) return Reject("stale") 
+val nodes = latest.find(action.selector) 
+if (nodes.size != 1) return Reject("target_not_unique") 
+policy.check(action, contract, nodes.single()) // tabhi perform
+(c) Popup, mirror preview ya full-screen
+Recommendation: default popup (orb se compact panel), lambi chat aur settings ke liye full-
+screen. Mirror preview default mat banao: asli app pehle se dikh rahi hai, aur 
+MediaProjection  consent, battery aur apne hi UI ko capture karne ki dikkat judti hai.
+UI Achha Bura Kab
+Popup panel Kaam dikhta rehta hai Chhoti jagah; taps rok 
+sakta hai
+Default
+Mirror 
+preview
+Remote ya virtual display 
+dekhne me kaam
+Consent, battery, 
+complexity
+Baad me, optional
+Full-screen 
+Activity
+Chat, history, memory, 
+approvals list
+Target app chhup 
+jaati hai
+Jab screen control na 
+chal raha ho
+Window Type Flags
+Orb TYPE_ACCESSIBILITY_OVERLAY FLAG_NOT_FOCUSABLE , 
+FLAG_NOT_TOUCH_MODAL , 
+FLAG_LAYOUT_IN_SCREEN
+Typing panel Same Keyboard ke liye FLAG_NOT_FOCUSABLE  
+hatao; FLAG_NOT_TOUCH_MODAL  + 
+FLAG_WATCH_OUTSIDE_TOUCH  rakho
+8 / 14
+
+===== PAGE 9 =====
+Window Type Flags
+Target highlight Same FLAG_NOT_TOUCHABLE , 
+FLAG_NOT_FOCUSABLE
+Accessibility 
+band ho
+TYPE_APPLICATION_OVERLAY Settings.canDrawOverlays()  check; 
+pass-through window par opacity 0.8 
+tak (Android 12+)
+Window ko sirf dikhne wale UI jitna rakho. Gesture se pehle panel ko orb me collapse karo, 
+aur observation se Vyom ke apne windows hata do.
+Target app ka popup aaye to: promo dismiss karo; permission dialog owner se poochho; 
+login, OTP, CAPTCHA ya payment par ruk jao.
+(d) Confirmation jo pareshan na kare
+Tier Kaam UX
+0 Direct Padhna, app kholna, volume, 
+torch, draft banana
+Bina poochhe
+1 Announce Alarm, note, reversible setting Karo, phir “Undo”
+2 Ek 
+confirmation
+Send, call, post, delete, install Ek card: recipient naam + 
+number/handle, exact text, channel
+3 Owner khud Payment, password, OTP, security 
+settings
+Vyom screen tak le jaye, final tap 
+owner kare
+• Approval hash(channel, recipientId, text, attachment)  se bandha ho. Kuch bhi 
+badle to approval radd; 60 s me expire.
+• Brain ya accessibility click dobara “kya main bhejun?” na poochhe; Kotlin ke paas token 
+ho to seedha send.
+• Voice “haan bhej do” tabhi lo jab card dikh raha ho aur TTS khatam ho, warna Vyom apni 
+awaaz ko haan maan sakta hai.
+• Outreach me list ek baar approve karo: har draft ka apna hash, daily cap ke andar.
+4. Messaging mastery roadmap
+Har channel ka ek hi pipeline: recipient verify → compose → confirm → send → bubble 
+verify. Jahan Intent ya official API hai wahan wahi lo; accessibility sirf baaki kaam ke liye.
+9 / 14
+
+===== PAGE 10 =====
+⚠️ WhatsApp automated ya bulk messaging aur non-personal use ke against action leta hai. 
+Personal account se auto outreach = ban risk; confirmation lagane se ye risk khatam nahi 
+hota.
+Channel flows
+Channel Intent / API se Accessibility se Vyom me kaise ayega
+WhatsApp wa.me/<number>?text=  
+chat khol kar draft bharta 
+hai
+Header verify, 
+Send tap, bubble 
+verify
+Contact ko E.164 number 
+par resolve karo. Token 
+mila to Send; naya 
+outgoing bubble + exact 
+text check
+WhatsApp 
+Business
+Business Platform API, opt-
+in aur templates
+Nahi Client outreach ka sahi 
+raasta; alag business 
+number
+Telegram t.me/<username> ; Bot API 
+sirf jinhone bot start kiya
+Personal chat me 
+type aur Send
+Username match karo, 
+display name par bharosa 
+nahi. Vyom ke owner alerts 
+bot se
+Instagram 
+DM
+ig.me/m/<username>  
+thread kholta hai; official 
+API professional accounts 
+ke liye, reply window ke 
+saath
+Type, Send, 
+verify
+Handle exact match; cold 
+DM auto-send band, draft 
+banao
+SMS ACTION_SENDTO smsto:  
+draft; SmsManager  ko 
+SEND_SMS  chahiye
+Zaroorat nahi Personal build me 
+SmsManager  + 
+sent/delivered 
+PendingIntent . Play par 
+SMS permission restricted
+Email mailto:  draft; Gmail API 
+se send
+Sirf fallback Gmail API OAuth; recipient 
+address card par poora 
+dikhao; message id save
+Call ACTION_DIAL  (permission 
+nahi); ACTION_CALL  ko 
+CALL_PHONE
+In-app call 
+button
+Number + naam confirm, 
+phir call; 
+TelephonyCallback  se 
+state
+Link ACTION_SEND  text, 
+setPackage
+Chat choose aur 
+Send
+Card par final domain 
+dikhao; short link expand 
+karo
+10 / 14
+
+===== PAGE 11 =====
+Channel Intent / API se Accessibility se Vyom me kaise ayega
+Photo / file / 
+video
+ACTION_SEND  + 
+FileProvider  content URI 
++ read grant
+Preview screen 
+par Send
+Thumbnail, naam, size card 
+par; hash approval me; 
+upload tick verify
+Reels / 
+Shorts 
+dekhna
+ACTION_VIEW  URL Swipe + 
+fingerprint 
+change
+Counter Kotlin me; 
+like/comment alag tier 2 
+action
+Reel post Official publishing APIs 
+(professional account)
+UI upload fragile Default draft; owner 
+approve ke baad API se 
+publish
+Intent aur link formats bina link wale standard Android/app conventions hain; apne device ke 
+app versions par test karo.
+Failure modes aur fixes
+Failure Fix
+Same naam ke do contacts Number dikha kar ek baar poochho, alias memory me 
+save
+Galat chat khuli Send se theek pehle header dobara match; mismatch 
+par abort
+wa.me  invalid number ya chooser Error dialog text detect; setPackage  se app fix
+Hindi/emoji type nahi hua ACTION_SET_TEXT , phir field ka text padh kar compare; 
+fail par clipboard paste
+Send tap hua par gaya nahi Clock icon = pending; PENDING  bolo, SENT  nahi
+Retry se double message Send se pehle last bubbles padho; send ke baad auto-
+retry band
+Tool JSON chat text ban jaye Strict schema parser; invalid ho to ek repair retry, user 
+ko raw JSON kabhi nahi
+App update se button badla Multiple selectors (id, contentDescription, text); har app 
+ka smoke test
+Build order
+1. Dial, SMS draft, email draft, share sheet (Intent only).
+2. WhatsApp text send with full verify; isi par 20 baar lagataar test.
+11 / 14
+
+===== PAGE 12 =====
+3. Media aur file share, notification reply.
+4. Telegram, Instagram DM.
+5. Official APIs: Gmail, WhatsApp Business, Instagram/YouTube publishing.
+5. Autopolis direction: autonomous kamaane wale kaam
+Vyom research, lead list aur drafting khud kar sakta hai; bhejna, deal, paisa aur publishing 
+shuru me owner approval par rahe. Koi bhi capability income ki guarantee nahi deti.
+Research → Lead → Score → Draft → [Owner approve] → Send → Follow-up → Deliver → Invoice
+P Capability Vyom me kaise ayega (aur rok) Verify / metric
+P0 Business brief Owner ek baar likhe: service, 
+price range, target city/niche, 
+banned claims, daily limits. Har 
+agent step isi se bandha ho
+Brief ke bahar ka draft 
+reject
+P0 Lead research Official search/places APIs aur 
+public business pages; source 
+URL har field ke saath. Private 
+data aur site rules todne wali 
+scraping nahi
+20 leads ka manual 
+sample: sahi number/email
+P0 Clients pipeline 
+(existing) upgrade
+Stages: new → qualified → 
+drafted → approved → sent → 
+replied → won/lost; dedupe 
+phone/email/domain par
+Koi lead do baar contact 
+na ho
+P0 Personalised drafts Har draft me lead ki ek verify hui 
+baat aur uska source; jhoota 
+review, result ya identity nahi
+Source link khule aur claim 
+mile
+P0 Approval inbox Subah 10-20 drafts ek screen 
+par; edit, approve, reject. 
+Approval hash-bound
+Bina token send possible 
+na ho
+P0 Do-not-contact + 
+caps
+“Stop” ya unsubscribe par 
+permanent block; per-day cap 
+Kotlin me
+Blocked number par send 
+test fail ho
+P1 Email outreach Gmail API + apna domain; 
+SPF/DKIM/DMARC. Gmail spam 
+rate 0.1% se neeche rakhne aur 
+0.3% se bachne ko kehta hai
+Bounce, reply, spam rate
+12 / 14
+
+===== PAGE 13 =====
+P Capability Vyom me kaise ayega (aur rok) Verify / metric
+P1 Reply triage + follow-
+up
+Notification/Gmail se reply 
+padho, intent tag, draft; price 
+commitment owner kare
+Reply-to-draft time
+P1 Portfolio + sample 
+generator
+Lead ke niche ke hisaab se demo 
+page/video brief; owner review
+Sample par reply rate
+P1 Content pipeline Topic research, script, caption, 
+thumbnail brief; original content, 
+draft mode default
+Approve rate, retention
+P1 Autopolis bridge Autopolis backend jobs de, Vyom 
+phone gateway aur approval 
+screen bane; authenticated API, 
+idempotent job id
+Ek job end-to-end, 
+duplicate nahi
+P1 Nightly report Nightly worker: kya kiya, kya fail, 
+kya approval chahiye, model/API 
+kharcha
+Har line ka log reference
+P2 Proposals + invoice Template se quote aur invoice; 
+payment link owner banaye
+Won deals, paid amount
+P2 Experiment loop 2 message variants, results ke 
+saath; agent prompt badlav 
+suggest kare, owner approve
+Reply rate per variant
+P2 Publishing via APIs YouTube/Instagram official APIs; 
+caption aur media hash approve
+Post URL fetch
+Autonomy ladder
+Level Vyom khud kya kare Agle level ki shart
+L1 Research aur drafts 2 hafte, factual error lagbhag zero
+L2 Approved batch bheje, follow-up draft 100 sends, duplicate/galat recipient 
+zero
+L3 Opt-in contacts ko fixed follow-ups Complaint nahi, caps tabhi badhao
+Kabhi khud 
+nahi
+Payment, contract, password, cold 
+bulk DM
+Owner hi kare
+13 / 14
+
+===== PAGE 14 =====
+India me personal data wale outreach se pehle DPDP Act/Rules aur telecom commercial-
+message rules check karo; is report me unki legal review nahi hui.
+Pehla paisa test: ek niche (jaise aapki motion design / website service), 30 verified leads, 
+har draft approve karke bhejo, 2 hafte me reply rate dekho. Tabhi aur agents banao.
+6. Build order aur acceptance tests
+Har phase tabhi khatam mano jab real phone par test pass ho, sirf CI green par nahi.
+Phase Kaam Pass hone ki shart
+1 Goal contract, fingerprint, state machine, 
+STOP
+10 multi-step tasks; ek bhi jhootha 
+DONE nahi
+2 Confirmation token + 
+WhatsApp/SMS/email flows
+20 sends; galat recipient aur double 
+send zero
+3 Hinglish voice, wake word, barge-in 50-command test set ka score record 
+aur har build par compare
+4 Popup UI + notification intelligence Kaam ke dauran overlay taps block na 
+kare
+5 Leads, approval inbox, reports 30-lead pilot
+6 Official APIs, publishing, AppFunctions 
+check
+Har action ka API id ya post URL
+Is report ki limits
+• Vyom ka code is report ke liye audit nahi hua; gap list diye gaye context par hai.
+• Repo claims unke README se hain; koi repo chala kar test nahi kiya.
+• Links inline diye hain; policy pages badalti rehti hain, release se pehle dobara dekho.
+• Numbers jaise timeouts, caps aur pass criteria suggestions hain, measured results nahi.
+14 / 14
