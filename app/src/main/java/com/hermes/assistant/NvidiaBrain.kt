@@ -207,7 +207,7 @@ internal class NvidiaBrain(
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 12000
-            connection.readTimeout = 90000
+            connection.readTimeout = 45000 // X28: 90s hang bahut lamba tha
             connection.requestMethod = "POST"
             connection.doOutput = true
             connection.setRequestProperty("Authorization", "Bearer $key")
@@ -226,7 +226,7 @@ internal class NvidiaBrain(
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 12000
-            connection.readTimeout = 90000
+            connection.readTimeout = 45000 // X28: 90s hang bahut lamba tha
             connection.requestMethod = "POST"
             connection.doOutput = true
             connection.setRequestProperty("Authorization", "Bearer $key")

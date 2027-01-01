@@ -274,6 +274,11 @@ class SupertonicTtsProvider(
                 val remaining = fullText.removePrefix(segment).trim()
                 var file = takePrefetch(fullText)
                 if (file == null || !file.exists()) file = generateToWav(segment)
+                if (file == null || !file.exists()) {
+                    // X28: engine atak gaya ho to reload karke ek baar aur try — awaaz fail na ho
+                    engine = null
+                    file = generateToWav(segment)
+                }
                 if (file == null || !file.exists()) throw IllegalStateException("Supertonic generate failed")
                 if (stoppedProvider) { file.delete(); return@execute }
                 play(file, remaining, fullText, onComplete, onError)

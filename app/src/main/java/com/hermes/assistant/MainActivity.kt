@@ -2646,11 +2646,11 @@ class MainActivity : Activity() {
         val generation = ++uiAgentGeneration
         uiAgentStaleReplans = 0
         var sessionGrantExpiresAt: Long? = System.currentTimeMillis() + 5 * 60 * 1000L
-        var taskDeadlineMs = System.currentTimeMillis() + 3 * 60 * 1000L // X3: 3-minute hard cap (X24: POPUP me freeze)
+        var taskDeadlineMs = System.currentTimeMillis() + 4 * 60 * 1000L // X28: 3 -> 4 min (X24: POPUP me freeze)
         var lastScreenSig: String? = null // X3: no-change streak — 3 steps screen na badle to ruk jao
         var unchangedStreak = 0
         logControlAction("UI Agent task", "started; mode=${confirmationMode.name}", "ui-agent")
-        if (sessionGrantExpiresAt != null) logControlAction("UI Agent session grant", "granted for up to 5 minutes / 20 steps", "ui-agent")
+        if (sessionGrantExpiresAt != null) logControlAction("UI Agent session grant", "granted for up to 5 minutes / 30 steps (X28)", "ui-agent")
         val capabilitySnapshot = currentControlCapabilitySnapshot()
         if (ControlCapabilityManifest.selectAdapter(capabilitySnapshot) == ControlCapabilityManifest.Adapter.UNAVAILABLE) {
             val guidance = ControlCapabilityManifest.missingGuidance(capabilitySnapshot).firstOrNull()
@@ -2748,7 +2748,7 @@ class MainActivity : Activity() {
                 // X24 (owner: "Vyom full-screen kaam kare to mera bhi kaam ho"): popup/split me Vyom ruka rehta hai,
                 // owner phone use karta hai; timers freeze taaki wapas aane par grant expire na ho.
                 sessionGrantExpiresAt = System.currentTimeMillis() + 5 * 60 * 1000L
-                taskDeadlineMs = System.currentTimeMillis() + 3 * 60 * 1000L
+                taskDeadlineMs = System.currentTimeMillis() + 4 * 60 * 1000L
                 updateProgress("POPUP MODE — Vyom ruka hai, tum phone use karo. FULL KARO bolo to aage badhunga.")
                 mainHandler.postDelayed({ nextStep() }, 1000L)
                 return
@@ -2763,11 +2763,11 @@ class MainActivity : Activity() {
                 return
             }
             if (!UiAgentPolicy.mayContinue(completedSteps)) {
-                finish("20-step safety limit reached. Review the current app state.")
+                finish("30-step safety limit reached. Review the current app state.")
                 return
             }
             if (System.currentTimeMillis() > taskDeadlineMs) {
-                finish("3-minute limit reached. Goal adhura reh gaya — dobara bhejo, Vyom wahi se aage badhega.")
+                finish("4-minute limit reached. Goal adhura reh gaya — dobara bhejo, Vyom wahi se aage badhega.")
                 return
             }
             val service = VyomAccessibilityService.current()
@@ -2813,7 +2813,7 @@ class MainActivity : Activity() {
                 }
                 return
             }
-            updateProgress("Observing screen • step " + (completedSteps + 1) + "/20")
+            updateProgress("Observing screen • step " + (completedSteps + 1) + "/30")
             val screen = AgentScreen.prune("${planningObservation.foregroundPackage}:${planningObservation.foregroundEpoch}", tree)
             val screenSig = planningObservation.foregroundPackage + "|" + screen.nodes.values.hashCode()
             if (screenSig == lastScreenSig) {
@@ -2898,7 +2898,14 @@ class MainActivity : Activity() {
                             }
                         }
                         if (act == null) {
-                            finish("Unverified: planner ne koi valid next action nahi diya. Dobara try karo.")
+                            // X28: planner kabhi khaali jawab deta hai (network/model hichki) — fail mat ho, fresh replan
+                            logControlAction("Planner response", "no-valid-action-replan", "ui-agent")
+                            if (uiAgentTryStaleReplan()) {
+                                updateProgress("Planner atak gaya — nayi screen dekh kar dobara try kar raha hoon…")
+                                mainHandler.post { nextStep() }
+                            } else {
+                                finish("Planner baar-baar action nahi de raha — task roka. Dobara bolo to fresh try karunga.")
+                            }
                             return@runOnUiThread
                         }
                         val currentObservation = service.screenObservation()
@@ -2970,7 +2977,14 @@ class MainActivity : Activity() {
                             return@runOnUiThread
                         }
                         if (act.nodeIndex >= 0 && act.nodeIndex !in screen.nodes) {
-                            finish("Stale or pruned node. Stopped.")
+                            // X28: node gayab (screen badal gayi) — purana action nahi, nayi screen par replan
+                            logControlAction("UI Agent action", "stale-node-replan", "ui-agent")
+                            if (uiAgentTryStaleReplan()) {
+                                updateProgress("Screen badli — nayi screen dekh kar aage badh raha hoon…")
+                                mainHandler.post { nextStep() }
+                            } else {
+                                finish("Screen baar-baar badal rahi hai — task roka. Dobara bolo to fresh start karunga.")
+                            }
                             return@runOnUiThread
                         }
                         val visibleOcr = ocrTargets.map { UiAgentPolicy.VisibleOcr(it.index, it.text, it.fingerprint, isSafeUiOcrBounds(it)) }
@@ -3049,7 +3063,9 @@ class MainActivity : Activity() {
                                         "Vyom ye message likhega: \"" + act.text.take(200) + "\". Sahi hai to Confirm dabao — bhejna uske baad hoga."
                                     else -> "${act.kind}: ${act.target.ifBlank { act.text.ifBlank { act.direction } }}"
                                 }
+                                var confirmResolved = false // X28: confirm timeout guard
                                 val confirmAction = {
+                                    confirmResolved = true
                                     if (planner.denied || generation != uiAgentGeneration || stopped) {
                                         logControlAction(UiAgentPolicy.auditLabel(preparedAction), "blocked-by-stop-control", "ui-agent")
                                         finish("STOP CONTROL ON — action blocked.")
@@ -3064,6 +3080,7 @@ class MainActivity : Activity() {
                                     }
                                 }
                                 val cancelAction = {
+                                    confirmResolved = true
                                     logControlAction(UiAgentPolicy.auditLabel(preparedAction), "cancelled", "ui-agent")
                                     planner.deny()
                                     finish("Cancelled.")
@@ -3082,7 +3099,18 @@ class MainActivity : Activity() {
                                 } else {
                                     service.showAgentConfirmation(message, confirmAction, cancelAction)
                                 }
-                                if (!shown) finish("Confirmation overlay unavailable. Action not executed.")
+                                if (!shown) {
+                                    finish("Confirmation overlay unavailable. Action not executed.")
+                                } else {
+                                    // X28: owner jawab na de to 45s me cancel — beech me latakna hi sabse bada fail hai.
+                                    // Owner dobara bolega to fresh confirm milega.
+                                    mainHandler.postDelayed({
+                                        if (!confirmResolved && generation == uiAgentGeneration) {
+                                            logControlAction(UiAgentPolicy.auditLabel(preparedAction), "confirm-timeout-45s", "ui-agent")
+                                            cancelAction()
+                                        }
+                                    }, 45_000L)
+                                }
                             }
                             UiAgentPolicy.Verdict.ALLOW -> {
                                 if (preparedAction.kind == UiAgentPolicy.Kind.SCROLL_UNTIL_FOUND) {
@@ -3106,7 +3134,12 @@ class MainActivity : Activity() {
                     service.captureLocalScreenshot { screenshotFile, screenshotBounds, screenshotError ->
                         if (generation != uiAgentGeneration || stopped || service.screenObservation() != planningObservation) {
                             screenshotFile?.delete()
-                            finish("Screen changed before visual analysis; stopped.")
+                            // X28: vision se pehle screen badli — task marega nahi, fresh replan (STOP/gen mismatch par chup)
+                            if (generation == uiAgentGeneration && !stopped && uiAgentTryStaleReplan()) {
+                                mainHandler.post { nextStep() }
+                            } else if (generation == uiAgentGeneration && !stopped) {
+                                finish("Screen baar-baar badal rahi hai — task roka. Dobara bolo to fresh start karunga.")
+                            }
                             return@captureLocalScreenshot
                         }
                         if (screenshotFile == null) {

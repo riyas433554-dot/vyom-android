@@ -191,7 +191,8 @@ class UiAgentPolicyTest {
     @Test fun boundsAgentRunToFortyActions() {
         assertTrue(UiAgentPolicy.mayContinue(0))
         assertTrue(UiAgentPolicy.mayContinue(19))
-        assertFalse(UiAgentPolicy.mayContinue(20))
+        assertTrue(UiAgentPolicy.mayContinue(29)) // X28: limit 20 -> 30
+        assertFalse(UiAgentPolicy.mayContinue(30))
     }
 
     @Test fun progressCounterUsesTheFortyStepTaskBudget() {
