@@ -45,7 +45,9 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.media.AudioManager
 import android.media.AudioRecord
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import androidx.core.content.FileProvider
@@ -3918,9 +3920,9 @@ class MainActivity : Activity() {
         val fmt = java.text.SimpleDateFormat("dd MMM, HH:mm", java.util.Locale("hi", "IN"))
         val text = if (entries.isEmpty())
             "Abhi kuch nahi seekha.\n\nBolo: Vyom, seekh lo <topic> \u2014 ya neeche wala button dabao. Research karke yahan save hoga, taaki tum dekh sako Vyom ne kya sikha."
-            else entries.joinToString("\n\n") { "\U0001F4DA ${it.topic}\n${fmt.format(java.util.Date(it.timeMs))} \u00b7 ${it.source}\n${it.summary}" }
+            else entries.joinToString("\n\n") { "📚 ${it.topic}\n${fmt.format(java.util.Date(it.timeMs))} \u00b7 ${it.source}\n${it.summary}" }
         AlertDialog.Builder(this)
-            .setTitle("\U0001F4DA Vyom ne kya seekha")
+            .setTitle("📚 Vyom ne kya seekha")
             .setMessage(text)
             .setPositiveButton("NAYA TOPIC SEEKHAO") { _, _ -> learnTopicPrompt() }
             .setNegativeButton("CLOSE", null)
@@ -3985,9 +3987,9 @@ class MainActivity : Activity() {
     }
 
     // X23: owner ke bole hue task par call lagana — apni Madara voice me baat karega (CallSession).
-    private fun placeTaskCall(number: String, purpose: String, tts: SupertonicTtsProvider?) {
+    private fun placeTaskCall(number: String, purpose: String, tts: TtsProvider?) {
         val canonical = TelecomSafetyPolicy.canonical(number)
-        if (canonical.isEmpty()) {
+        if (canonical.isNullOrEmpty()) {
             Toast.makeText(this, "Number samajh nahi aaya", Toast.LENGTH_LONG).show()
             return
         }
@@ -3999,9 +4001,8 @@ class MainActivity : Activity() {
         val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         runCatching {
             am?.mode = AudioManager.MODE_IN_COMMUNICATION
-            if (am != null && intent.hasExtra("vyom_speaker")) am.isSpeakerphoneOn = true
         }
-        notifyTaskStarted("CALL:$canonical", purpose.ifBlank { "owner task call" })
+        logControlAction("Task call placed", canonical, "calls")
         CallSession.startMicCapture(this)
         val line = "Namaste, main Vyom hoon. $purpose"
         if (tts != null) {
@@ -4503,7 +4504,7 @@ class MainActivity : Activity() {
             val purpose = rest.substringAfter("call karo", "").substringAfter("call kar", "")
                 .trim(' ', ':', ',', '-').take(120)
             Handler(mainLooper).postDelayed({
-                placeTaskCall(num, purpose, supertonicTtsProvider)
+                placeTaskCall(num, purpose, voiceProvider())
             }, 400L)
             return "$disp ko call laga raha hoon ($num).\n" + if (purpose.isNotBlank()) "Bolunga: $purpose" else "Call connect hone par apni voice me baat karunga."
         }

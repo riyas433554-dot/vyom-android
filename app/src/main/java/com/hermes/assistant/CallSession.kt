@@ -33,7 +33,7 @@ internal object CallSession {
             val tm = ctx.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager ?: return false
             if (tm.isInCall) {
                 val phoneAccount = tm.callCapablePhoneAccounts.firstOrNull() ?: return false
-                tm.acceptRingingCall(phoneAccount.handle)
+                tm.acceptRingingCall(phoneAccount)
                 true
             } else false
         }.getOrDefault(false)
@@ -45,20 +45,6 @@ internal object CallSession {
             val ok = im.mode == AudioManager.MODE_IN_COMMUNICATION || im.mode == AudioManager.MODE_IN_CALL
             if (ok || dropAudio) {
                 im.mode = AudioManager.MODE_NORMAL
-                im.isSpeakerphoneOn = false
-            }
-            if (dropAudio) {
-                val bt = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
-                runCatching { bt?.getProfileProxy(ctx, object : android.bluetooth.BluetoothProfile.ServiceListener {
-                    override fun onServiceConnected(profile: Int, proxy: android.bluetooth.BluetoothProfile) {
-                        runCatching {
-                            val method = proxy.javaClass.getMethod("setAudioOn", BluetoothHfpAudioHack::class.java, BluetoothHfpAudioHack::class.java, Boolean::class.javaPrimitiveType)
-                            method.invoke(proxy, null, null, false)
-                        }
-                        runCatching { bt.closeProfileProxy(profile, proxy) }
-                    }
-                    override fun onServiceDisconnected(profile: Int) {}
-                }, android.bluetooth.BluetoothProfile.HEADSET) }
             }
             ok
         }.getOrDefault(false)
@@ -102,7 +88,6 @@ internal object CallSession {
                     val read = recorder.read(buffer, 0, buffer.size)
                     if (read <= 0) continue
                     byteBuf.clear()
-                    buffer.asShortBuffer().position(0)
                     // manual LE pack (endian-safe)
                     val bytes = ByteArray(read * 2)
                     for (i in 0 until read) {
