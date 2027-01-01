@@ -50,4 +50,20 @@ internal object DeepResearcher {
         }
         return out.toString().take(TOTAL_CHARS + 512)
     }
+
+    /** X23: chat grounding ke liye tez research — pehle 2 angles (overview + latest) hi. */
+    fun runQuick(topic: String): String {
+        val angles = DeepResearchPlanner.angles(topic).take(2)
+        if (angles.isEmpty()) return ""
+        val out = StringBuilder()
+        for (angle in angles) {
+            val text = runCatching { WebReader.read(angle.query) }.getOrDefault("")
+            if (text.isNotBlank()) {
+                out.append("--- ").append(angle.label).append(" · ").append(angle.query).append(" ---\n")
+                    .append(text.take(PER_ANGLE_CHARS)).append("\n")
+            }
+            if (out.length > 3200) break
+        }
+        return out.toString().take(3400)
+    }
 }

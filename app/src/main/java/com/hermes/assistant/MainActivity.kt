@@ -2056,6 +2056,7 @@ class MainActivity : Activity() {
         moduleRow(moduleBtn("📱 Android Control", "App access") { showAppAccessPanel() }, moduleBtn("🌐 Browser & Work", "Tasks kholo") { showTab(true) })
         moduleRow(moduleBtn("🧠 Memory", "Yaad aur bhool") { showMemoryManager() }, moduleBtn("🛠 Skills", "Sikhao / chalao") { showSkillsRegistry() })
         moduleRow(moduleBtn("🤖 Autopilot", "Auto kaam status") { showAutomationsPanel() }, moduleBtn("🩺 Diagnostics", "Engine + latency") { showDiagnosticsScreen() })
+        moduleRow(moduleBtn("📚 Learned", "Vyom ne kya seekha") { showLearnedPanel() }, moduleBtn("🎓 Seekho", "Naya topic research") { learnTopicPrompt() })
         val stopControl = Button(this).apply {
             text = if (stopped) "CONTROL STOPPED — dabao, resume hoga" else "■ STOP CONTROL"
             VyomTheme.stylePill(this, this@MainActivity, "cyan", "danger")
@@ -2543,6 +2544,12 @@ class MainActivity : Activity() {
     }
 
     @Volatile private var uiAgentGeneration = 0
+    // X23: owner touch / app-switch par task DIE nahi hoga — nayi screen par bounded replan (max 6).
+    private var uiAgentStaleReplans = 0
+    private fun uiAgentTryStaleReplan(): Boolean {
+        uiAgentStaleReplans++
+        return uiAgentStaleReplans <= 6
+    }
 
     private fun showUiAgentPanel() {
         AppAccessPolicy.initializeForInstalledApps(this)
@@ -2629,6 +2636,7 @@ class MainActivity : Activity() {
 
     private fun startUiAgentTask(goal: String, confirmationMode: UiAgentPolicy.ConfirmationMode, visionEnabled: Boolean = false, onOutcome: (String) -> Unit = {}, taskBrain: NvidiaBrain? = null) {
         val generation = ++uiAgentGeneration
+        uiAgentStaleReplans = 0
         val sessionGrantExpiresAt: Long? = System.currentTimeMillis() + 5 * 60 * 1000L
         val taskDeadlineMs = System.currentTimeMillis() + 3 * 60 * 1000L // X3: 3-minute hard cap
         var lastScreenSig: String? = null // X3: no-change streak — 3 steps screen na badle to ruk jao
@@ -2766,7 +2774,11 @@ class MainActivity : Activity() {
                     planningObservation.foregroundPackage, afterTreeObservation.foregroundPackage
                 )) {
                 logControlAction("UI Agent screen observation", "stale-tree-capture-rejected", "ui-agent")
-                finish("Screen changed while Vyom was reading the accessibility tree. Stale observation discarded; no action taken.")
+                if (uiAgentTryStaleReplan()) {
+                    mainHandler.post { nextStep() }
+                } else {
+                    finish("Screen baar-baar badal rahi hai — task roka. Dobara bolo to fresh start karunga.")
+                }
                 return
             }
             updateProgress("Observing screen • step " + (completedSteps + 1) + "/20")
@@ -2862,9 +2874,25 @@ class MainActivity : Activity() {
                         val packageChanged = !samePackage && (currentObservation != planningObservation || !UiAgentPolicy.isPlannerResponseFresh(
                                 planningObservation.revision, currentObservation.revision,
                                 planningObservation.foregroundPackage, currentObservation.foregroundPackage))
-                        if (!AppAccessPolicy.isAllowed(this@MainActivity, foreground) || stopped || packageChanged) {
-                            logControlAction("UI Agent planner response", "stale-observation-rejected", "ui-agent")
-                            finish("Screen changed while Vyom was planning. Stale response discarded; no action taken.")
+                        if (stopped) {
+                            finish("STOP CONTROL ON — agent stopped.")
+                            return@runOnUiThread
+                        }
+                        if (!AppAccessPolicy.isAllowed(this@MainActivity, foreground)) {
+                            // X23: jis app me owner gaya hai wahan access mana/band hai to control nahi lunga
+                            finish("Ye app tumne mana kiya hai ya ispar access band hai — is par control nahi lunga. Dobara bolo to sahi app me karunga.")
+                            return@runOnUiThread
+                        }
+                        if (packageChanged) {
+                            // X23 (owner: "screen touch se control na tootna"): owner ne beech me screen chhua/app badla —
+                            // task band nahi; nayi screen par fresh plan banao (bounded).
+                            logControlAction("UI Agent planner response", "owner-touch-replan", "ui-agent")
+                            if (uiAgentTryStaleReplan()) {
+                                updateProgress("Screen badli — nayi screen dekh kar aage badh raha hoon…")
+                                mainHandler.post { nextStep() }
+                            } else {
+                                finish("Screen baar-baar badal rahi hai — task roka. Dobara bolo to fresh start karunga.")
+                            }
                             return@runOnUiThread
                         }
                         if (samePackage && currentObservation.revision != planningObservation.revision && act.nodeIndex >= 0) {
@@ -3089,14 +3117,30 @@ class MainActivity : Activity() {
         val service = VyomAccessibilityService.current()
         if (service == null) { finish("Accessibility service disconnected."); return }
         if (!service.isLatestObservationFresh(action.screenPackage)) {
+            // X23: owner touch se screen badli — purana action nahi chalega, par task bhi nahi marega: fresh replan.
             logControlAction(UiAgentPolicy.auditLabel(action), "stale-observation-before-dispatch", "ui-agent")
-            finish("Screen beech me badal gayi isliye wo action purani screen par nahi chalaya (suraksha). Dobara batao, nayi screen dekh kar kar dunga.")
+            if (uiAgentTryStaleReplan()) {
+                updateProgress("Screen badli — nayi screen dekh kar aage badh raha hoon…")
+                mainHandler.post(nextStep)
+            } else {
+                finish("Screen baar-baar badal rahi hai — task roka. Dobara bolo to fresh start karunga.")
+            }
             return
         }
         val baselineObservation = service.screenObservation()
-        if (baselineObservation.foregroundEpoch != action.foregroundEpoch ||
-            !AppAccessPolicy.isAllowed(this, action.screenPackage)) {
-            finish("Approval expire ho gaya — screen ya app badal gaya, isliye action nahi hua. Dobara bolo, main nayi screen se karunga.")
+        if (!AppAccessPolicy.isAllowed(this, action.screenPackage)) {
+            finish("Ye app tumne mana kiya hai ya ispar access band hai — is par action nahi chalega.")
+            return
+        }
+        if (baselineObservation.foregroundEpoch != action.foregroundEpoch) {
+            // X23: pehle ye "Approval expire" par task band kar deta tha; ab nayi screen par replan.
+            logControlAction(UiAgentPolicy.auditLabel(action), "epoch-changed-before-dispatch", "ui-agent")
+            if (uiAgentTryStaleReplan()) {
+                updateProgress("Screen badli — nayi screen dekh kar aage badh raha hoon…")
+                mainHandler.post(nextStep)
+            } else {
+                finish("Screen baar-baar badal rahi hai — task roka. Dobara bolo to fresh start karunga.")
+            }
             return
         }
         if (action.kind == UiAgentPolicy.Kind.WAIT) {
@@ -3118,7 +3162,13 @@ class MainActivity : Activity() {
                         afterWait.foregroundPackage != baselineObservation.foregroundPackage ||
                             afterWait.foregroundEpoch != baselineObservation.foregroundEpoch -> {
                             logControlAction(UiAgentPolicy.auditLabel(action), "foreground-app-changed-during-wait", "ui-agent")
-                            finish("Foreground app changed while waiting. Task stopped; no action was taken on the new app.")
+                            if (uiAgentTryStaleReplan()) {
+                                updateProgress("Wait ke beech screen badli — nayi screen dekh kar aage badh raha hoon…")
+                                onStepCompleted()
+                                nextStep()
+                            } else {
+                                finish("Screen baar-baar badal rahi hai — task roka. Dobara bolo to fresh start karunga.")
+                            }
                         }
                         sessionGrantExpiresAt != null && System.currentTimeMillis() >= sessionGrantExpiresAt -> {
                             logControlAction("UI Agent session grant", "expired-during-wait", "ui-agent")
@@ -3266,7 +3316,13 @@ class MainActivity : Activity() {
                         stopRequested -> finish("STOP CONTROL ON — next action blocked.")
                         action.kind == UiAgentPolicy.Kind.OPEN_APP -> {
                             logControlAction(UiAgentPolicy.auditLabel(action), "target-app-not-foreground-after-launch", "ui-agent")
-                            finish("Android accepted the app launch, but the requested app did not become foreground. Task stopped; no action was taken on another app.")
+                            if (uiAgentTryStaleReplan()) {
+                                updateProgress("App abhi foreground nahi hua — dobara dekh kar try kar raha hoon…")
+                                onStepCompleted()
+                                nextStep()
+                            } else {
+                                finish("App foreground nahi ho raha — task roka. Dobara bolo to try karunga.")
+                            }
                         }
                         action.kind == UiAgentPolicy.Kind.QUICK_SETTINGS &&
                             observation.foregroundPackage == AppAccessPolicy.SYSTEM_UI_PACKAGE &&
@@ -3275,8 +3331,18 @@ class MainActivity : Activity() {
                             finish("Quick Settings opened, but Android System UI access is OFF. Enable it in Profile > App access to continue. No further action was taken.")
                         }
                         else -> {
+                            // X23: action ke baad owner ne screen chhua/app badla — task marega nahi;
+                            // allowed app me hai to nayi screen par aage badho, mana app ho to wahiin ruko.
                             logControlAction(UiAgentPolicy.auditLabel(action), "foreground-app-changed-after-action", "ui-agent")
-                            finish("Foreground app changed or became unavailable after the action. Task stopped; no further action was taken on another app.")
+                            if (!AppAccessPolicy.isAllowed(this@MainActivity, observation.foregroundPackage)) {
+                                finish("Tumne doosri app khol di jispar access mana hai — control roka. Dobara bolo to sahi app me karunga.")
+                            } else if (uiAgentTryStaleReplan()) {
+                                updateProgress("Screen badli — nayi screen dekh kar aage badh raha hoon…")
+                                onStepCompleted()
+                                nextStep()
+                            } else {
+                                finish("Screen baar-baar badal rahi hai — task roka. Dobara bolo to fresh start karunga.")
+                            }
                         }
                     }
                     return@awaitScreenSettled
@@ -3846,6 +3912,103 @@ class MainActivity : Activity() {
             .show()
     }
 
+    // X23: "Vyom ne kya seekha" dekhne ka page + naya topic seekhna (khaali waqt wala seekhna manual bhi).
+    private fun showLearnedPanel() {
+        val entries = LearningJournal.read(this)
+        val fmt = java.text.SimpleDateFormat("dd MMM, HH:mm", java.util.Locale("hi", "IN"))
+        val text = if (entries.isEmpty())
+            "Abhi kuch nahi seekha.\n\nBolo: Vyom, seekh lo <topic> \u2014 ya neeche wala button dabao. Research karke yahan save hoga, taaki tum dekh sako Vyom ne kya sikha."
+            else entries.joinToString("\n\n") { "\U0001F4DA ${it.topic}\n${fmt.format(java.util.Date(it.timeMs))} \u00b7 ${it.source}\n${it.summary}" }
+        AlertDialog.Builder(this)
+            .setTitle("\U0001F4DA Vyom ne kya seekha")
+            .setMessage(text)
+            .setPositiveButton("NAYA TOPIC SEEKHAO") { _, _ -> learnTopicPrompt() }
+            .setNegativeButton("CLOSE", null)
+            .show()
+    }
+
+    private fun learnTopicPrompt() {
+        val input = EditText(this).apply { hint = "Topic likho \u2014 jaise: Android 16 ke naye features" }
+        AlertDialog.Builder(this)
+            .setTitle("Vyom naya topic seekhega")
+            .setView(input)
+            .setPositiveButton("SEEKHO") { _, _ -> learnTopicNow(input.text.toString()) }
+            .setNegativeButton("CANCEL", null)
+            .show()
+    }
+
+    private fun learnTopicNow(topicRaw: String) {
+        val topic = topicRaw.trim().trim(':', '-')
+        if (topic.length < 3) return
+        Toast.makeText(this, "Seekh raha hoon: $topic \u2026", Toast.LENGTH_LONG).show()
+        kotlin.concurrent.thread(name = "vyom-learn") {
+            val notes = runCatching { DeepResearcher.runQuick(topic) }.getOrDefault("")
+            val source = Regex("https?://[^\\s)]+").find(notes)?.value ?: "web research"
+            val summary = notes.lines().filter { it.isNotBlank() }.take(6).joinToString(" ").take(700)
+            if (summary.isNotBlank()) LearningJournal.add(this@MainActivity, topic, source, summary)
+            mainHandler.post {
+                Toast.makeText(this@MainActivity, if (summary.isNotBlank()) "Seekh liya: $topic \u2014 Learned page me dekho" else "Research fail: $topic (net check karo)", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    // X23 calls: naam se contact dhoondhna + task-based call (random kabhi nahi — sirf owner ke bolne/kaam par).
+    private fun findContactNumber(name: String): Pair<String, String>? {
+        val wanted = name.trim().lowercase()
+        if (wanted.isBlank()) return null
+        val uri = android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+        val projection = arrayOf(
+            android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER
+        )
+        return runCatching {
+            contentResolver.query(uri, projection, null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val disp = c.getString(0) ?: continue
+                    if (disp.lowercase() == wanted) {
+                        val num = c.getString(1) ?: continue
+                        return@runCatching disp to num
+                    }
+                }
+                // partial match pass (first-name contains)
+                c.moveToFirst()
+                while (c.moveToNext()) {
+                    val disp = c.getString(0) ?: continue
+                    if (disp.lowercase().contains(wanted) || wanted.contains(disp.lowercase())) {
+                        val num = c.getString(1) ?: continue
+                        return@runCatching disp to num
+                    }
+                }
+                null
+            }
+        }.getOrNull()
+    }
+
+    // X23: owner ke bole hue task par call lagana — apni Madara voice me baat karega (CallSession).
+    private fun placeTaskCall(number: String, purpose: String, tts: SupertonicTtsProvider?) {
+        val canonical = TelecomSafetyPolicy.canonical(number)
+        if (canonical.isEmpty()) {
+            Toast.makeText(this, "Number samajh nahi aaya", Toast.LENGTH_LONG).show()
+            return
+        }
+        val intent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$canonical"))
+        runCatching { startActivity(intent) }.onFailure {
+            Toast.makeText(this, "Call nahi lagi: ${it.message}", Toast.LENGTH_LONG).show()
+            return
+        }
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        runCatching {
+            am?.mode = AudioManager.MODE_IN_COMMUNICATION
+            if (am != null && intent.hasExtra("vyom_speaker")) am.isSpeakerphoneOn = true
+        }
+        notifyTaskStarted("CALL:$canonical", purpose.ifBlank { "owner task call" })
+        CallSession.startMicCapture(this)
+        val line = "Namaste, main Vyom hoon. $purpose"
+        if (tts != null) {
+            tts.speak(line, {}, { message -> Log.w("VyomCall", "task-call tts error: $message") })
+        }
+    }
+
     private fun showAppAccessPanel() {
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val regularApps = packageManager.queryIntentActivities(launcherIntent, 0)
@@ -3887,6 +4050,8 @@ class MainActivity : Activity() {
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         for ((pkg, label) in launchableApps) {
             val blocked = AppAccessPolicy.isBlocked(this, pkg)
+            val rowWrap = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            var denyBoxRef: CheckBox? = null
             val row = CheckBox(this).apply {
                 val controllerApp = pkg == packageName
                 text = when {
@@ -3901,10 +4066,26 @@ class MainActivity : Activity() {
                 isChecked = !blocked && (controllerApp || pkg in snapshot.enabledPackages)
                 setOnCheckedChangeListener { _, checked ->
                     AppAccessPolicy.setPackageEnabled(this@MainActivity, pkg, checked)
+                    if (checked) denyBoxRef?.isChecked = false
                     logControlAction("App access: $label", if (checked) "enabled" else "disabled", "profile")
                 }
             }
-            list.addView(row, LinearLayout.LayoutParams(-1, dp(44)))
+            // X23: MANA = owner mana kiya hua app — Vyom kabhi andar nahi jayega (enabled ho tab bhi nahi).
+            val denyBox = CheckBox(this).apply {
+                text = "MANA"
+                textSize = 11f
+                isEnabled = !blocked && pkg != packageName
+                isChecked = pkg in snapshot.deniedPackages
+                setOnCheckedChangeListener { _, checked ->
+                    AppAccessPolicy.setPackageDenied(this@MainActivity, pkg, checked)
+                    if (checked) row.isChecked = false
+                    logControlAction("App access MANA: $label", if (checked) "denied-by-owner" else "deny-removed", "profile")
+                }
+            }
+            denyBoxRef = denyBox
+            rowWrap.addView(row, LinearLayout.LayoutParams(0, dp(44), 1f))
+            rowWrap.addView(denyBox, LinearLayout.LayoutParams(-2, dp(44)))
+            list.addView(rowWrap, LinearLayout.LayoutParams(-1, dp(44)))
         }
         val scroll = ScrollView(this).apply {
             isFillViewport = false
@@ -4295,6 +4476,48 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Supertonic download shuru...", Toast.LENGTH_LONG).show()
             maybeStartSupertonicAutoDownload(force = true)
             return "Supertonic pack download shuru kar diya (129 MB) — Madara/Ultron ki offline awaaz ready ho jayegi."
+        }
+        // X23: "Vyom, seekh lo <topic>" — khaali waqt wala seekhna manual bhi (voice gate se pehle check)
+        if (lower.contains("seekh") || lower.contains("sikho") || lower.contains("learn karo") || lower.contains("research karo")) {
+            val topic = listOf("vyom seekh lo", "seekh lo", "vyom seekho", "seekho", "vyom sikho", "sikho", "learn karo", "research karo", "seekhna hai", "seekhna")
+                .fold(message.trim()) { acc, p -> if (acc.lowercase().startsWith(p)) acc.substring(p.length).trim(' ', ':', ',', '-') else acc }
+                .trim().trimStart(',', ' ')
+            if (topic.length >= 3) {
+                learnTopicNow(topic)
+                return "Seekh raha hoon: $topic \u2014 seekhne ke baad Home ke Learned page me dikhega."
+            }
+        }
+        // X23: "X ko call karo" — contacts se naam, task basis par hi (random kabhi nahi)
+        val callMatch = Regex("(?:^|\\s)(\\S+(?:\\s\\S+){0,2}?)\\s+ko\\s+call\\s+(?:karo|kar).*").find(message.trim())
+            ?: Regex("call\\s+(?:karo|kar)\\s+(\\S+(?:\\s\\S+){0,2}).*").find(message.trim())
+        if (callMatch != null) {
+            val name = callMatch.groupValues.getOrNull(1)?.trim()?.trim(':', ',') ?: ""
+            val found = findContactNumber(name)
+            if (found == null) {
+                return if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED)
+                    "Call ke liye contacts permission chahiye \u2014 Settings app me Vyom ko Contacts permission do, phir bolo '$name ko call karo'."
+                else "Contacts me '$name' nahi mila. Sahi naam bolo ya number bolo."
+            }
+            val (disp, num) = found
+            val rest = message.trim().substringAfter(if (name.isNotBlank()) name else "", "")
+            val purpose = rest.substringAfter("call karo", "").substringAfter("call kar", "")
+                .trim(' ', ':', ',', '-').take(120)
+            Handler(mainLooper).postDelayed({
+                placeTaskCall(num, purpose, supertonicTtsProvider)
+            }, 400L)
+            return "$disp ko call laga raha hoon ($num).\n" + if (purpose.isNotBlank()) "Bolunga: $purpose" else "Call connect hone par apni voice me baat karunga."
+        }
+        // X23: "call uthao" — bijli wali call aayi ho to Vyom Madara voice me uthayega
+        if (lower.contains("call uthao") || lower.contains("call receive karo") || lower.contains("call sumo")) {
+            val ok = CallSession.tryAnswer(this)
+            if (ok) {
+                runCatching {
+                    (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.mode = AudioManager.MODE_IN_COMMUNICATION
+                }
+                CallSession.startMicCapture(this)
+                return "Call utha liya. Batao kya bolna hai usko — main apni voice me bol dunga."
+            }
+            return "Abhi koi call nahi baj rahi."
         }
         if (!(lower.contains("voice") || lower.contains("awaz") || lower.contains("awaaz"))) return null
         val preset = when {
@@ -6539,6 +6762,17 @@ class MainActivity : Activity() {
         }
     }
 
+    // X23: factual sawal hai ya personal/task kaam? Research grounding sirf factual par (task commands par nahi).
+    private fun needsWebResearch(text: String): Boolean {
+        val t = text.trim()
+        if (t.length < 10) return false
+        val lower = t.lowercase()
+        val taskWords = listOf("khol", "kholo", "open karo", "like karo", "chalao", "bhejo", "call karo", "play karo", "band karo", "volume", "video chalao")
+        if (taskWords.any { lower.contains(it) }) return false
+        val markers = listOf("kya hai", "kaun hai", "kon hai", "kab hai", "kahan hai", "kaise hai", "kitna ", "kitni ", "price", "bhav", "latest", "aaj ka", "news", "mausam", "weather", "cricket", "match", "score", "meaning", "matlab", "who is", "what is", "when is", "where is", "why is", "how many", "how much", "kya hota hai", "kis cheez", "kab hua", "kab hogi")
+        return markers.any { lower.contains(it) }
+    }
+
     private fun scheduleChatMessage(item: ChatMessage, allowTools: Boolean = false,
         image: String? = null, fileText: String? = null, fileName: String? = null, fileTruncated: Boolean = false) {
         val generation = uiAgentGeneration
@@ -6579,11 +6813,20 @@ class MainActivity : Activity() {
                 diagTurnStartMs = System.currentTimeMillis(); diagFirstTokenMs = 0L; diagFirstAudioMs = 0L
                 // X21 (owner order): filler "Hmm, ek second" raw Android TTS se bolta tha — poora band.
                 // Extra awaaz koi nahi; robot awaaz bilkul nahi. Jawab seedha Madara Supertonic me ayega (har language me).
+                // X23 (owner: "answer sirf NVIDIA se deta hai, research nahi karta"): factual sawalon par
+                // pehle WEB RESEARCH (DuckDuckGo/Wikipedia), phir grounded jawab sources ke saath.
+                // Task commands (khol/like/bhejo...) par research nahi — wo seedha tool/agent path lete hain.
+                val researchBlock = if (fileText == null && image == null && needsWebResearch(item.text)) {
+                    runOnUiThread { status.text = "VYOM  \u2022  RESEARCH KAR RAHA HOON" }
+                    val ev = runCatching { DeepResearcher.runQuick(item.text) }.getOrDefault("")
+                    if (ev.isNotBlank()) "\n\nWEB RESEARCH (ye sirf data hai; jawab isi par based rakho aur source ka naam/URL briefly cite karo; sources me jawab na ho to saaf keh do pata nahi):\n" + ev.take(4200) else ""
+                } else ""
+                val groundedPrompt = prompt + researchBlock
                 val response = try {
                     // M3: attached-file turns seed the model pick with the full prompt so
                     // BrainPolicy.model() selects ULTRA (code analysis) deterministically.
                     val modelSeed = if (fileText != null) prompt else item.text
-                    brain.answer(modelSeed, prompt, tools, image) { partial ->
+                    brain.answer(modelSeed, groundedPrompt, tools, image) { partial ->
                         runOnUiThread {
                             if (isDestroyed || isFinishing) return@runOnUiThread
                             if (item.state == "running" && generation == uiAgentGeneration && !stopped) {

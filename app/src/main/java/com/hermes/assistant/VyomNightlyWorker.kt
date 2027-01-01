@@ -31,6 +31,15 @@ internal class VyomNightlyWorker(ctx: Context, params: WorkerParameters) : Corou
             applicationContext.getSharedPreferences("vyom_nightly", Context.MODE_PRIVATE)
                 .edit().putString("due_date", today).apply()
         }
+        // X23: khaali waqt me ek topic research karke Learned journal me save (owner Learned page par dekhega)
+        runCatching {
+            val topics = listOf("YouTube trending India aaj", "WhatsApp ka naya feature update", "Android AI assistant technology news", "India technology news aaj ki khabar", "freelancing aur online earning nayi technique", "science aur space latest news", "mobile technology nayi launch India", "artificial intelligence latest news")
+            val topic = topics[java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR) % topics.size]
+            val notes = DeepResearcher.runQuick(topic)
+            val source = Regex("https?://[^\\s)]+").find(notes)?.value ?: "web research"
+            val summary = notes.lines().filter { it.isNotBlank() }.take(6).joinToString(" ").take(700)
+            if (summary.isNotBlank()) LearningJournal.add(applicationContext, topic, source, summary)
+        }
         runCatching {
             val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
