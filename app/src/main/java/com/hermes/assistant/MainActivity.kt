@@ -2708,9 +2708,9 @@ class MainActivity : Activity() {
                 val nextGoal = pendingOwnerTasks.removeAt(0)
                 mainHandler.postDelayed({
                     logControlAction("Queued task", "starting: $nextGoal", "ui-agent")
-                    startUiAgentTask(nextGoal, ownerMode(), settingsPrefs.getBoolean("chat_vision", false)) { msg ->
+                    startUiAgentTask(nextGoal, ownerMode(), settingsPrefs.getBoolean("chat_vision", false), onOutcome = { msg ->
                         Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
-                    }
+                    })
                 }, 800L)
             }
             val service = VyomAccessibilityService.current() ?: return
