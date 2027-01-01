@@ -4247,6 +4247,50 @@ class MainActivity : Activity() {
         return null
     }
 
+    // X27 (owner: "Vyom ko autopolis complete karne ke liye capable karo"): Termux bridge —
+    // Vyom bolne par Termux commands background me chala sakta hai (owner ke phone par uske haath bankar).
+    private fun handleTermuxPhrase(message: String, lower: String): String? {
+        val known = when {
+            lower.contains("autopolis check") || lower.contains("pipeline check") ->
+                "cd ~/autopolis-royal-v3 && node scripts/roblox-pipeline.mjs check"
+            lower.contains("autopolis build") || lower.contains("roblox build") ->
+                "cd ~/autopolis-royal-v3 && node scripts/roblox-pipeline.mjs build gem-rush-obby"
+            lower.contains("roblox status") || lower.contains("autopolis status") ->
+                "cd ~/autopolis-royal-v3 && node scripts/roblox-pipeline.mjs status gem-rush-obby"
+            else -> null
+        }
+        val generic = Regex("(?:termux me|termux mein)\\s+(.+?)\\s+(?:chalao|chala do|run karo)", RegexOption.IGNORE_CASE)
+            .find(message)?.groupValues?.getOrNull(1)?.trim()?.trim(':', ',', '-')
+        val cmd = known ?: generic
+        if (cmd.isNullOrBlank()) return null
+        return runTermuxCommand(cmd)
+    }
+
+    private fun runTermuxCommand(cmd: String): String {
+        val danger = listOf("rm -rf /", "rm -rf ~", "mkfs", "dd if=", ":(){", "pm uninstall", "reboot", ">/dev/block", "chmod -r 000")
+        if (danger.any { cmd.lowercase().contains(it) }) {
+            return "Ye command dangerous hai, nahi chala raha: $cmd"
+        }
+        val installed = runCatching { packageManager.getPackageInfo("com.termux", 0); true }.getOrDefault(false)
+        if (!installed) {
+            return "Termux phone par install nahi hai. Pehle Termux install karo (F-Droid ya GitHub se), phir chalega: $cmd"
+        }
+        val intent = Intent("com.termux.RUN_COMMAND")
+            .setClassName("com.termux", "com.termux.app.RunCommandService")
+            .putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
+            .putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-c", cmd))
+            .putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
+            .putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
+        val ok = runCatching { startService(intent); true }.getOrDefault(false)
+        logControlAction("Termux command", if (ok) "launched" else "launch-failed", "termux")
+        return if (ok) {
+            "Termux me command chala diya: $cmd\nOutput dekhne ke liye Termux kholo — ya bolo 'screen padh kar batao' to main padh dunga."
+        } else {
+            runCatching { packageManager.getLaunchIntentForPackage("com.termux")?.let { startActivity(it) } }
+            "Background run nahi ho paya, Termux khol diya hai — command wahan chalao: $cmd"
+        }
+    }
+
     private fun showAppAccessPanel() {
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val regularApps = packageManager.queryIntentActivities(launcherIntent, 0)
@@ -4760,6 +4804,7 @@ class MainActivity : Activity() {
         // X24: Android settings + control modes + multi-task queue (agent chal raha ho tab bhi)
         handleAndroidSettingsPhrase(message, lower)?.let { return it }
         handleControlModePhrase(message, lower)?.let { return it }
+        handleTermuxPhrase(message, lower)?.let { return it } // X27
         if (uiAgentActive && looksLikeScreenTask(lower)) {
             pendingOwnerTasks.add(message.trim())
             return "Kaam chal raha hai — ye kaam queue me laga diya (${pendingOwnerTasks.size} queued). Pichhla khatam hote hi karunga, reject nahi hoga."
