@@ -33,7 +33,13 @@ internal object CallSession {
             val tm = ctx.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager ?: return false
             if (tm.isInCall) {
                 val phoneAccount = tm.callCapablePhoneAccounts.firstOrNull() ?: return false
-                tm.acceptRingingCall(phoneAccount)
+                // SDK stub me acceptRingingCall overload differ karta hai — reflection se safe call
+                runCatching {
+                    val m = tm.javaClass.getMethod("acceptRingingCall", android.telecom.PhoneAccountHandle::class.java)
+                    m.invoke(tm, phoneAccount)
+                }.getOrElse {
+                    tm.javaClass.getMethod("acceptRingingCall").invoke(tm)
+                }
                 true
             } else false
         }.getOrDefault(false)
