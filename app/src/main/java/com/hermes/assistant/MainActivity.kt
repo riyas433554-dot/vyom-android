@@ -4047,9 +4047,9 @@ class MainActivity : Activity() {
     // X24: QS-only tiles (airplane/dark/battery saver) agent task se — idle ho to turant, busy ho to queue.
     private fun startOrQueueAgentGoal(goal: String, startedNote: String, queuedNote: String): String {
         if (!uiAgentActive) {
-            startUiAgentTask(goal, ownerMode(), settingsPrefs.getBoolean("chat_vision", false)) { msg ->
+            startUiAgentTask(goal, ownerMode(), settingsPrefs.getBoolean("chat_vision", false), onOutcome = { msg ->
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-            }
+            })
             return startedNote
         }
         pendingOwnerTasks.add(goal)
