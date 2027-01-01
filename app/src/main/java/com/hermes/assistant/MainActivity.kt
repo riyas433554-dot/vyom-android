@@ -2548,6 +2548,10 @@ class MainActivity : Activity() {
     @Volatile private var uiAgentGeneration = 0
     // X23: owner touch / app-switch par task DIE nahi hoga — nayi screen par bounded replan (max 6).
     private var uiAgentStaleReplans = 0
+    // X24: control modes — FULL (Vyom full screen) / POPUP (Vyom ruka, owner free) / SPLIT (app split me, Vyom ruka)
+    @Volatile private var controlMode = "FULL"
+    @Volatile private var uiAgentActive = false
+    private val pendingOwnerTasks = mutableListOf<String>() // X24: queue — kaam reject nahi, line me lagta hai
     private fun uiAgentTryStaleReplan(): Boolean {
         uiAgentStaleReplans++
         return uiAgentStaleReplans <= 6
@@ -2639,8 +2643,8 @@ class MainActivity : Activity() {
     private fun startUiAgentTask(goal: String, confirmationMode: UiAgentPolicy.ConfirmationMode, visionEnabled: Boolean = false, onOutcome: (String) -> Unit = {}, taskBrain: NvidiaBrain? = null) {
         val generation = ++uiAgentGeneration
         uiAgentStaleReplans = 0
-        val sessionGrantExpiresAt: Long? = System.currentTimeMillis() + 5 * 60 * 1000L
-        val taskDeadlineMs = System.currentTimeMillis() + 3 * 60 * 1000L // X3: 3-minute hard cap
+        var sessionGrantExpiresAt: Long? = System.currentTimeMillis() + 5 * 60 * 1000L
+        var taskDeadlineMs = System.currentTimeMillis() + 3 * 60 * 1000L // X3: 3-minute hard cap (X24: POPUP me freeze)
         var lastScreenSig: String? = null // X3: no-change streak — 3 steps screen na badle to ruk jao
         var unchangedStreak = 0
         logControlAction("UI Agent task", "started; mode=${confirmationMode.name}", "ui-agent")
@@ -2685,6 +2689,8 @@ class MainActivity : Activity() {
 
         fun stopAgent() {
             if (generation != uiAgentGeneration) return
+            uiAgentActive = false
+            pendingOwnerTasks.clear()
             uiAgentGeneration = UiAgentPolicy.invalidateGeneration(uiAgentGeneration)
             onOutcome("Cancelled.")
             logControlAction("UI Agent task", "stopped-by-user", "ui-agent")
@@ -2696,6 +2702,17 @@ class MainActivity : Activity() {
             UiAgentPolicy.clearMessageSendPermit()
             if (!UiAgentPolicy.mayExecute(generation == uiAgentGeneration, false, System.currentTimeMillis(), null)) return
             onOutcome(message)
+            uiAgentActive = false
+            // X24: queue me agla kaam hai to turant shuru (reject kabhi nahi)
+            if (pendingOwnerTasks.isNotEmpty()) {
+                val nextGoal = pendingOwnerTasks.removeAt(0)
+                mainHandler.postDelayed({
+                    logControlAction("Queued task", "starting: $nextGoal", "ui-agent")
+                    startUiAgentTask(nextGoal, ownerMode(), settingsPrefs.getBoolean("chat_vision", false)) { msg ->
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                    }
+                }, 800L)
+            }
             val service = VyomAccessibilityService.current() ?: return
             if (!service.showAgentFinished(message)) service.hideAgentOverlay()
         }
@@ -2720,9 +2737,20 @@ class MainActivity : Activity() {
             finish("Accessibility overlay could not be shown. Task stopped.")
             return
         }
+        uiAgentActive = true
+
 
         fun nextStep() {
             if (generation != uiAgentGeneration) return
+            if (controlMode != "FULL") {
+                // X24 (owner: "Vyom full-screen kaam kare to mera bhi kaam ho"): popup/split me Vyom ruka rehta hai,
+                // owner phone use karta hai; timers freeze taaki wapas aane par grant expire na ho.
+                sessionGrantExpiresAt = System.currentTimeMillis() + 5 * 60 * 1000L
+                taskDeadlineMs = System.currentTimeMillis() + 3 * 60 * 1000L
+                updateProgress("POPUP MODE — Vyom ruka hai, tum phone use karo. FULL KARO bolo to aage badhunga.")
+                mainHandler.postDelayed({ nextStep() }, 1000L)
+                return
+            }
             if (!UiAgentPolicy.mayExecute(true, false, System.currentTimeMillis(), sessionGrantExpiresAt)) {
                 logControlAction("UI Agent session grant", "expired", "ui-agent")
                 finish("5-minute session grant expired. Task stopped.")
@@ -4010,6 +4038,207 @@ class MainActivity : Activity() {
         }
     }
 
+    // X24: screen-task lagta hai kya (queue lane ke liye)?
+    private fun looksLikeScreenTask(lower: String): Boolean {
+        val words = listOf("khol", "kholo", "open karo", "dhund", "dhoond", "search karo", "chalao", "play karo", "like karo", "bhejo", "scroll karo", "video chalao")
+        return words.any { lower.contains(it) }
+    }
+
+    // X24: QS-only tiles (airplane/dark/battery saver) agent task se — idle ho to turant, busy ho to queue.
+    private fun startOrQueueAgentGoal(goal: String, startedNote: String, queuedNote: String): String {
+        if (!uiAgentActive) {
+            startUiAgentTask(goal, ownerMode(), settingsPrefs.getBoolean("chat_vision", false)) { msg ->
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            }
+            return startedNote
+        }
+        pendingOwnerTasks.add(goal)
+        return queuedNote
+    }
+
+    // X24: launcher app ka package naam se (split launch ke liye)
+    private fun resolveLauncherPackage(name: String): Pair<String, String>? {
+        val n = name.trim().lowercase()
+        if (n.isBlank()) return null
+        val pm = packageManager
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = runCatching { pm.queryIntentActivities(launcher, 0) }.getOrDefault(emptyList())
+        val hit = apps.map { it to it.loadLabel(pm).toString() }
+            .map { (info, label) -> Triple(info.activityInfo.packageName, label, DeviceCommandConfig.similarityScore(n, label)) }
+            .filter { it.third >= DeviceCommandConfig.minimumAppMatchScore(n) }
+            .maxByOrNull { it.third } ?: return null
+        return hit.second to hit.first
+    }
+
+    // X24: app ko split-screen primary me kholna (fail ho to normal open)
+    private fun launchSplitPackage(pkg: String): Boolean {
+        val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return false
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val launched = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                val opts = android.app.ActivityOptions.makeBasic()
+                    .setLaunchWindowingMode(android.app.WindowConfiguration.WINDOWING_MODE_SPLIT_SCREEN_PRIMARY)
+                startActivity(intent, opts.toBundle())
+            } else {
+                startActivity(intent)
+            }
+            true
+        }.getOrDefault(false)
+        if (launched) return true
+        return runCatching { startActivity(intent); true }.getOrDefault(false)
+    }
+
+    // X24: control modes — FULL / POPUP / SPLIT (owner: "full screen leke kaam kare to pop up mode ya split karke app chun le")
+    private fun handleControlModePhrase(message: String, lower: String): String? {
+        val isFull = lower.contains("full screen karo") || lower.contains("wapas full") ||
+            lower.trim() == "full karo" || lower.startsWith("full karo ")
+        if (isFull) {
+            val was = controlMode
+            controlMode = "FULL"
+            VyomAccessibilityService.current()?.updateAgentProgress("FULL SCREEN — Vyom kaam resume kar raha hai")
+            return if (was == "FULL") "Pehle se hi full screen mode hai."
+            else "Full screen mode ON — Vyom aage badhega $was se wapas full par."
+        }
+        val isPopup = lower.contains("popup mode") || lower.contains("pop mode") || lower.contains("chhota mode") ||
+            lower.contains("screen chhota") || lower.contains("popup karo") || lower.contains("pop karo")
+        if (isPopup) {
+            controlMode = "POPUP"
+            VyomAccessibilityService.current()?.updateAgentProgress("POPUP MODE — tum phone use karo, FULL KARO bolo to resume")
+            return "Popup mode ON — Vyom ruka hai, tum apna kaam karo. Jab bolo FULL KARO, Vyom wahi se aage badhega."
+        }
+        val isReels = lower.contains("reels dekhna") || lower.contains("reels dikhao") || lower.contains("reels chalao") || lower.contains("reel chalao")
+        val isSplit = lower.contains("split screen") || lower.contains("split karo") || lower.contains("screen baant") || lower.contains("adha adha") || isReels
+        if (isSplit) {
+            val known = listOf(
+                "instagram" to "com.instagram.android", "insta" to "com.instagram.android",
+                "youtube" to "com.google.android.youtube",
+                "whatsapp" to "com.whatsapp", "telegram" to "org.telegram.messenger",
+                "chrome" to "com.android.chrome"
+            )
+            val named = known.firstOrNull { lower.contains(it.first) }
+            val pkg = when {
+                named != null -> named.second
+                isReels -> if (packageManager.getLaunchIntentForPackage("com.instagram.android") != null) "com.instagram.android" else "com.google.android.youtube"
+                else -> null
+            }
+            if (pkg == null) {
+                controlMode = "POPUP"
+                VyomAccessibilityService.current()?.updateAgentProgress("SPLIT MODE — app ka naam bolo")
+                return "Split mode ON kar diya — Vyom ruka hai. Kis app ko split me kholu? Naam bolo, jaise 'Instagram split karo'."
+            }
+            if (!AppAccessPolicy.isAllowed(this, pkg)) {
+                return "Ye app tumne MANA kiya hai ya ispar access band hai — isliye split me nahi khol raha. App access me allow karo to khul jayega."
+            }
+            controlMode = "POPUP"
+            val label = runCatching {
+                packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+            }.getOrDefault(pkg)
+            val ok = launchSplitPackage(pkg)
+            VyomAccessibilityService.current()?.updateAgentProgress("SPLIT — $label khula hai, tum use karo. FULL KARO bolo to Vyom resume.")
+            return if (ok) "Split screen me $label khol diya — Vyom popup pe ruka hai, tum apna kaam karo. FULL KARO bolte hi Vyom full-screen wapas aayega."
+            else "Split try kiya par $label split me nahi khul paya — Vyom popup mode pe ruka hai. FULL KARO bolo to resume karunga."
+        }
+        return null
+    }
+
+    // X24: saare Android settings voice/chat se — direct APIs turant, QS tiles agent task se, panels jahan Android roke.
+    private fun handleAndroidSettingsPhrase(message: String, lower: String): String? {
+        fun offWord() = lower.contains("off") || lower.contains("band karo") || lower.contains("band kar") || lower.contains("band ho")
+        // QS tiles (agent)
+        if (lower.contains("airplane") || lower.contains("flight mode")) {
+            val on = !offWord()
+            return startOrQueueAgentGoal(
+                "Quick Settings panel khol kar Airplane mode tile ${if (on) "ON" else "OFF"} karo. Tile na mile to panel band karke wapas aao.",
+                "Airplane mode ${if (on) "ON" else "OFF"} kar raha hoon — Quick Settings khol kar tile daba raha hoon.",
+                "Airplane mode kaam queue me lag gaya — pichhla khatam hote hi Quick Settings se kar dunga."
+            )
+        }
+        if (lower.contains("dark mode") || lower.contains("dark theme")) {
+            val on = !offWord()
+            return startOrQueueAgentGoal(
+                "Quick Settings panel khol kar Dark theme tile ${if (on) "ON" else "OFF"} karo. Tile na mile to panel band karke wapas aao.",
+                "Dark mode ${if (on) "ON" else "OFF"} kar raha hoon — Quick Settings khol raha hoon.",
+                "Dark mode kaam queue me lag gaya — pichhla khatam hote hi kar dunga."
+            )
+        }
+        if (lower.contains("battery saver")) {
+            val on = !offWord()
+            return startOrQueueAgentGoal(
+                "Quick Settings panel khol kar Battery Saver tile ${if (on) "ON" else "OFF"} karo. Tile na mile to panel band karke wapas aao.",
+                "Battery saver ${if (on) "ON" else "OFF"} kar raha hoon — Quick Settings khol raha hoon.",
+                "Battery saver kaam queue me lag gaya — pichhla khatam hote hi kar dunga."
+            )
+        }
+        // Panels
+        if (lower.contains("wifi")) {
+            return AndroidSettingsController.openWifiPanel(this) + if (uiAgentActive) " (Vyom apna kaam side me chalata rahega.)" else ""
+        }
+        if (lower.contains("bluetooth")) {
+            return AndroidSettingsController.openBluetoothPage(this) + if (uiAgentActive) " (Vyom apna kaam side me chalata rahega.)" else ""
+        }
+        if (lower.contains("mobile data")) {
+            return AndroidSettingsController.openMobileDataPanel(this) + if (uiAgentActive) " (Vyom apna kaam side me chalata rahega.)" else ""
+        }
+        // DND
+        if (lower.contains("dnd") || lower.contains("do not disturb")) {
+            return AndroidSettingsController.setDnd(this, !offWord())
+        }
+        // Ringer modes
+        if (lower.contains("silent")) {
+            return AndroidSettingsController.setRingerMode(this, if (offWord()) "normal" else "silent")
+        }
+        if (lower.contains("vibrate")) {
+            return AndroidSettingsController.setRingerMode(this, if (offWord()) "normal" else "vibrate")
+        }
+        if (lower.contains("ringtone on") || lower.contains("ring on karo")) {
+            return AndroidSettingsController.setRingerMode(this, "normal")
+        }
+        // Torch
+        if (lower.contains("torch") || lower.contains("flashlight")) {
+            return AndroidSettingsController.setTorch(this, !offWord())
+        }
+        // Auto-rotate
+        if (lower.contains("auto rotate") || lower.contains("autorotate") || lower.contains("screen rotate")) {
+            return AndroidSettingsController.setAutoRotate(this, !offWord())
+        }
+        // Lock screen / screenshot (accessibility global)
+        if (lower.contains("phone lock") || lower.contains("screen lock")) {
+            val ok = VyomAccessibilityService.current()?.global("lock_screen") ?: false
+            return if (ok) "Phone lock kar diya." else "Lock nahi ho paya — accessibility service ready nahi hai ya screen allowed nahi hai."
+        }
+        if (lower.contains("screenshot")) {
+            val ok = VyomAccessibilityService.current()?.global("screenshot") ?: false
+            return if (ok) "Screenshot le liya." else "Screenshot nahi ho paya — accessibility service ready nahi hai."
+        }
+        // Brightness
+        val brightPct = Regex("brightness\\s*(\\d{1,3})").find(lower)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        if (brightPct != null) return AndroidSettingsController.setBrightnessPercent(this, brightPct)
+        if (lower.contains("brightness")) {
+            return when {
+                lower.contains("full") || lower.contains("poori") -> AndroidSettingsController.setBrightnessPercent(this, 100)
+                lower.contains("badhao") || lower.contains("badha") || lower.contains("zyada") -> AndroidSettingsController.adjustBrightness(this, 15)
+                lower.contains("kam") || lower.contains("ghat") -> AndroidSettingsController.adjustBrightness(this, -15)
+                else -> null
+            }
+        }
+        // Volume
+        if (lower.contains("volume")) {
+            val stream = if (lower.contains("ringtone") || lower.contains("ring volume")) android.media.AudioManager.STREAM_RING else android.media.AudioManager.STREAM_MUSIC
+            val pct = Regex("volume\\s*(\\d{1,3})").find(lower)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            if (pct != null) return AndroidSettingsController.setVolumePercent(this, stream, pct)
+            return when {
+                lower.contains("aadha") -> AndroidSettingsController.setVolumePercent(this, stream, 50)
+                lower.contains("full") || lower.contains("poora") || lower.contains("pura") -> AndroidSettingsController.setVolumePercent(this, stream, 100)
+                lower.contains("mute") || lower.contains("band karo") || lower.contains("band kar do") -> AndroidSettingsController.mute(this, stream)
+                lower.contains("unmute") || lower.contains("kholo") || lower.contains("khol do") -> AndroidSettingsController.unmute(this, stream)
+                lower.contains("badhao") || lower.contains("badha") -> AndroidSettingsController.adjustVolume(this, stream, 1)
+                lower.contains("kam") || lower.contains("ghato") || lower.contains("ghata") -> AndroidSettingsController.adjustVolume(this, stream, -1)
+                else -> null
+            }
+        }
+        return null
+    }
+
     private fun showAppAccessPanel() {
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val regularApps = packageManager.queryIntentActivities(launcherIntent, 0)
@@ -4519,6 +4748,13 @@ class MainActivity : Activity() {
                 return "Call utha liya. Batao kya bolna hai usko — main apni voice me bol dunga."
             }
             return "Abhi koi call nahi baj rahi."
+        }
+        // X24: Android settings + control modes + multi-task queue (agent chal raha ho tab bhi)
+        handleAndroidSettingsPhrase(message, lower)?.let { return it }
+        handleControlModePhrase(message, lower)?.let { return it }
+        if (uiAgentActive && looksLikeScreenTask(lower)) {
+            pendingOwnerTasks.add(message.trim())
+            return "Kaam chal raha hai — ye kaam queue me laga diya (${pendingOwnerTasks.size} queued). Pichhla khatam hote hi karunga, reject nahi hoga."
         }
         if (!(lower.contains("voice") || lower.contains("awaz") || lower.contains("awaaz"))) return null
         val preset = when {

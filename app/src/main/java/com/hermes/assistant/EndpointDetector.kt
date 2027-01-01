@@ -8,7 +8,7 @@ package com.hermes.assistant
  *  - COMPLETE_TAIL verb (kholo/dikhao/karo/hai...) -> 500ms khamoshi par commit (instant feel)
  *  - vakya bindu/?/! par khatam -> 350ms (sabse tez); trailing comma -> adhoora hi samjho
  *  - INCOMPLETE_TAIL (aur/lekin/ki/ka/ke/ko/se/mein/par...) -> 2000ms tak wait (beech wala pause)
- *  - baaki -> 800ms default
+ *  - baaki -> 420ms default (X24: jawab jaldi)
  * Saath me partial 200ms se sthir ho (textStable) tabhi commit — badalte hue partial par nahi.
  * Min boli 250ms (khans/click drop), max utterance 15s (stuck mic se bachav).
  * isFinal (recognizer ne khud final diya) ho to 250ms khamoshi par turant commit.
@@ -17,8 +17,8 @@ package com.hermes.assistant
  */
 internal class EndpointDetector(
     private val minSpeechMs: Long = 250L,
-    private val defaultSilenceMs: Long = 550L, // X17: jawab jaldi
-    private val completeSilenceMs: Long = 450L,
+    private val defaultSilenceMs: Long = 420L, // X24: aur jaldi (pehle 550)
+    private val completeSilenceMs: Long = 380L, // X24
     private val incompleteSilenceMs: Long = 2000L,
     private val stableMs: Long = 200L,
     private val maxUtteranceMs: Long = 15_000L,

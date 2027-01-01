@@ -603,6 +603,8 @@ class VyomAccessibilityService : AccessibilityService() {
         "recents" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
         "notifications" -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
         "quick_settings" -> performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+        "screenshot" -> performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
+        "lock_screen" -> performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
         else -> false
         }
     }

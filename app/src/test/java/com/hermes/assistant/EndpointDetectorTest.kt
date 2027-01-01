@@ -17,12 +17,12 @@ class EndpointDetectorTest {
         return commit
     }
 
-    @Test fun completeVerbCommitsAfter500msSilence() {
+    @Test fun completeVerbCommitsFast380ms() {
         val d = EndpointDetector()
         feed(d, 0, 900, true, "YouTube kholo aur trending videos dikhao")
-        // tail = "dikhao" (complete verb) -> 500ms khamoshi par commit (aakhri speech frame 900)
-        assertFalse(feed(d, 1000, 1300, false, "YouTube kholo aur trending videos dikhao"))
-        assertTrue(feed(d, 1400, 1500, false, "YouTube kholo aur trending videos dikhao"))
+        // tail = "dikhao" (complete verb) -> 380ms khamoshi par commit (aakhri speech frame 900)
+        assertFalse(feed(d, 1000, 1200, false, "YouTube kholo aur trending videos dikhao"))
+        assertTrue(feed(d, 1300, 1400, false, "YouTube kholo aur trending videos dikhao"))
     }
 
     @Test fun incompleteEndingWaitsFull2000ms() {
@@ -32,11 +32,11 @@ class EndpointDetectorTest {
         assertTrue("2000ms khamoshi par pakka commit", feed(d, 2900, 3000, false, "YouTube kholo aur"))
     }
 
-    @Test fun defaultTailWaits550ms() {
+    @Test fun defaultTailWaits420ms() {
         val d = EndpointDetector()
         feed(d, 0, 900, true, "volume kam karo abhi")
-        assertFalse(feed(d, 1000, 1400, false, "volume kam karo abhi"))
-        assertTrue(feed(d, 1500, 1560, false, "volume kam karo abhi"))
+        assertFalse(feed(d, 1000, 1250, false, "volume kam karo abhi"))
+        assertTrue(feed(d, 1350, 1450, false, "volume kam karo abhi"))
     }
 
     @Test fun incompletePostpositionWaits() {
