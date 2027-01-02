@@ -774,6 +774,25 @@ class MainActivity : Activity() {
         }
         settingsContent.addView(voicePresetButton, LinearLayout.LayoutParams(-1, dp(44)))
         settingsContent.addView(Button(this).apply {
+            // X31: awaaz asal me chalti hai ya nahi — yahi button ground truth dega (wajah ke saath)
+            text = "🎙️ TEST AWAAZ — Madara bolegi"
+            contentDescription = "Test Vyom voice now"
+            setOnClickListener {
+                val provider = voiceProvider()
+                val ready = (provider as? SupertonicTtsProvider)?.isReady() ?: false
+                if (!ready) {
+                    if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = "❌ Test AWAAZ: pack ready nahi hai — " + provider.status()
+                    return@setOnClickListener
+                }
+                if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = "Test awaaz bol raha hoon… suno"
+                provider.speak("Main Vyom hoon. Ye Madara awaaz ka test hai. Awaaz sunai di to sab theek hai.", {
+                    if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = "✅ Test awaaz boli gayi — sunai di? (Na sunai de to screenshot bhejo, wajah status me dikhegi)"
+                }, { err ->
+                    if (::ttsConfigStatus.isInitialized) ttsConfigStatus.text = "❌ Test awaaz FAIL: $err"
+                })
+            }
+        }, LinearLayout.LayoutParams(-1, dp(44)))
+        settingsContent.addView(Button(this).apply {
             fun sttEngineLabel(): String = when (secureVoicePrefs().getString("stt_engine", "auto") ?: "auto") {
                 "whisper" -> "SUNNA ENGINE: WHISPER (OFFLINE, BEST HINDI)"
                 "cloud" -> "SUNNA ENGINE: ELEVENLABS CLOUD"
@@ -2789,7 +2808,7 @@ class MainActivity : Activity() {
                 ownScreen && rawTree.length() > 0 -> JSONArray().put(JSONObject().put("package", packageName))
                 else -> rawTree
             }
-            if (tree.length() == 0) {
+            if (tree.length() == 0 && (isSystemUi || planningObservation.foregroundPackage.isBlank())) {
                 val snapshot = currentControlCapabilitySnapshot()
                 val guidance = ControlCapabilityManifest.missingGuidance(snapshot).firstOrNull()
                 val appGuidance = if (planningObservation.foregroundPackage.isNotBlank() &&
@@ -2799,6 +2818,14 @@ class MainActivity : Activity() {
                 } else ""
                 finish((guidance ?: "Current screen is unavailable to Accessibility; no action taken.") + appGuidance)
                 return
+            }
+            if (tree.length() == 0) {
+                // X31 (owner screenshot: Termux khul kar turant band ho gaya): terminal-surface apps
+                // (Termux, games) accessibility tree nahi dete. Pehle yahi "screen unavailable" bol kar
+                // task maar deta tha. Ab khaali tree ke saath aage badho — neeche OCR capture (screenshot)
+                // terminal text padhega aur planner wahi se kaam karega. Sensitive-screen check OCR par bhi hai.
+                logControlAction("UI Agent screen observation", "empty-tree-vision-ocr-path", "ui-agent")
+                updateProgress("Ye screen accessibility se khaali hai — vision/OCR se padh raha hoon…")
             }
             val afterTreeObservation = service.screenObservation()
             if (!UiAgentPolicy.isTreeObservationFresh(

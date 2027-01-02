@@ -225,13 +225,43 @@ class SupertonicTtsProvider(
         return if (end != null && end.range.first in 1..700) t.substring(0, end.range.first).trim() else t.take(700)
     }
 
+    // X31: sherpa save() fail ho to khud 16-bit PCM WAV likho (ek failure-class khatam)
+    private fun writeWavManually(samples: FloatArray, sampleRate: Int, file: File): Boolean {
+        return try {
+            val pcm = ByteArray(samples.size * 2)
+            for (i in samples.indices) {
+                val v = (samples[i].coerceIn(-1f, 1f) * 32767f).toInt()
+                pcm[i * 2] = (v and 0xFF).toByte()
+                pcm[i * 2 + 1] = ((v shr 8) and 0xFF).toByte()
+            }
+            val header = ByteArray(44)
+            fun putAscii(off: Int, s: String) { for (i in s.indices) header[off + i] = s[i].code.toByte() }
+            fun putInt(off: Int, v: Int) {
+                header[off] = (v and 0xFF).toByte(); header[off + 1] = ((v shr 8) and 0xFF).toByte()
+                header[off + 2] = ((v shr 16) and 0xFF).toByte(); header[off + 3] = ((v shr 24) and 0xFF).toByte()
+            }
+            fun putShort(off: Int, v: Int) { header[off] = (v and 0xFF).toByte(); header[off + 1] = ((v shr 8) and 0xFF).toByte() }
+            putAscii(0, "RIFF"); putInt(4, 36 + pcm.size); putAscii(8, "WAVE"); putAscii(12, "fmt ")
+            putInt(16, 16); putShort(20, 1); putShort(22, 1); putInt(24, sampleRate)
+            putInt(28, sampleRate * 2); putShort(32, 2); putShort(34, 16)
+            putAscii(36, "data"); putInt(40, pcm.size)
+            file.outputStream().use { it.write(header); it.write(pcm) }
+            true
+        } catch (e: Exception) {
+            lastTtsError = "wav manual write fail: ${e.message}"
+            false
+        }
+    }
+
     private fun generateToWav(segment: String): File? {
         return try {
             if (!isReady()) return null
             val audio = ensureEngine().generateWithConfig(segment, com.k2fsa.sherpa.onnx.GenerationConfig(sid = 0, speed = speedFactor))
             if (audio.samples.isEmpty()) { lastTtsError = "engine ne khaali audio diya"; return null }
             val f = File(context.cacheDir, "vyom-supertonic-" + System.nanoTime() + ".wav")
-            if (!audio.save(f.absolutePath)) { f.delete(); lastTtsError = "wav save fail"; return null }
+            if (!audio.save(f.absolutePath)) {
+                if (!writeWavManually(audio.samples, audio.sampleRate, f)) { f.delete(); lastTtsError = "wav save+manual fail"; return null }
+            }
             lastTtsError = ""
             f
         } catch (e: Exception) {
