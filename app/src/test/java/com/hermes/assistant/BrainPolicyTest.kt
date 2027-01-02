@@ -97,4 +97,16 @@ class BrainPolicyTest {
         assertTrue(v.permitStep("send", false))
         assertFalse(v.permitStep("send", false))
     }
+
+    // X32: DONE evidence = asal end-state label, sirf app khulna nahi (Claude section 4).
+    @Test fun evidencedCompletionNeedsEndStateLabel() {
+        val v = GoalVerifier()
+        val goal = "YouTube pe lofi search karke pehla video like karo"
+        val pkg = apps.first().first
+        assertTrue(v.matchesWithEvidence(goal, pkg, apps, listOf("Liked"), "Liked", 4))
+        assertFalse(v.matchesWithEvidence(goal, pkg, apps, listOf("Like"), "Like", 4))
+        assertFalse(v.matchesWithEvidence(goal, pkg, apps, listOf("YouTube"), "YouTube", 1))
+        assertTrue(v.matchesWithEvidence(goal, pkg, apps, listOf("Search results for lofi"), "Search results for lofi", 3))
+        assertFalse(v.matchesWithEvidence("Send message", pkg, apps, listOf("Send"), "Send", 5))
+    }
 }

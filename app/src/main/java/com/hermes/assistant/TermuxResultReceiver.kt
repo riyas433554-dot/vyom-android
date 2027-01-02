@@ -24,7 +24,7 @@ class TermuxResultReceiver : BroadcastReceiver() {
     companion object {
         private val waiting = ConcurrentHashMap<String, CompletableFuture<Bundle>>()
 
-        internal fun run(context: Context, command: Intent): String {
+        internal fun run(context: Context, command: Intent, timeoutSec: Int = 35): String { // X32: lambe/opt-in timeout caller tay karega
             val id = UUID.randomUUID().toString()
             val flags = PendingIntent.FLAG_ONE_SHOT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
             val callback = PendingIntent.getBroadcast(context, 0,
@@ -34,7 +34,7 @@ class TermuxResultReceiver : BroadcastReceiver() {
             try {
                 command.putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", callback)
                 check(context.startService(command) != null) { "Termux command service unavailable" }
-                val result = future.get(35, TimeUnit.SECONDS)
+                val result = future.get(timeoutSec.coerceIn(5, 180).toLong(), TimeUnit.SECONDS)
                 val code = result.getInt("exitCode", -1)
                 val err = result.getInt("err", 0)
                 val output = listOf("stdout", "stderr", "errmsg").joinToString("\n") { key ->

@@ -313,14 +313,20 @@ internal class GoalVerifier {
         return true
     }
 
+    /** Goal me "open app" ke aage ka kaam hai? (like/search/send/play...) — X22 se; X32 me evidence rules ke liye naam diya. */
+    fun isBeyondOpenGoal(goal: String): Boolean {
+        val g = goal.lowercase()
+        val hinglishBeyond = listOf("like kar", "like karo", "like dabao", "subscribe", "search karo", "dhoondho", "play karo", "play kar", "chalao", "bajao", "send karo", "send kar", "bhej de", "bhejo", "message bhejo", "call karo", "comment karo", "follow karo", "download karo", "share karo", "greeting")
+        val englishBeyond = Regex("(?i)\\b(like|subscribe|send|share|follow|download|comment)\\b").containsMatchIn(goal)
+        return hinglishBeyond.any { g.contains(it) } || englishBeyond
+    }
+
     fun matches(goal: String, foreground: String, apps: List<Pair<String, String>>, labels: List<String>): Boolean {
         if (foreground.isBlank()) return false
         // X22: sirf app foreground me hona completion nahi hai jab goal me uske aage ka kaam ho
         // (like/search/play/send/call...) — pehle yahi shortcut YouTube khulte hi "Verified" de deta tha.
         val g = goal.lowercase()
-        val hinglishBeyond = listOf("like kar", "like karo", "like dabao", "subscribe", "search karo", "dhoondho", "play karo", "play kar", "chalao", "bajao", "send karo", "send kar", "bhej de", "bhejo", "message bhejo", "call karo", "comment karo", "follow karo", "download karo", "share karo", "greeting")
-        val englishBeyond = Regex("(?i)\\b(like|subscribe|send|share|follow|download|comment)\\b").containsMatchIn(goal)
-        val beyondOpen = hinglishBeyond.any { g.contains(it) } || englishBeyond
+        val beyondOpen = isBeyondOpenGoal(goal)
         if (!beyondOpen && BrainPolicy.fastPackage(goal, apps) == foreground) return true
         val match = Regex("""(?i)(?:open (.+?) and search|search (.+?)) for (.+)""").matchEntire(goal)
         if (match != null) {
@@ -334,5 +340,19 @@ internal class GoalVerifier {
         if (g.contains("like") && ls.any { val t = it.trim(); t == "liked" || t == "unlike" || t.startsWith("liked") }) return true
         if (g.contains("subscribe") && ls.any { it.contains("subscribed") || it.contains("unsubscribe") }) return true
         return false
+    }
+
+    /**
+     * X32 (Claude §4: code verifier, planner nahi, DONE tay kare): planner ka completion_evidence
+     * asal visible label me dikhe tabhi pass. Kam se kam 2 dispatched steps (open + asal action)
+     * ho chuke hon, aur evidence sirf action-button ka naam ("Send"/"Like") na ho — wo to action
+     * se pehle bhi dikhta hai, wahi jhootha "done" banta tha.
+     */
+    fun matchesWithEvidence(goal: String, foreground: String, apps: List<Pair<String, String>>, labels: List<String>, evidence: String, completedSteps: Int): Boolean {
+        if (matches(goal, foreground, apps, labels)) return true
+        val ev = evidence.trim().lowercase()
+        if (ev.length < 2 || completedSteps < 2) return false
+        if (ev in setOf("send", "like", "subscribe", "call", "follow", "share", "download", "play", "search", "ok", "yes", "allow", "confirm", "cancel", "back", "next", "menu", "home")) return false
+        return labels.any { val t = it.trim(); t.equals(ev, true) || t.lowercase().contains(ev) }
     }
 }

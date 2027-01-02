@@ -31,7 +31,7 @@ internal data class AgentScreen(val window: String, val nodes: Map<Int, String>,
                     }
                 }
                 for (field in listOf("text", "description", "hint")) {
-                    val label = row.optString(field).trim().replace('\n', ' ').take(120)
+                    val label = row.optString(field).trim().replace('\n', ' ').take(if (field == "hint") 120 else 1000) // X32: terminal text bhi planner tak (pehle 120 par kat jata tha)
                     if (label.isNotBlank() && !label.startsWith("[REDACTED")) labels.getOrPut(owner) { linkedSetOf() }.add(label)
                 }
             }
@@ -39,7 +39,7 @@ internal data class AgentScreen(val window: String, val nodes: Map<Int, String>,
             for ((id, row) in rows) {
                 if (id < 0 || (id !in active && id !in labels)) continue
                 val role = row.optString("class").substringAfterLast('.').take(32)
-                val label = labels[id].orEmpty().joinToString(" ").take(160)
+                val label = labels[id].orEmpty().joinToString(" ").take(1500) // X32: pehle 160 — terminal-ek-line screen gayab
                 nodes[id] = "$role ${if (id in active) "*" else ""}\"$label\""
             }
             return AgentScreen(window, nodes, active.size)
@@ -108,5 +108,10 @@ internal class AgentPlanner(val goal: String) {
 
     fun verifyOutcome(foreground: String, apps: List<Pair<String,String>>, labels: List<String>): Boolean =
         !denied && (verifier.matches(goal, foreground, apps, labels) ||
+            (foreground == AppAccessPolicy.SYSTEM_UI_PACKAGE && UiAgentPolicy.isSystemUiGoalVerified(labels, goal)))
+
+    /** X32: planner ka completion_evidence asal visible label me dikhe tabhi DONE maano (code verifier decisive). */
+    fun verifyOutcomeEvidenced(foreground: String, apps: List<Pair<String,String>>, labels: List<String>, evidence: String, completedSteps: Int): Boolean =
+        !denied && (verifier.matchesWithEvidence(goal, foreground, apps, labels, evidence, completedSteps) ||
             (foreground == AppAccessPolicy.SYSTEM_UI_PACKAGE && UiAgentPolicy.isSystemUiGoalVerified(labels, goal)))
 }

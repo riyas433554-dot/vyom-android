@@ -27,21 +27,44 @@ Rules:
     }
     fun tools() = JSONArray().put(tool("act", operations.joinToString(),
         listOf("action", "target", "text", "direction", "from_anchor", "to_anchor") + numbers, listOf("action")))
-        .put(tool("verify_outcome", "Ask the local critic to check the original request against the latest observation.", emptyList(), emptyList()))
+        .put(tool("verify_outcome", "Ask the local critic to check the original request against the latest observation. Pass completion_evidence = the exact visible end-state label text (sent message text, Liked, Subscribed, on-screen heading).", listOf("completion_evidence"), emptyList()))
 
     fun parse(response: JSONObject): JSONObject {
-        val choice = response.getJSONArray("choices").getJSONObject(0)
-        val calls = choice.getJSONObject("message").getJSONArray("tool_calls")
-        require(choice.optString("finish_reason") == "tool_calls" && calls.length() == 1)
-        val call = calls.getJSONObject(0)
-        require(call.getString("type") == "function")
-        val fn = call.getJSONObject("function")
-        val args = JSONObject(fn.getString("arguments"))
-        when (fn.getString("name")) {
-            "verify_outcome" -> { require(args.length() == 0); args.put("action", "verify_outcome") }
-            "act" -> require(args.getString("action") in operations)
+        val message = response.getJSONArray("choices").getJSONObject(0).getJSONObject("message")
+        val calls = message.optJSONArray("tool_calls")
+        // X32 (Claude B1): finish_reason par sakht require hatao — pehla function call hi kaafi hai
+        // (VL models kabhi "stop" finish_reason ke saath bhi sahi tool call dete hain).
+        if (calls != null && calls.length() > 0) {
+            for (i in 0 until calls.length()) {
+                val call = calls.getJSONObject(i)
+                if (call.optString("type") != "function") continue
+                val fn = call.getJSONObject("function")
+                return validatedArgs(fn.getString("name"), JSONObject(fn.getString("arguments")))
+            }
+            error("Unexpected UI tool")
+        }
+        // X32 repair: model ne tool ke bajaye plain text me JSON action diya ho to wahi parse karo —
+        // pehle yahi "tool JSON chat text me dikha, task band" wala fail tha.
+        val content = message.optString("content", "")
+        val start = content.indexOf('{')
+        val end = content.lastIndexOf('}')
+        require(start >= 0 && end > start) { "No tool call in planner reply" }
+        return validatedArgs("raw", JSONObject(content.substring(start, end + 1)))
+    }
+
+    private fun validatedArgs(name: String, args: JSONObject): JSONObject {
+        fun evidenceOf(a: JSONObject): String =
+            a.optString("completion_evidence").ifBlank { a.optString("evidence") }
+        return when (name) {
+            "verify_outcome" -> args.put("completion_evidence", evidenceOf(args)).put("action", "verify_outcome")
+            "act" -> { require(args.getString("action") in operations); args }
+            "raw" -> {
+                when (args.optString("action")) {
+                    "verify_outcome", "done" -> args.put("completion_evidence", evidenceOf(args)).put("action", "verify_outcome")
+                    else -> { require(args.optString("action") in operations) { "Unknown UI action" }; args }
+                }
+            }
             else -> error("Unexpected UI tool")
         }
-        return args
     }
 }

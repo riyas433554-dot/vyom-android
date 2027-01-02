@@ -2668,6 +2668,11 @@ class MainActivity : Activity() {
         var taskDeadlineMs = System.currentTimeMillis() + 4 * 60 * 1000L // X28: 3 -> 4 min (X24: POPUP me freeze)
         var lastScreenSig: String? = null // X3: no-change streak — 3 steps screen na badle to ruk jao
         var unchangedStreak = 0
+        // X32: launch/settle intezaar (step NAHI ginta) + pichhla dispatched action
+        var pendingOpenPackage = ""
+        var openWaitRetries = 0
+        var observationRetries = 0
+        var lastDispatchedKind: UiAgentPolicy.Kind? = null
         logControlAction("UI Agent task", "started; mode=${confirmationMode.name}", "ui-agent")
         if (sessionGrantExpiresAt != null) logControlAction("UI Agent session grant", "granted for up to 5 minutes / 30 steps (X28)", "ui-agent")
         val capabilitySnapshot = currentControlCapabilitySnapshot()
@@ -2808,6 +2813,34 @@ class MainActivity : Activity() {
                 ownScreen && rawTree.length() > 0 -> JSONArray().put(JSONObject().put("package", packageName))
                 else -> rawTree
             }
+            // X32 (Claude A1: observeStable): OPEN_APP ke baad nayi app foreground hone tak ruk jao —
+            // step na gino, streak na badhao. Pehle yahi race = "screen unavailable" / 3-step finish.
+            if (pendingOpenPackage.isNotBlank()) {
+                if (planningObservation.foregroundPackage == pendingOpenPackage) {
+                    pendingOpenPackage = ""
+                    openWaitRetries = 0
+                } else if (openWaitRetries < 6) {
+                    openWaitRetries++
+                    updateProgress("App khul raha hai — screen settle hone ka ruk raha hoon…")
+                    mainHandler.postDelayed({ nextStep() }, 300L)
+                    return
+                } else {
+                    logControlAction("UI Agent screen observation", "open-app-wait-expired foreground=${planningObservation.foregroundPackage} wanted=$pendingOpenPackage", "ui-agent")
+                    pendingOpenPackage = ""
+                    openWaitRetries = 0
+                }
+            }
+            if (tree.length() == 0 && !isSystemUi) {
+                if (observationRetries < 5) {
+                    observationRetries++
+                    updateProgress("Screen settle ho rahi hai — dobara dekh raha hoon…")
+                    mainHandler.postDelayed({ nextStep() }, 350L)
+                    return
+                }
+                // X32: 5 retries ke baad bhi khaali = asli canvas/terminal app — neeche X31 OCR rasta chalega.
+            } else {
+                observationRetries = 0
+            }
             if (tree.length() == 0 && (isSystemUi || planningObservation.foregroundPackage.isBlank())) {
                 val snapshot = currentControlCapabilitySnapshot()
                 val guidance = ControlCapabilityManifest.missingGuidance(snapshot).firstOrNull()
@@ -2843,7 +2876,10 @@ class MainActivity : Activity() {
             updateProgress("Observing screen • step " + (completedSteps + 1) + "/30")
             val screen = AgentScreen.prune("${planningObservation.foregroundPackage}:${planningObservation.foregroundEpoch}", tree)
             val screenSig = planningObservation.foregroundPackage + "|" + screen.nodes.values.hashCode()
-            if (screenSig == lastScreenSig) {
+            if (screenSig == lastScreenSig && lastDispatchedKind == UiAgentPolicy.Kind.WAIT) {
+                // X32: WAIT ka matlab hi hai "screen badlegi, ruk jao" — streak mat badhao warna
+                // loading app par 3 WAIT me hi task mar jata tha.
+            } else if (screenSig == lastScreenSig) {
                 unchangedStreak++
                 if (unchangedStreak >= 3) {
                     finish("Screen 3 steps se bilkul nahi badli — loop tod diya. Goal thoda saaf likh kar dobara try karo.")
@@ -2985,7 +3021,7 @@ class MainActivity : Activity() {
                                 verifyInstalledPlayStoreApp(goal) else null
                             val outcome = when {
                                 installed != null -> "Installation verified: $installed"
-                                planner.verifyOutcome(foreground, allowedApps, labels) -> "Verified: requested goal observed in $foreground."
+                                planner.verifyOutcomeEvidenced(foreground, allowedApps, labels + ocrTargets.map { it.text }, act.completionEvidence, completedSteps) -> "Verified: requested goal observed in $foreground." // X32: evidence = asal end-state label
                                 else -> null
                             }
                             if (outcome != null) {
@@ -3038,6 +3074,7 @@ class MainActivity : Activity() {
                             )
                         )
                         val verdict = UiAgentPolicy.forOwner(validated, preparedAction, autonomy, visibleNodes, goal)
+                        logControlAction("UI Agent step", "step=${completedSteps + 1} kind=${preparedAction.kind} verdict=$verdict pkg=$observedPackage hash=${screen.hash.take(10)}", "ui-agent") // X32 trace
                         val repeatable = preparedAction.kind in setOf(UiAgentPolicy.Kind.SCROLL, UiAgentPolicy.Kind.SCROLL_UNTIL_FOUND,
                             UiAgentPolicy.Kind.WAIT, UiAgentPolicy.Kind.OPEN_APP)
                         val signature = when (preparedAction.kind) {
@@ -3064,7 +3101,16 @@ class MainActivity : Activity() {
                                 return@runOnUiThread
                             }
                             if (!planner.verifier.permitStep(signature, repeatable)) {
-                                finish("Unverified: repeat blocked or retry budget exhausted.")
+                                // X32 (Claude §4: attempts -> replan, seedha finish nahi): wahi step
+                                // dobara allowed nahi — planner ko failed_attempts feedback ke saath
+                                // doosra rasta plan karne do (stale-replan budget bounded hai).
+                                logControlAction(UiAgentPolicy.auditLabel(preparedAction), "repeat-blocked-replan", "ui-agent")
+                                if (uiAgentTryStaleReplan()) {
+                                    updateProgress("Wahi step dobara nahi kar raha — doosra rasta plan kar raha hoon…")
+                                    mainHandler.post { nextStep() }
+                                } else {
+                                    finish("Unverified: repeat blocked or retry budget exhausted.")
+                                }
                                 return@runOnUiThread
                             }
                         }
@@ -3100,7 +3146,7 @@ class MainActivity : Activity() {
                                         if (preparedAction.kind == UiAgentPolicy.Kind.TYPE_TEXT) UiAgentPolicy.grantMessageSendPermit(observedPackage)
                                         if (service.showAgentProgress("Confirmed • executing action…", ::stopAgent)) {
                                             performUiAgentAction(preparedAction, goal, generation, completedSteps, sessionGrantExpiresAt,
-                                                { completedSteps++ }, ::updateProgress, ::nextStep, ::finish)
+                                                { completedSteps++; lastDispatchedKind = preparedAction.kind; if (preparedAction.kind == UiAgentPolicy.Kind.OPEN_APP) pendingOpenPackage = preparedAction.target }, ::updateProgress, ::nextStep, ::finish) // X32
                                         } else {
                                             finish("STOP overlay unavailable. Action was not executed.")
                                         }
@@ -3151,7 +3197,7 @@ class MainActivity : Activity() {
                                     updateProgress("Searching for ${preparedAction.target.take(60)} • scroll ${attempts + 1}/${preparedAction.maxScrolls}")
                                 }
                                 performUiAgentAction(preparedAction, goal, generation, completedSteps, sessionGrantExpiresAt,
-                                    { completedSteps++ }, ::updateProgress, ::nextStep, ::finish)
+                                    { completedSteps++; lastDispatchedKind = preparedAction.kind; if (preparedAction.kind == UiAgentPolicy.Kind.OPEN_APP) pendingOpenPackage = preparedAction.target }, ::updateProgress, ::nextStep, ::finish) // X32
                             }
                         }
                     }
@@ -4309,7 +4355,13 @@ class MainActivity : Activity() {
 
     // X27 (owner: "Vyom ko autopolis complete karne ke liye capable karo"): Termux bridge —
     // Vyom bolne par Termux commands background me chala sakta hai (owner ke phone par uske haath bankar).
-    private fun handleTermuxPhrase(message: String, lower: String): String? {
+    // X32 (Claude diagnosis section 3): pehle ye sirf fire-and-forget tha — "chala diya" bol deta tha,
+    // output kabhi wapas aata hi nahi tha. Ab har command RUN_COMMAND + PendingIntent result se asal
+    // stdout/exit-code ke saath wapas aata hai; timeout = FAILURE, kabhi success nahi. Lambe jobs
+    // (autopolis build/check) nohup + log-file + poll se chalte hain taaki ek voice turn 90s watchdog
+    // ke andar rahe. Ye saare functions BLOCKING hain — sirf io thread se call karo (sendMessage X32).
+    private fun termuxVoiceCommand(message: String): String? {
+        val lower = message.lowercase()
         val known = when {
             lower.contains("autopolis check") || lower.contains("pipeline check") ->
                 "cd ~/autopolis-royal-v3 && node scripts/roblox-pipeline.mjs check"
@@ -4321,34 +4373,116 @@ class MainActivity : Activity() {
         }
         val generic = Regex("(?:termux me|termux mein)\\s+(.+?)\\s+(?:chalao|chala do|run karo)", RegexOption.IGNORE_CASE)
             .find(message)?.groupValues?.getOrNull(1)?.trim()?.trim(':', ',', '-')
-        val cmd = known ?: generic
-        if (cmd.isNullOrBlank()) return null
-        return runTermuxCommand(cmd)
+        return known ?: generic
     }
 
+    private fun termuxJobStatusAsked(message: String): Boolean {
+        val lower = message.lowercase()
+        return lower.contains("job status") || lower.contains("termux job") ||
+            lower.contains("build ka status") || lower.contains("autopolis chal raha hai kya") ||
+            lower.contains("job kahan tak") || lower.contains("job kaha tak")
+    }
+
+    private fun termuxBashIntent(cmd: String): Intent =
+        Intent("com.termux.RUN_COMMAND")
+            .setClassName("com.termux", "com.termux.app.RunCommandService")
+            .putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
+            .putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-lc", cmd))
+            .putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
+            .putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
+
+    private fun termuxRunOnce(cmd: String, timeoutSec: Int): String =
+        TermuxResultReceiver.run(this, termuxBashIntent(cmd), timeoutSec)
+
+    private fun termuxSetupHint(): String =
+        "Termux output nahi mila. Setup check karo: (1) Vyom App info > Permissions > Additional permissions me RUN_COMMAND allow karo. " +
+            "(2) Termux me chalao: echo allow-external-apps=true >> ~/.termux/termux.properties — phir Termux band karke kholo. " +
+            "(3) Vyom aur Termux dono ko Battery optimization se exempt karo."
+
     private fun runTermuxCommand(cmd: String): String {
-        val danger = listOf("rm -rf /", "rm -rf ~", "mkfs", "dd if=", ":(){", "pm uninstall", "reboot", ">/dev/block", "chmod -r 000")
-        if (danger.any { cmd.lowercase().contains(it) }) {
-            return "Ye command dangerous hai, nahi chala raha: $cmd"
+        val clean = cmd.trim()
+        val danger = listOf("rm -rf /", "rm -rf ~", "rm -rf .", "mkfs", "dd if=", ":(){", "pm uninstall", "reboot", "poweroff", "shutdown", ">/dev/block", "chmod -r 000")
+        if (clean.isBlank() || clean.length > 500 || clean.contains("\n") || danger.any { clean.lowercase().contains(it) }) {
+            return "Ye command dangerous/allow nahi hai, nahi chala raha: $clean"
         }
         val installed = runCatching { packageManager.getPackageInfo("com.termux", 0); true }.getOrDefault(false)
         if (!installed) {
-            return "Termux phone par install nahi hai. Pehle Termux install karo (F-Droid ya GitHub se), phir chalega: $cmd"
+            return "Termux phone par install nahi hai. Pehle Termux install karo (F-Droid ya GitHub se), phir chalega: $clean"
         }
-        val intent = Intent("com.termux.RUN_COMMAND")
-            .setClassName("com.termux", "com.termux.app.RunCommandService")
-            .putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
-            .putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-c", cmd))
-            .putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
-            .putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
-        val ok = runCatching { startService(intent); true }.getOrDefault(false)
-        logControlAction("Termux command", if (ok) "launched" else "launch-failed", "termux")
-        return if (ok) {
-            "Termux me command chala diya: $cmd\nOutput dekhne ke liye Termux kholo — ya bolo 'screen padh kar batao' to main padh dunga."
-        } else {
-            runCatching { packageManager.getLaunchIntentForPackage("com.termux")?.let { startActivity(it) } }
-            "Background run nahi ho paya, Termux khol diya hai — command wahan chalao: $cmd"
+        val longJob = clean.contains("roblox-pipeline.mjs build") || clean.contains("roblox-pipeline.mjs check")
+        return try {
+            if (longJob) runTermuxJob(clean) else termuxRunOnce(clean, 60)
+        } catch (e: Exception) {
+            logControlAction("Termux command", "failed: ${e.message?.take(80)}", "termux")
+            "Termux command fail ho gayi (output nahi mila — iska matlab ye NAHI ki command chal gayi).\n" + termuxSetupHint()
         }
+    }
+
+    /** Lambe jobs: nohup + log file, phir ~65s tak poll (Claude section 3). Khatam ho to asal output + exit code. */
+    private fun runTermuxJob(cmd: String): String {
+        val escaped = cmd.replace("'", "'\\''")
+        val wrapper = "mkdir -p ~/vyom && : > ~/vyom/last-job.log && nohup bash -c '$escaped; echo __VYOM_DONE__:${'$'}? >> ~/vyom/last-job.log' >> ~/vyom/last-job.log 2>&1 & echo JOB_STARTED"
+        val started = termuxRunOnce(wrapper, 25)
+        if (!started.contains("JOB_STARTED")) {
+            logControlAction("Termux job", "start-unconfirmed", "termux")
+        }
+        val deadline = System.currentTimeMillis() + 65_000L
+        var lastOut = ""
+        while (System.currentTimeMillis() < deadline) {
+            Thread.sleep(5_000L)
+            val poll = try { termuxRunOnce("tail -c 3500 ~/vyom/last-job.log 2>/dev/null", 10) } catch (_: Exception) { "" }
+            if (poll.isNotBlank()) lastOut = poll
+            val done = Regex("__VYOM_DONE__:(\\d+)").find(lastOut)
+            if (done != null) {
+                val code = done.groupValues[1]
+                val body = lastOut.substringAfter("stdout:").substringBefore("__VYOM_DONE__").trim()
+                logControlAction("Termux job", "done exit=$code", "termux")
+                return ("Termux job khatam (exit=$code): $cmd\n$body").take(4000)
+            }
+        }
+        logControlAction("Termux job", "still-running-after-poll", "termux")
+        val tail = lastOut.substringAfter("stdout:", "").trim().takeLast(1200)
+        return "Termux job abhi chal raha hai: $cmd\nAakhri output:\n$tail\nProgress check karne ke liye bolo 'job status batao'."
+    }
+
+    private fun runTermuxJobStatus(): String {
+        val installed = runCatching { packageManager.getPackageInfo("com.termux", 0); true }.getOrDefault(false)
+        if (!installed) return "Termux phone par install nahi hai — job status nahi mil payega."
+        return try {
+            val out = termuxRunOnce("tail -c 3500 ~/vyom/last-job.log 2>/dev/null || echo vyom-job-log-nahi-hai", 30)
+            val body = out.substringAfter("stdout:", out).trim().take(3500)
+            "Termux job status — aakhiri log:\n$body"
+        } catch (e: Exception) {
+            logControlAction("Termux job status", "failed: ${e.message?.take(80)}", "termux")
+            "Job log nahi mil paya (Termux output nahi aaya).\n" + termuxSetupHint()
+        }
+    }
+
+    // X32 (Claude test #8): "screen par kya likha hai batao" — accessibility text seedha jawab hai,
+    // UI-agent loop ki zaroorat nahi. Termux ka TerminalView apna text contentDescription me deta hai.
+    private fun handleScreenReadPhrase(message: String, lower: String): String? {
+        val wantsRead = (lower.contains("screen") &&
+            (lower.contains("padh") || lower.contains("kya likha") || lower.contains("kya dikh") || lower.contains("batao kya hai"))) ||
+            lower.contains("terminal par kya") || lower.contains("terminal pe kya")
+        if (!wantsRead) return null
+        if (stopped) return "STOP CONTROL ON hai — screen nahi padhunga. Control resume karke bolo."
+        val service = VyomAccessibilityService.current()
+            ?: return "Accessibility service band hai — Settings > Accessibility me Vyom ON karo, phir screen padh paunga."
+        val fg = service.screenObservation().foregroundPackage
+        if (!AppAccessPolicy.isAllowed(this, fg)) {
+            return "Ye app ($fg) App access me OFF/mana hai — iski screen nahi padhunga."
+        }
+        val sample = service.visibleTextSample()
+        if (sample.isNullOrBlank()) {
+            return "Is screen ($fg) par accessibility text nahi mila — ye canvas/terminal surface ho sakta hai. Screenshot OCR se padhne ke liye UI task do (jaise: 'screen dekh kar START dabao')."
+        }
+        if (ScreenSight.isLockScreenText(sample) || sample.contains("[password]")) {
+            return "Ye lock/credential screen lagti hai — iska content nahi bataunga."
+        }
+        val lines = sample.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val text = lines.joinToString("\n").takeLast(2600)
+        logControlAction("Screen read", "chars=${text.length} pkg=$fg", "screen")
+        return "Screen ($fg) par ye dikh raha hai:\n$text"
     }
 
     private fun showAppAccessPanel() {
@@ -4864,7 +4998,7 @@ class MainActivity : Activity() {
         // X24: Android settings + control modes + multi-task queue (agent chal raha ho tab bhi)
         handleAndroidSettingsPhrase(message, lower)?.let { return it }
         handleControlModePhrase(message, lower)?.let { return it }
-        handleTermuxPhrase(message, lower)?.let { return it } // X27
+        handleScreenReadPhrase(message, lower)?.let { return it } // X32: screen-read seedha jawab — Termux commands sendMessage intercept se async (io) chalte hain
         if (uiAgentActive && looksLikeScreenTask(lower)) {
             pendingOwnerTasks.add(message.trim())
             return "Kaam chal raha hai — ye kaam queue me laga diya (${pendingOwnerTasks.size} queued). Pichhla khatam hote hi karunga, reject nahi hoga."
@@ -4946,7 +5080,13 @@ class MainActivity : Activity() {
     }
 
     private fun showDiagnosticsScreen() {
-        VyomDiagnosticsScreen(this, { sendTrace.toList() }, BrainTools.HELP) { done ->
+        // X32 (Claude Day 1): installed build + asal TTS engine + accessibility ground truth screen par —
+        // purana build chal raha ho to owner khud dekh lega ki naye fix usme hain hi nahi.
+        val identity = "VYOM BUILD v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE}, commit ${BuildConfig.GIT_COMMIT_SHORT})\n" +
+            "TTS: " + voiceProvider().status() + "\n" +
+            "Accessibility: " + (if (VyomAccessibilityService.current() == null) "BAND" else "CHALU") +
+            " foreground=" + (VyomAccessibilityService.current()?.screenObservation()?.foregroundPackage.orEmpty()) + "\n\n"
+        VyomDiagnosticsScreen(this, { sendTrace.toList() }, identity + BrainTools.HELP) { done ->
             val client = NvidiaBrain(nvidiaApiKeyInput.text.toString().trim(), nvidiaConfig)
             io.execute {
                 val report = client.probe(BrainPolicy.ULTRA, false) + "\n" + client.probe(BrainPolicy.SUPER, true)
@@ -6627,6 +6767,29 @@ class MainActivity : Activity() {
             chatInput.setText("")
             item.state = "done"; item.reply = note
             persistChatMessages(); renderChatMessages()
+            return
+        }
+        // X32 (Claude section 3): Termux commands + job status — asal output ke saath, background
+        // thread par. handleSelfSettingPhrase main thread par chalta hai; wahan block karna ANR hota.
+        if (consumed == null && (termuxJobStatusAsked(message) || termuxVoiceCommand(message) != null)) {
+            val jobStatus = termuxJobStatusAsked(message)
+            val tcmd = if (jobStatus) null else termuxVoiceCommand(message)
+            item.state = "running"
+            persistChatMessages(); renderChatMessages()
+            status.text = "VYOM  •  THINKING"
+            io.execute {
+                val reply = if (jobStatus) runTermuxJobStatus() else runTermuxCommand(tcmd!!)
+                runOnUiThread {
+                    if (!isDestroyed && !isFinishing) {
+                        item.state = "done"; item.reply = reply
+                        persistChatMessages(); renderChatMessages()
+                        status.text = if (chatMessages.any { it.state == "queued" || it.state == "running" }) "VYOM  •  THINKING" else "VYOM  •  READY"
+                        if (voiceRepliesEnabled && !voiceLoopEnabled) {
+                            speakReply(if (reply.length > 900) reply.take(900) + "… poora output chat me hai." else reply)
+                        }
+                    }
+                }
+            }
             return
         }
         // X17: Vyom ki apni settings (voice set / pack install) bas bolne se

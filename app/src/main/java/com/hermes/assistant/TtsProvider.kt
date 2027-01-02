@@ -258,6 +258,11 @@ class SupertonicTtsProvider(
             if (!isReady()) return null
             val audio = ensureEngine().generateWithConfig(segment, com.k2fsa.sherpa.onnx.GenerationConfig(sid = 0, speed = speedFactor))
             if (audio.samples.isEmpty()) { lastTtsError = "engine ne khaali audio diya"; return null }
+            // X32 (Claude C5 provenance): har utterance ka saboot logcat me (adb logcat | grep VyomTts)
+            var peak = 0f
+            for (sm in audio.samples) { val a = kotlin.math.abs(sm); if (a > peak) peak = a }
+            android.util.Log.i("VyomTts", "supertonic rate=${audio.sampleRate} samples=${audio.samples.size} peak=$peak speed=$speedFactor chars=${segment.length}")
+            if (peak < 0.001f) { lastTtsError = "engine ne silent audio diya (peak=$peak)"; return null }
             val f = File(context.cacheDir, "vyom-supertonic-" + System.nanoTime() + ".wav")
             if (!audio.save(f.absolutePath)) {
                 if (!writeWavManually(audio.samples, audio.sampleRate, f)) { f.delete(); lastTtsError = "wav save+manual fail"; return null }
@@ -346,14 +351,14 @@ class SupertonicTtsProvider(
                         if (!stoppedProvider && remaining.isNotBlank()) speak(remaining, onComplete, onError)
                         else onComplete()
                     }
-                    setOnErrorListener { mp, _, _ -> mp.release(); player = null; file.delete(); abandonAudioFocus(); onError("Supertonic playback failed"); true }
+                    setOnErrorListener { mp, what, extra -> mp.release(); player = null; file.delete(); abandonAudioFocus(); onError("Supertonic playback fail (what=$what extra=$extra)"); true } // X32: asli wajah
                     prepare()
                     start()
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 file.delete()
                 abandonAudioFocus()
-                onError("Natural awaaz play fail ho gayi")
+                onError("Natural awaaz play fail: " + e.javaClass.simpleName + ": " + (e.message ?: "unknown")) // X32: wajah chhupao mat
             }
         }
     }

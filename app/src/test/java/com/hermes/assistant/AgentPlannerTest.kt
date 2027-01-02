@@ -52,4 +52,31 @@ class AgentPlannerTest {
         assertEquals("verify_outcome", AgentDecider.parse(response("verify_outcome", "{}")).getString("action"))
         assertFalse(AgentPlanner("Search YouTube for news").verifyOutcome("other", emptyList(), listOf("Done")))
     }
+
+    // X32: terminal ka lamba contentDescription planner tak poora jaye (pehle 120/160-char cap).
+    @Test fun pruneKeepsLongTerminalDescription() {
+        val longText = "line ".repeat(400).trim()
+        val node = JSONObject().put("index", 0).put("package", "com.termux")
+            .put("class", "com.termux.terminal.TerminalView").put("description", longText)
+        val current = AgentScreen.prune("com.termux:1", JSONArray().put(node))
+        assertTrue(current.nodes.values.any { it.length > 500 })
+    }
+
+    // X32: verify_outcome evidence accept + plain-text JSON action repair (Claude B1).
+    @Test fun deciderAcceptsEvidencedVerifyAndRawJsonAction() {
+        fun response(name: String, args: String): JSONObject {
+            val function = JSONObject().put("name", name).put("arguments", args)
+            val call = JSONObject().put("type", "function").put("function", function)
+            val message = JSONObject().put("tool_calls", JSONArray().put(call))
+            val choice = JSONObject().put("finish_reason", "tool_calls").put("message", message)
+            return JSONObject().put("choices", JSONArray().put(choice))
+        }
+        val verified = AgentDecider.parse(response("verify_outcome", "{\"completion_evidence\":\"Liked\"}"))
+        assertEquals("verify_outcome", verified.getString("action"))
+        assertEquals("Liked", verified.getString("completion_evidence"))
+        val rawChoice = JSONObject().put("finish_reason", "stop")
+            .put("message", JSONObject().put("content", "Sure! {\"action\":\"wait\",\"wait_ms\":500}"))
+        val raw = AgentDecider.parse(JSONObject().put("choices", JSONArray().put(rawChoice)))
+        assertEquals("wait", raw.getString("action"))
+    }
 }

@@ -24,6 +24,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -84,6 +85,37 @@ class VyomAccessibilityService : AccessibilityService() {
     }
     private val agentOverlayTargetMarkers = mutableListOf<View>()
 
+    /**
+     * X32 (Claude diagnosis A1/A2): sahi active app window chuno. rootInActiveWindow launch ke
+     * turant baad null/stale hota hai aur kabhi keyboard window de deta hai — dono par Vyom
+     * "screen unavailable" bol kar ruk jata tha. Ab: TYPE_APPLICATION windows me se active/focused/
+     * badi window (apna STOP overlay aur keyboard hamesha bahar), fallback rootInActiveWindow.
+     * SystemUI (Quick Settings shade) bhi candidate hai warna QS goals tutenge.
+     */
+    fun activeRoot(): AccessibilityNodeInfo? {
+        try {
+            var best: AccessibilityNodeInfo? = null
+            var bestScore = Int.MIN_VALUE
+            for (w in windows) {
+                val r = w.root ?: continue
+                val pkg = r.packageName?.toString().orEmpty()
+                if (pkg.isBlank() || pkg == packageName) continue
+                val isApp = w.type == AccessibilityWindowInfo.TYPE_APPLICATION
+                val isSysUiShade = w.type == AccessibilityWindowInfo.TYPE_SYSTEM && pkg == "com.android.systemui"
+                if (!isApp && !isSysUiShade) continue
+                val bounds = android.graphics.Rect()
+                w.getBoundsInScreen(bounds)
+                val area = bounds.width().coerceAtLeast(0) * bounds.height().coerceAtLeast(0)
+                var score = (area / 100_000).coerceAtMost(50)
+                if (w.isActive) score += 1000
+                if (w.isFocused) score += 500
+                if (score > bestScore) { bestScore = score; best = r }
+            }
+            if (best != null) return best
+        } catch (_: Exception) { }
+        return rootInActiveWindow
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         active = this
@@ -94,7 +126,7 @@ class VyomAccessibilityService : AccessibilityService() {
         if (event == null) return
         val eventPackage = event.packageName?.toString().orEmpty()
         val relevantType = UiAgentPolicy.isRelevantAccessibilityEvent(event.eventType)
-        val activeWindowId = rootInActiveWindow?.windowId ?: -1
+        val activeWindowId = rootInActiveWindow?.windowId ?: -1 // X32: event path halka — windows iteration har event par nahi
         if (relevantType && UiAgentPolicy.shouldTrackAccessibilityEvent(
                 eventPackage, packageName, event.windowId, activeWindowId
             )) {
@@ -110,7 +142,7 @@ class VyomAccessibilityService : AccessibilityService() {
     data class ScreenObservation(val revision: Long, val foregroundPackage: String, val foregroundEpoch: Long)
 
     fun isLatestObservationFresh(expectedPackage: String): Boolean {
-        val root = rootInActiveWindow ?: return false
+        val root = activeRoot() ?: return false
         val currentPackage = root.packageName?.toString().orEmpty()
         return UiAgentPolicy.isActionObservationFresh(
             lastObservedRevision, screenRevision, lastObservedPackage, currentPackage
@@ -118,7 +150,7 @@ class VyomAccessibilityService : AccessibilityService() {
     }
 
     fun screenObservation(): ScreenObservation {
-        val foreground = rootInActiveWindow?.packageName?.toString().orEmpty()
+        val foreground = activeRoot()?.packageName?.toString().orEmpty()
         return ScreenObservation(screenRevision, foreground, foregroundTransitionEpoch)
     }
 
@@ -435,7 +467,7 @@ class VyomAccessibilityService : AccessibilityService() {
 
     fun describeVisibleTree(maxNodes: Int = 180): JSONArray {
         val result = JSONArray()
-        val root = rootInActiveWindow ?: return result
+        val root = activeRoot() ?: return result
         if (!isCurrentAppAllowed(root)) return result
         lastObservedRevision = screenRevision
         lastObservedPackage = root.packageName?.toString().orEmpty()
@@ -461,8 +493,12 @@ class VyomAccessibilityService : AccessibilityService() {
                 })
                 .put("fingerprint", nodeFingerprint(node, root.packageName?.toString().orEmpty()))
             if (!password && !node.isEditable) {
+                // X32 (Claude A3): Termux apna poora terminal text contentDescription me deta hai —
+                // pehle 160-char cap se planner ko sirf screen ka upar wala hissa milta tha.
+                val descRaw = node.contentDescription?.toString().orEmpty()
+                val descCap = if (descRaw.length > 160 && (node.className?.toString()?.contains("Terminal", true) == true || root.packageName?.toString() == "com.termux")) 4000 else 300
                 row.put("text", node.text?.toString()?.take(240).orEmpty())
-                row.put("description", node.contentDescription?.toString()?.take(160).orEmpty())
+                row.put("description", descRaw.take(descCap))
             } else {
                 row.put("text", "").put("description", if (password) "[REDACTED PASSWORD FIELD]" else "[REDACTED EDITABLE FIELD]")
             }
@@ -476,7 +512,7 @@ class VyomAccessibilityService : AccessibilityService() {
 
     fun clickVisibleText(target: String, expectedPackage: String = ""): Boolean {
         if (target.isBlank() || target.length > 100) return false
-        val root = rootInActiveWindow ?: return false
+        val root = activeRoot() ?: return false
         if (!isCurrentAppAllowed(root) || (expectedPackage.isNotBlank() && root.packageName?.toString() != expectedPackage) ||
             !UiAgentPolicy.isFreshScreen(lastObservedRevision, screenRevision, lastObservedPackage, root.packageName?.toString().orEmpty())) return false
         val node = findNode(root, target) ?: return false
@@ -493,7 +529,7 @@ class VyomAccessibilityService : AccessibilityService() {
     }
 
     fun longPress(x: Float, y: Float, durationMs: Long = 650L): Boolean {
-        val root = rootInActiveWindow ?: return false
+        val root = activeRoot() ?: return false
         val packageName = root.packageName?.toString().orEmpty()
         if (!isCurrentAppAllowed(root) ||
             !UiAgentPolicy.isFreshScreen(lastObservedRevision, screenRevision, lastObservedPackage, packageName) ||
@@ -505,7 +541,7 @@ class VyomAccessibilityService : AccessibilityService() {
         val anchors = setOf("left", "right", "top", "bottom", "center")
         if (fromAnchor.lowercase() !in anchors || toAnchor.lowercase() !in anchors ||
             fromAnchor.equals(toAnchor, ignoreCase = true)) return false
-        val root = rootInActiveWindow ?: return false
+        val root = activeRoot() ?: return false
         if (!isCurrentAppAllowed(root) || !UiAgentPolicy.isFreshScreen(lastObservedRevision, screenRevision, lastObservedPackage, root.packageName?.toString().orEmpty())) return false
         val node = findNodeByIndex(root, index) ?: return false
         if (node.isPassword || node.isEditable || nodeFingerprint(node, root.packageName?.toString().orEmpty()) != expectedFingerprint) return false
@@ -531,7 +567,7 @@ class VyomAccessibilityService : AccessibilityService() {
 
     fun swipeNode(index: Int, expectedFingerprint: String, direction: String): Boolean {
         if (direction.lowercase() !in setOf("left", "right", "up", "down")) return false
-        val root = rootInActiveWindow ?: return false
+        val root = activeRoot() ?: return false
         if (!isCurrentAppAllowed(root) || !UiAgentPolicy.isFreshScreen(lastObservedRevision, screenRevision, lastObservedPackage, root.packageName?.toString().orEmpty())) return false
         val node = findNodeByIndex(root, index) ?: return false
         if (node.isPassword || node.isEditable || nodeFingerprint(node, root.packageName?.toString().orEmpty()) != expectedFingerprint) return false
@@ -550,7 +586,7 @@ class VyomAccessibilityService : AccessibilityService() {
     }
 
     fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long = 350L): Boolean {
-        val root = rootInActiveWindow ?: return false
+        val root = activeRoot() ?: return false
         val packageName = root.packageName?.toString().orEmpty()
         if (!isCurrentAppAllowed(root) ||
             !UiAgentPolicy.isFreshScreen(lastObservedRevision, screenRevision, lastObservedPackage, packageName) ||
@@ -559,7 +595,7 @@ class VyomAccessibilityService : AccessibilityService() {
     }
 
     fun scroll(direction: String, expectedPackage: String = ""): Boolean {
-        val root = rootInActiveWindow ?: return false
+        val root = activeRoot() ?: return false
         if (!isCurrentAppAllowed(root) || (expectedPackage.isNotBlank() && root.packageName?.toString() != expectedPackage) ||
             !UiAgentPolicy.isFreshScreen(lastObservedRevision, screenRevision, lastObservedPackage, root.packageName?.toString().orEmpty())) return false
         val action = when (direction.lowercase()) {
@@ -573,7 +609,7 @@ class VyomAccessibilityService : AccessibilityService() {
 
     fun typeIntoNode(index: Int, expectedFingerprint: String, text: String): Boolean {
         if (index !in 0 until 180 || text.length > 500 || containsCredentialPattern(text)) return false
-        val root = rootInActiveWindow ?: return false
+        val root = activeRoot() ?: return false
         if (!isCurrentAppAllowed(root) || !UiAgentPolicy.isFreshScreen(lastObservedRevision, screenRevision, lastObservedPackage, root.packageName?.toString().orEmpty())) return false
         val node = findNodeByIndex(root, index) ?: return false
         if (!node.isEditable || node.isPassword || nodeFingerprint(node, root.packageName?.toString().orEmpty()) != expectedFingerprint) return false
@@ -583,7 +619,7 @@ class VyomAccessibilityService : AccessibilityService() {
 
     fun typeIntoFocusedField(text: String): Boolean {
         if (text.length > 2000 || containsCredentialPattern(text)) return false
-        val root = rootInActiveWindow ?: return false
+        val root = activeRoot() ?: return false
         val packageName = root.packageName?.toString().orEmpty()
         if (!isCurrentAppAllowed(root) ||
             !UiAgentPolicy.isFreshScreen(lastObservedRevision, screenRevision, lastObservedPackage, packageName)) return false
@@ -594,7 +630,7 @@ class VyomAccessibilityService : AccessibilityService() {
     }
 
     fun global(action: String, expectedPackage: String = ""): Boolean {
-        val root = rootInActiveWindow ?: return false
+        val root = activeRoot() ?: return false
         if (!isCurrentAppAllowed(root) || (expectedPackage.isNotBlank() && root.packageName?.toString() != expectedPackage) ||
             !UiAgentPolicy.isFreshScreen(lastObservedRevision, screenRevision, lastObservedPackage, root.packageName?.toString().orEmpty())) return false
         return when (action.lowercase()) {
@@ -612,7 +648,7 @@ class VyomAccessibilityService : AccessibilityService() {
     fun captureVisibleOcr(onResult: (List<OcrItem>, String?) -> Unit) {
         if (!isCurrentAppAllowed()) { onResult(emptyList(), "App access is OFF or STOP CONTROL is ON."); return }
         if (Build.VERSION.SDK_INT < 30) { onResult(emptyList(), "OCR screenshot requires Android 11 or newer."); return }
-        val rootAtCapture = rootInActiveWindow
+        val rootAtCapture = activeRoot()
         if (!isCurrentAppAllowed(rootAtCapture)) { onResult(emptyList(), "Current app is not enabled."); return }
         val packageAtCapture = rootAtCapture?.packageName?.toString().orEmpty()
         lastOcrPackage = packageAtCapture
@@ -676,7 +712,7 @@ class VyomAccessibilityService : AccessibilityService() {
 
     private fun freshSafeOcrBounds(expectedFingerprint: String): android.graphics.Rect? {
         if (expectedFingerprint.isBlank()) return null
-        val root = rootInActiveWindow ?: return null
+        val root = activeRoot() ?: return null
         val packageName = root.packageName?.toString().orEmpty()
         if (packageName.isBlank() || packageName != lastOcrPackage || !isCurrentAppAllowed(root) ||
             !UiAgentPolicy.isFreshScreen(lastOcrRevision, screenRevision, lastOcrPackage, packageName)) return null
@@ -704,7 +740,7 @@ class VyomAccessibilityService : AccessibilityService() {
      */
     fun visibleTextSample(): String? {
         return try {
-            val root = rootInActiveWindow ?: return null
+            val root = activeRoot() ?: return null
             val out = StringBuilder()
             val queue = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
             queue.add(root)
@@ -790,7 +826,7 @@ class VyomAccessibilityService : AccessibilityService() {
         kind: String, expectedPackage: String, expectedRevision: Long, expectedForegroundEpoch: Long,
         x1: Int, y1: Int, x2: Int, y2: Int
     ): Boolean {
-        val root = rootInActiveWindow ?: return false
+        val root = activeRoot() ?: return false
         val observation = screenObservation()
         val packageName = root.packageName?.toString().orEmpty()
         if (expectedPackage.isBlank() || observation.revision != expectedRevision ||
@@ -833,7 +869,7 @@ class VyomAccessibilityService : AccessibilityService() {
     // X14 (Claude plan §5): banking/payment apps par screenshot hi nahi — package pehle check.
     // FLAG_SECURE par akela bharosa nahi; pehle foreground package dekho.
     private fun isSensitiveForeground(): Boolean {
-        val pkg = runCatching { rootInActiveWindow?.packageName?.toString()?.lowercase() }.getOrNull() ?: return false
+        val pkg = runCatching { activeRoot()?.packageName?.toString()?.lowercase() }.getOrNull() ?: return false
         if (pkg in SENSITIVE_PKGS) return true
         return SENSITIVE_PKG_PARTS.any { pkg.contains(it) }
     }
@@ -851,7 +887,7 @@ class VyomAccessibilityService : AccessibilityService() {
         if (isSensitiveForeground()) { onResult(null, null); return }
         if (!isCurrentAppAllowed()) { onResult(null, "App access is OFF or STOP CONTROL is ON."); return }
         if (Build.VERSION.SDK_INT < 30) { onResult(null, "Screenshot requires Android 11 or newer."); return }
-        val rootAtCapture = rootInActiveWindow
+        val rootAtCapture = activeRoot()
         if (!isCurrentAppAllowed(rootAtCapture)) { onResult(null, "Current app is not enabled."); return }
         val windowIdAtCapture = rootAtCapture?.windowId ?: -1
         val activeWindowBounds = if (Build.VERSION.SDK_INT >= 34 && windowIdAtCapture >= 0) {
@@ -901,7 +937,7 @@ class VyomAccessibilityService : AccessibilityService() {
         if (isSensitiveForeground()) { onResult(null, null, null); return }
         if (!isCurrentAppAllowed()) { onResult(null, null, "App access is OFF or STOP CONTROL is ON."); return }
         if (Build.VERSION.SDK_INT < 30) { onResult(null, null, "Screenshot requires Android 11 or newer."); return }
-        val rootAtCapture = rootInActiveWindow
+        val rootAtCapture = activeRoot()
         if (!isCurrentAppAllowed(rootAtCapture)) { onResult(null, null, "Current app is not enabled."); return }
         cacheDir.listFiles()?.filter { it.name.startsWith("vyom-screen-") }?.forEach { it.delete() }
         val windowIdAtCapture = rootAtCapture?.windowId ?: -1
@@ -947,7 +983,7 @@ class VyomAccessibilityService : AccessibilityService() {
 
     private fun performNodeAction(index: Int, expectedFingerprint: String, action: Int, requireClickable: Boolean = false, requireLongClickable: Boolean = false): Boolean {
         if (index !in 0 until 180 || expectedFingerprint.isBlank()) return false
-        val root = rootInActiveWindow ?: return false
+        val root = activeRoot() ?: return false
         if (!isCurrentAppAllowed(root) || !UiAgentPolicy.isFreshScreen(lastObservedRevision, screenRevision, lastObservedPackage, root.packageName?.toString().orEmpty())) return false
         val node = findNodeByIndex(root, index) ?: return false
         if (node.isPassword || node.isEditable || nodeFingerprint(node, root.packageName?.toString().orEmpty()) != expectedFingerprint || safeGestureBounds(node) == null) return false
@@ -1001,7 +1037,7 @@ class VyomAccessibilityService : AccessibilityService() {
             node.isClickable, node.isLongClickable, node.isPassword, node.isEditable, labelHash).joinToString("|")
     }
 
-    private fun isCurrentAppAllowed(root: AccessibilityNodeInfo? = rootInActiveWindow): Boolean {
+    private fun isCurrentAppAllowed(root: AccessibilityNodeInfo? = activeRoot()): Boolean {
         if (ControlLock.stoppedFromPrefs(getSharedPreferences("vyom_control_audit", MODE_PRIVATE))) return false
         val packageName = root?.packageName?.toString().orEmpty()
         return AppAccessPolicy.isAllowed(this, packageName)
