@@ -7633,13 +7633,20 @@ class MainActivity : Activity() {
         val id = item.id
         mainHandler.postDelayed({
             val target = chatMessages.firstOrNull { it.id == id } ?: return@postDelayed
-            if (target.state == "running") {
-                target.state = "error"
-                if (target.reply.isBlank()) target.reply = "Vyom took too long on this request. Send it again."
-                persistChatMessages()
-                renderChatMessages()
+            if (target.state == "running" && target.reply.isBlank()) {
+                if (uiAgentActive) {
+                    // X30: agent chal raha hai — overlay par progress dikhta hai; galti se error mat karo, dobara check lagao
+                    armRunningWatchdog(target)
+                } else {
+                    // X30: 90s me jawab nahi aur agent bhi nahi — atak gaya hai (pehle 240s chup rehta tha). Saaf batao.
+                    status.text = "VYOM ATKA LAGTA HAI — STOP dabao aur dobara bolo"
+                    target.state = "error"
+                    target.reply = "Vyom atak gaya (90s me jawab nahi aaya — network/brain atak sakta hai). Dobara bhejo, main fresh try karunga."
+                    persistChatMessages()
+                    renderChatMessages()
+                }
             }
-        }, 240_000L)
+        }, 90_000L)
     }
 
     private fun renderChatMessages() {
