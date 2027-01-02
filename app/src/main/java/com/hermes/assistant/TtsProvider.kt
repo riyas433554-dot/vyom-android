@@ -158,6 +158,8 @@ class SupertonicTtsProvider(
     @Volatile private var player: MediaPlayer? = null
     @Volatile private var stoppedProvider = false
     @Volatile private var engine: com.k2fsa.sherpa.onnx.OfflineTts? = null
+    @Volatile private var lastTtsError: String = "" // X29: fail ki asal wajah (status me dikhegi)
+    @Volatile private var packRecoveryStarted = false // X29: corrupt pack self-heal ek samay par ek hi
     private val prefetchLock = Any()
     private var prefetchedFor: String? = null
     private var prefetchedFile: File? = null
@@ -190,8 +192,11 @@ class SupertonicTtsProvider(
 
     fun isReady(): Boolean = isPackReady(context)
 
-    override fun status(): String =
-        if (isReady()) "Supertonic 3 natural offline voice ready" else "Supertonic pack download ho raha hai — ready hote hi Madara natural awaaz chalegi (tab tak awaaz band, robot awaaz bilkul nahi)"
+    override fun status(): String = when {
+        !isReady() -> "Supertonic pack download ho raha hai — ready hote hi Madara natural awaaz chalegi (tab tak awaaz band, robot awaaz bilkul nahi)"
+        lastTtsError.isNotBlank() -> "Pack hai par awaaz FAIL: $lastTtsError — Vyom khud pack dobara download karega; na ho to Voice screen par DELETE SUPERTONIC dabao"
+        else -> "Supertonic 3 natural offline voice ready"
+    }
 
     private fun ensureEngine(): com.k2fsa.sherpa.onnx.OfflineTts {
         engine?.let { return it }
@@ -224,11 +229,15 @@ class SupertonicTtsProvider(
         return try {
             if (!isReady()) return null
             val audio = ensureEngine().generateWithConfig(segment, com.k2fsa.sherpa.onnx.GenerationConfig(sid = 0, speed = speedFactor))
-            if (audio.samples.isEmpty()) return null
+            if (audio.samples.isEmpty()) { lastTtsError = "engine ne khaali audio diya"; return null }
             val f = File(context.cacheDir, "vyom-supertonic-" + System.nanoTime() + ".wav")
-            if (!audio.save(f.absolutePath)) { f.delete(); return null }
+            if (!audio.save(f.absolutePath)) { f.delete(); lastTtsError = "wav save fail"; return null }
+            lastTtsError = ""
             f
-        } catch (_: Exception) { null }
+        } catch (e: Exception) {
+            lastTtsError = e.javaClass.simpleName + ": " + (e.message ?: "engine fail")
+            null
+        }
     }
 
     private fun takePrefetch(fullText: String): File? = synchronized(prefetchLock) {
@@ -283,9 +292,11 @@ class SupertonicTtsProvider(
                 if (stoppedProvider) { file.delete(); return@execute }
                 play(file, remaining, fullText, onComplete, onError)
             } catch (e: Exception) {
-                // X20: generate fail par bhi Android robot awaaz nahi — error dikhega, dobara bolne par chalegi
+                // X20/X29: robot awaaz nahi; asal wajah dikhao + pack corrupt ho to khud fresh download (self-heal)
+                val reason = lastTtsError.ifBlank { e.message ?: "generate fail" }
+                recoverPackOnce()
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    if (!stoppedProvider) onError("Natural awaaz fail ho gayi — dobara bolo, phir try hogi")
+                    if (!stoppedProvider) onError("Natural awaaz fail: $reason — Vyom pack dobara download karega, phir chalegi")
                 }
             }
         }
@@ -403,6 +414,21 @@ class SupertonicTtsProvider(
             } finally {
                 conn?.disconnect()
             }
+        }
+    }
+
+    // X29: pack/engine mismatch ya corrupt ho to ek baar delete + fresh download khud — owner ko kuch nahi karna.
+    // Download ke dauraan isReady()=false rahega, isliye speaks chup rahengi (loop nahi banega).
+    private fun recoverPackOnce() {
+        if (packRecoveryStarted) return
+        packRecoveryStarted = true
+        executor.execute {
+            engine = null
+            deletePack()
+            downloadPack(onStatus = { }, onDone = { ok ->
+                packRecoveryStarted = false
+                if (ok) lastTtsError = ""
+            })
         }
     }
 

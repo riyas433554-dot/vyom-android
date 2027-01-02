@@ -479,7 +479,7 @@ internal object UiAgentPolicy {
     @Volatile private var sendPermitUntilMs = 0L
     fun grantMessageSendPermit(pkg: String) {
         sendPermitPackage = pkg
-        sendPermitUntilMs = System.currentTimeMillis() + 120_000L
+        sendPermitUntilMs = System.currentTimeMillis() + 300_000L // X29: 2min -> 5min session — har message par approval nahi
     }
     fun clearMessageSendPermit() { sendPermitPackage = ""; sendPermitUntilMs = 0L }
     private fun sendPermitAllows(pkg: String, label: String): Boolean {
